@@ -1,0 +1,77 @@
+{
+  "version": 2,
+  "suites": {
+    "notify-web": {
+      "owner": "@mbda9091/notify-web",
+      "plugin": "notify-web",
+      "fixtures": [
+        "test/fixtures/common/web-hello"
+      ],
+      "entry": "test/.runtime/plugins/notify-web/l5/web-l5.js",
+      "compileBrowser": true,
+      "format": "array",
+      "baseline": [
+        "no-custom-plugins"
+      ],
+      "fixture": [
+        "notification-reopen-continues",
+        "slot-interaction-theme-locale-reload",
+        "question-real-tool-sse",
+        "question-ptc-received-sse",
+        "question-leader-handover",
+        "completion-goal",
+        "completion-subagents",
+        "notification-en",
+        "notification-zh",
+        "notification-denied"
+      ],
+      "fixtureNames": [
+        "@mbda9091/web-hello"
+      ]
+    },
+    "codex-login": {
+      "owner": "@mbda9091/codex-login",
+      "plugin": "codex-login",
+      "fixtures": [],
+      "entry": "test/src/plugins/codex-login/l5/login.mjs",
+      "compileBrowser": false,
+      "format": "named",
+      "baseline": [
+        "independent-baseline-no-panel"
+      ],
+      "fixture": [
+        "native-flow-status-and-authentication",
+        "native-keyless-route-saved-through-model-settings",
+        "native-slot-light-dark-en-zh",
+        "synthetic-select-text-device-code-sign-out-and-sensitive-cleanup",
+        "synthetic-old-host-begin-response-rejected",
+        "reload-single-panel-native-credentials-unchanged"
+      ],
+      "fixtureNames": []
+    },
+    "codex-quota": {
+      "owner": "@mbda9091/codex-login",
+      "plugin": "codex-login",
+      "fixtures": [
+        "test/fixtures/common/web-ui-support"
+      ],
+      "entry": "test/src/plugins/codex-login/l5/quota-entry.mjs",
+      "compileBrowser": false,
+      "format": "named",
+      "baseline": [
+        "independent-baseline-no-quota"
+      ],
+      "fixture": [
+        "composer-quota-silent-loading-and-error-recovery",
+        "composer-quota-retains-last-state-while-reloading",
+        "composer-quota-native-selection-and-trigger-only",
+        "composer-quota-light-dark-locales-and-narrow",
+        "composer-quota-stale-signout-and-other-provider-cleanup",
+        "composer-model-badge-tones-light-dark"
+      ],
+      "fixtureNames": [
+        "@mbda9091/web-ui-support"
+      ]
+    }
+  }
+}

@@ -1,3 +1,5 @@
+import { hasUnstoppedOwnedProcesses } from '../../../../scripts/.build/core/exec.js'
+import { UnconfirmedTestExit } from './failure.js'
 import { readVerificationPolicy } from '../../../../scripts/.build/core/verification-contract.js'
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -29,11 +31,11 @@ export interface TestRun extends WebHarness {
  * Signal handlers only cancel this run; serveAndCheck owns and awaits its children.
  */
 export async function runIsolatedTest(
-  kind: string, settings: CommandContext, options: { keep: boolean; timeoutMs: number; home?: string | undefined },
+  kind: string, settings: CommandContext, options: { keep: boolean; timeoutMs: number; home?: string | undefined; parentDir?: string },
   body: (context: TestRun) => Promise<void>, onReport?: (report: TestReport) => void,
 ): Promise<number> {
   keepEnvironmentPaths(settings.root, [options.home])
-  const base = join(settings.root, '.tmp', kind)
+  const base = options.parentDir ?? join(settings.root, '.tmp', kind)
   validateTestRoot(settings, base)
   mkdirSync(base, { recursive: true })
   const runDir = mkdtempSync(join(base, 'run-'))
@@ -81,6 +83,7 @@ export async function runIsolatedTest(
     })
     report.ok = true
   } catch (error) {
+    if (controller.signal.aborted || error instanceof UnconfirmedTestExit || hasUnstoppedOwnedProcesses()) report.terminal = true
     const detail = redactLaunchTokens(error instanceof Error ? error.message : String(error))
     if (report.steps.at(-1)?.ok !== false) report.steps.push({ name: 'execution', ok: false, durationMs: 0, detail })
     console.error(`${kind}: FAIL ${detail}`)

@@ -267,3 +267,22 @@ it('test cleanup: a failed removal stops the pass, reports failure and can be re
     assert.equal(existsSync(f.home), false)
   } finally { removeDir(f.root) }
 })
+
+it('test cleanup: nested L5 suite data respects retention and preserves evidence', async () => {
+  const f = fixture()
+  try {
+    const suite = join(f.run, 'repo 中文 space-one/.tmp/l5/run-aggregate/suites/codex-quota/run-owned')
+    for (const path of ['dsh-home', 'bin', 'workspace', 'logs']) mkdirSync(join(suite, path), { recursive: true })
+    writeFileSync(join(suite, 'report.json'), '{"proof":"retained"}')
+    f.finish()
+    const before = f.ended() + FAILURE_RETENTION_MS - 1
+    assert.ok((await cleanupEnvironmentTests(f.root, false, before)).items.every(i => i.action === 'retain'))
+    const preview = await cleanupEnvironmentTests(f.root, false, before + 1)
+    assert.equal(preview.items.filter(i => i.path.startsWith(suite)).length, 3)
+    assert.ok(existsSync(join(suite,'dsh-home')))
+    assert.equal((await cleanupEnvironmentTests(f.root, true, before + 1)).status, 'passed')
+    assert.equal(existsSync(join(suite,'dsh-home')), false)
+    assert.equal(existsSync(join(suite,'logs')), true)
+    assert.equal(readFileSync(join(suite,'report.json'),'utf8'), '{"proof":"retained"}')
+  } finally { removeDir(f.root) }
+})

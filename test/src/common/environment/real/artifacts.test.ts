@@ -55,14 +55,14 @@ it('ART-01 fixed real tarball installs identical bytes with no source lib fallba
 it('ART-02-real replaced same-version bytes fail before any profile creation', { timeout: 120_000 }, () => environmentCase('ART-02-real', async f => {
   const { settings, set, manifest } = await prepare(f), item = set.manifest.packages[0]!
   writeFileSync(join(dirname(manifest), item.path), 'replacement')
-  await assert.rejects(runVerifyArtifacts({ manifest, keep: false }, settings), /hash changed/)
+  await assert.rejects(runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings), /hash changed/)
   assert.equal(existsSync(join(f.root, '.tmp/l4')), false)
   assert.equal(existsSync(join(f.root, '.tmp/l5')), false)
 }, false))
 
 it('ART-04-real real Web acceptance explicitly refuses desktop other platform and untested host', { timeout: 360_000 }, () => environmentCase('ART-04-real', async f => {
   const { settings, set, manifest } = await prepare(f)
-  assert.equal(await runVerifyArtifacts({ manifest, keep: false }, settings), 0)
+  assert.equal(await runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings), 0)
   const target = resolveTarget({ surface: 'web' }), record = readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
   for (const [scope, host] of [[{ ...target, surface: 'desktop' as const }, workspaceDshVersion], [{ ...target, platform: target.platform === 'windows' ? 'mac' as const : 'windows' as const }, workspaceDshVersion], [target, '0.2.2']] as const) assert.throws(() => validateVerification(set, record, scope, host, ['@mbda9091/notify-web']))
 }, false))
@@ -91,7 +91,7 @@ it('ART-05-real competing packs serialize unique batches and replacement during 
 
 it('ART-06 actual notify-web package contracts L4 L5 and durable evidence share the same hashes', { timeout: 360_000 }, () => environmentCase('ART-06', async f => {
   const { settings, set, manifest } = await prepare(f)
-  assert.equal(await runVerifyArtifacts({ manifest, keep: false }, settings), 0)
+  assert.equal(await runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings), 0)
   const target = resolveTarget({ surface: 'web' }), path = verificationPath(set, target.platform)
   const record = readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
   assert.equal(record.functions.l4?.ok, true); assert.equal(record.functions.l5?.ok, true)

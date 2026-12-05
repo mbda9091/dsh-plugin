@@ -1,3 +1,5 @@
+import { assertL5Report, readL5Suites, selectedSuiteIds } from './l5-contract.js'
+import type { L5Report } from './test-contract.js'
 import { repoRoot } from './repo.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,7 +23,7 @@ export function readVerificationPolicy(): VerificationPolicy {
   return JSON.parse(readFileSync(join(repoRoot, 'test/contracts/verification-policy.v1.json'), 'utf8')) as VerificationPolicy
 }
 
-export interface Verification {
+export interface LegacyVerification {
   version: 1; batch: string; manifestSha256: string; sourceSha256: string
   startedAt: string; finishedAt: string; status: 'passed' | 'failed'; failure?: string
   tools: { node: string; pnpm: string; dsh: string }; platform: string; surface: 'web'
@@ -30,6 +32,14 @@ export interface Verification {
   functions: { l4?: TestReport; l5?: TestReport; browser?: { baseline: unknown; fixture: unknown; codex?: { baseline: unknown; fixture: unknown } } }
   coverage: { name: string; sha256: string; surface: string; platform: string; host: string; status: 'passed' | 'uncovered'; reason: string }[]
 }
+export interface ScopedVerification extends Omit<LegacyVerification, 'version' | 'functions'> {
+  version: 2
+  requestedSuites: string[]
+  functions: { l4?: TestReport; l5?: L5Report }
+  integration: { status: 'not-run'; reason: string }
+}
+export type Verification = LegacyVerification | ScopedVerification
+
 export function validateArtifactReport(report: unknown, kind: 'l4' | 'l5', set: ArtifactSet, startedAt: string): asserts report is TestReport {
   const expected = readVerificationPolicy().artifactSteps[kind]
   if (!isRecord(report) || report.version !== 1 || report.kind !== kind || report.ok !== true || typeof report.startedAt !== 'string' || report.startedAt < startedAt
@@ -54,6 +64,7 @@ export function validateArtifactReport(report: unknown, kind: 'l4' | 'l5', set: 
 }
 export function validateVerification(set: ArtifactSet, value: unknown, target: Target, host: string, names: readonly string[]): asserts value is Verification {
   assertArtifactsUnchanged(set)
+  if (isRecord(value) && value.version === 2) { validateScopedVerification(set, value, target, host, names); return }
   if (!isRecord(value) || value.version !== 1 || value.status !== 'passed' || value.batch !== set.manifest.batch || value.manifestSha256 !== set.hash || value.sourceSha256 !== set.manifest.source.sha256
     || typeof value.startedAt !== 'string' || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || Date.parse(value.finishedAt) < Date.parse(value.startedAt) || !Number.isFinite(Date.parse(value.finishedAt))
     || !isRecord(value.tools) || typeof value.tools.node !== 'string' || !/^v24\./.test(value.tools.node) || value.tools.pnpm !== set.manifest.tools.pnpm || value.tools.dsh !== host
@@ -97,4 +108,46 @@ export function verificationPath(set: ArtifactSet, platform: string): string { r
 export function readVerification(set: ArtifactSet, target: Target, host: string, names: readonly string[]): Verification {
   const value: unknown = JSON.parse(readFileSync(verificationPath(set, target.platform), 'utf8'))
   validateVerification(set, value, target, host, names); return value
+}
+
+/** Package completeness is derived from policy, separately from selected features. */
+export function scopedPackageCoverage(set: ArtifactSet, target: Target, host: string, ids: readonly string[]): ScopedVerification['coverage'] {
+  const definitions = readL5Suites()
+  return set.manifest.packages.flatMap(pkg => pkg.surfaces.flatMap(surface => pkg.platforms.map(platform => {
+    const required = Object.entries(definitions).filter(([, d]) => d.owner === pkg.name).map(([id]) => id)
+    const complete = !pkg.client || (required.length > 0 && required.every(id => ids.includes(id)))
+    const passed = surface === target.surface && platform === target.platform && complete
+    return { name: pkg.name, sha256: pkg.sha256, surface, platform, host, status: passed ? 'passed' as const : 'uncovered' as const,
+      reason: passed ? 'package contracts, L4 and all required package features' : 'not executed for target/platform or required features omitted' }
+  })))
+}
+function validateScopedVerification(set: ArtifactSet, value: Record<string, unknown>, target: Target, host: string, names: readonly string[]): asserts value is Record<string, unknown> & ScopedVerification {
+  if (value.status !== 'passed' || value.batch !== set.manifest.batch || value.manifestSha256 !== set.hash || value.sourceSha256 !== set.manifest.source.sha256
+    || typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.finishedAt)) || value.finishedAt < value.startedAt
+    || !isRecord(value.tools) || typeof value.tools.node !== 'string' || !/^v24\./.test(value.tools.node) || value.tools.pnpm !== set.manifest.tools.pnpm || value.tools.dsh !== host
+    || value.surface !== target.surface || value.platform !== target.platform || !Array.isArray(value.requestedSuites) || !value.requestedSuites.every((id): id is string => typeof id === 'string')
+    || !isRecord(value.functions) || !Array.isArray(value.contracts) || !Array.isArray(value.environment) || !isRecord(value.integration) || value.integration.status !== 'not-run') throw new Error('incomplete scoped artifact verification')
+  const definitions = readL5Suites(), ids = value.requestedSuites
+  if (ids.length) selectedSuiteIds(ids)
+  const applicable = set.manifest.packages.filter(p => p.surfaces.includes(target.surface) && p.platforms.includes(target.platform))
+  if (ids.some(id => !applicable.some(p => p.name === definitions[id]?.owner))) throw new Error('feature owner missing from artifact target')
+  if (value.contracts.length !== set.manifest.packages.length || set.manifest.packages.some(p => (value.contracts as unknown[]).filter(v => isRecord(v) && v.name === p.name && v.sha256 === p.sha256 && v.status === 'passed').length !== 1)) throw new Error('incomplete package contracts')
+  validateArtifactReport(value.functions.l4, 'l4', set, value.startedAt)
+  if (ids.length) {
+    assertL5Report(value.functions.l5, ids, value.startedAt)
+    if (value.functions.l5.manifestSha256 !== set.hash) throw new Error('L5 manifest hash mismatch')
+    for (const suite of value.functions.l5.suites) {
+      const owner = applicable.find(p => p.name === suite.owner)
+      if (!owner || owner.sha256 !== suite.ownerSha256 || owner.version !== suite.ownerVersion) throw new Error('L5 owner hash/version mismatch')
+      if (!suite.report.steps.some(s => s.name === 'package-contracts' && s.detail?.includes(set.hash))) throw new Error('L5 contract evidence is not bound to manifest')
+      const install = suite.report.steps.find(s => s.name === 'install-owner')
+      const hashes: unknown = JSON.parse(install?.detail ?? 'null')
+      if (!Array.isArray(hashes) || hashes.length !== 1 || !isRecord(hashes[0]) || hashes[0].name !== owner.name || hashes[0].sha256 !== owner.sha256 || typeof hashes[0].actual !== 'string') throw new Error('L5 owner installation hash mismatch')
+    }
+  } else if (value.functions.l5 !== undefined) throw new Error('unrequested L5 evidence')
+  const summaries = [value.functions.l4, value.functions.l5].flatMap(r => r ? [{ kind: r.kind, cleanup: r.cleanup, steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] }] : [])
+  if (JSON.stringify(value.environment) !== JSON.stringify(summaries)) throw new Error('incomplete scoped environment evidence')
+  for (const report of [value.functions.l4, value.functions.l5]) if (isRecord(report) && (platformFromNode(String(report.platform)) !== target.platform || report.node !== value.tools.node || typeof report.finishedAt !== 'string' || report.finishedAt > value.finishedAt)) throw new Error('functional tool/platform/time mismatch')
+  if (JSON.stringify(value.coverage) !== JSON.stringify(scopedPackageCoverage(set, target, host, ids))) throw new Error('incorrect package feature coverage')
+  for (const name of names) if (!(value.coverage as ScopedVerification['coverage']).some(c => c.name === name && c.surface === target.surface && c.platform === target.platform && c.status === 'passed')) throw new Error(`uncovered artifact package features: ${name}`)
 }

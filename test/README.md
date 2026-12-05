@@ -27,9 +27,10 @@ node scripts/dev.mjs test                     # 全部 L1–L3
 node scripts/dev.mjs test --only l1           # 通用和插件专属的全部 L1
 node scripts/dev.mjs test --only l2,l3
 node scripts/dev.mjs l4                     # 一次性 profile 的安装／加载与能力契约
-node scripts/dev.mjs l5 --test-browser chromium # 当前仍运行原有通知＋Codex 检查
+node scripts/dev.mjs l5 --suite codex-quota --test-browser chromium
+node scripts/dev.mjs l5 --list
 node scripts/dev.mjs test-env --suite fast
-node scripts/dev.mjs ci                      # 环境 all → 类型 → L1–L3 → L4 → L5
+node scripts/dev.mjs ci --suite notify-web    # 环境 all → 类型 → L1–L3 → L4 → 明确选择的 L5
 ```
 
 L4/L5 的实现均位于 test/。`scripts/src/commands/{l4,l5,ci,verify-artifacts}.ts` 保留薄适配，通过 `core/test-entry.ts` 编译并动态加载 `src/runner/` 中的入口；上下文在同一进程传递。开发／安装共用的进程、工具链、资源锁、脱敏和通用证据读取继续位于 scripts/core。
@@ -38,4 +39,4 @@ L4/L5 的实现均位于 test/。`scripts/src/commands/{l4,l5,ci,verify-artifact
 
 角色插件 acceptance 是需相应服务／凭据的独立验收脚本，不随 node:test 自动执行；它会先准备脚本和测试运行模块，产品 lib 仍需预先构建，见该目录 README。全部生成目录不手改、不提交，报告与临时环境仍存入仓库 `.tmp/`。
 
-本轮仅完成结构迁移。L5 的 `--suite`、独立登录／额度入口和 L6 尚未实现，后续见 [功能隔离方案](../docs/l5-feature-isolation-plan.md)。
+L5 已按 `notify-web`、`codex-login`、`codex-quota` 拆分；裸 l5 返回选择提示，多项需重复 --suite，不提供 --all。额度只安装 codex-login 与最小 web-ui-support，不执行通知／登录业务用例。报告 v2 保存各 suite 的独立 home、实际自定义 bundle、浏览器检查与清理。L6 尚未实现，后续见 [功能隔离方案](../docs/l5-feature-isolation-plan.md)。

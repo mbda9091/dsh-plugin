@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
 import { readVerificationPolicy } from "../../../../scripts/.build/core/verification-contract.js"
-import type { Verification } from "../../../../scripts/.build/core/verification-contract.js"
+import type { LegacyVerification } from "../../../../scripts/.build/core/verification-contract.js"
 import type { ArtifactSet } from "../../../../scripts/.build/core/artifacts.js"
 import type { TestReport } from '../../../../scripts/.build/core/test-contract.js'
 
@@ -35,7 +35,7 @@ export function artifactFixture(root: string, bytes = tarball(packageFixture().f
   const path = publishManifest(root, { version: 1, batch, createdAt: new Date().toISOString(), source: sourceState(root), tools: { node: process.version, pnpm: '11.28.5' }, packages: [describeArtifact(join(directory, file), file)] })
   return loadArtifacts(root, path)
 }
-export function verificationFixture(set: ArtifactSet): Verification {
+export function verificationFixture(set: ArtifactSet): LegacyVerification {
   const startedAt = new Date().toISOString(), platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux'
   const report: TestReport = { version: 1, kind: 'l4', ok: true, runDir: 'removed', platform: process.platform, node: process.version, startedAt, finishedAt: startedAt, cleanup: 'removed',
     steps: artifactSteps.l4.map(name => ({ name, ok: true, durationMs: 1, detail: name === 'host-capabilities' ? JSON.stringify(set.manifest.packages.filter(p => !p.client && p.surfaces.includes('web') && p.platforms.includes(platform)).map(p => ({name:p.name,sha256:p.sha256,adapter:'fixture-v1',checks:['registration','response'],status:'passed'}))) : name === 'package-contracts' ? set.hash : name === 'install-artifacts' ? JSON.stringify(set.manifest.packages.filter(p => p.surfaces.includes('web') && p.platforms.includes(platform)).map(p => ({ name: p.name, sha256: p.sha256, actual: 'isolated/store/' + p.name }))) : 'checked' })) }

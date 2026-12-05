@@ -50,9 +50,10 @@ it('L3 runtime: cold CLI startup needs no test tree; test commands compile and l
     assert.equal(l4Report.steps.at(-1).name, 'context')
     assert.equal(l4Report.ok, false)
     assert.equal(existsSync(join(root, 'test/.runtime/plugins/notify-web/l5/web-l5.js')), false, 'L4 does not compile the browser executor')
-    const l5 = run(root, ['scripts/dev.mjs', 'l5'])
+    write(root, 'plugins/notify-web/package.json', readFileSync(join(repoRoot, 'plugins/notify-web/package.json'), 'utf8'))
+    const l5 = run(root, ['scripts/dev.mjs', 'l5', '--suite', 'notify-web'])
     assert.equal(l5.status, 1, l5.stderr)
-    assert.equal(JSON.parse(readFileSync(join(root, '.tmp/l5/last-report.json'), 'utf8')).steps.at(-1).name, 'context')
+    assert.equal(JSON.parse(readFileSync(join(root, '.tmp/l5/last-report.json'), 'utf8')).suites[0].report.steps.at(-1).name, 'context')
     write(root, 'load.mjs', `
       import assert from 'node:assert/strict';
       import { loadTestEntry } from './scripts/.build/core/test-entry.js';

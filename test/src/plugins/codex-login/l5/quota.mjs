@@ -1,3 +1,4 @@
+import { chooseModel } from './helpers.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,20 +18,11 @@ export async function checkComposerQuota(page, directory, language, models, chec
   mkdirSync(workspace, { recursive: true })
   await page.keyboard.press('Escape')
   await page.getByRole('dialog', { name: /^(Settings|设置)$/ }).waitFor({ state: 'hidden' })
-  await page.evaluate(path => window.__DSH_WEB_HELLO__.openWorkspace(path), workspace)
-  assert.equal(await page.evaluate(() => window.__DSH_WEB_HELLO__.error), null)
-  await page.getByTestId('web-hello').waitFor()
+  await page.evaluate(path => window.__DSH_WEB_UI_SUPPORT__.openWorkspace(path), workspace)
+  assert.equal(await page.evaluate(() => window.__DSH_WEB_UI_SUPPORT__.error), null)
+  assert.ok(await page.evaluate(() => window.__DSH_WEB_UI_SUPPORT__.sessionId))
   const trigger = () => page.getByRole('button', { name: /^(Select model|选择模型|请选择模型)/ })
-  async function choose(provider, modelId) {
-    await trigger().click()
-    const modelRow = page.getByRole('menuitem', { name: /^(Model|模型)/ })
-    if (await modelRow.isVisible()) await modelRow.click()
-    const selector = `[data-provider-id="${provider}"]${modelId ? `[data-model-id="${modelId}"]` : ''}`
-    const option = page.getByRole('menuitemradio').filter({ has: page.locator(selector) }).first()
-    await option.waitFor()
-    await option.click()
-    await page.getByRole('group', { name: /Model and reasoning effort|模型与推理等级/ }).waitFor({ state: 'hidden' })
-  }
+  const choose = (provider, modelId) => chooseModel(page, provider, modelId)
   const ready = { ...native.value, state: 'ready', stale: false, fetchedAt: Date.now(),
     weekly: { usedPercent: 28, remainingPercent: 72, windowSeconds: 604800, resetsAt: Date.now() + 86_400_000 } }
   let usage = { ...native.value, state: 'unavailable', stale: false }
@@ -65,7 +57,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
   assert.ok((await trigger().innerText()).indexOf('Weekly 72% left') < (await trigger().innerText()).indexOf(await trigger().locator('.codex-catalog-label').innerText()))
   // Wait for the completed sample before inspecting details.
   await page.waitForFunction(() => document.querySelector('[data-testid="codex-quota"]')?.getAttribute('aria-label')?.includes('Resets:'))
-  await choose('notify-completion-fixture', 'synthetic')
+  await choose('ui-fixture', 'synthetic')
   await quota.waitFor({ state: 'detached' })
   holdUsage = true
   held = new Promise(resolve => { releaseUsage = resolve })
@@ -124,7 +116,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await quota.filter({ hasText: '未登录' }).waitFor()
   assert.ok(!(await quota.innerText()).includes('72'))
-  await choose('notify-completion-fixture', 'synthetic')
+  await choose('ui-fixture', 'synthetic')
   await quota.waitFor({ state: 'detached' })
   assert.ok((await trigger().innerText()).includes('夹具'), 'non-Codex model badges must retain localized catalog text')
   const previousRequests = requests
@@ -140,7 +132,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
     await trigger().click()
     await page.getByRole('menuitem', { name: /^(Model|模型)/ }).click()
     const badges = page.getByRole('menuitemradio')
-      .filter({ has: page.locator('[data-provider-id="notify-completion-fixture"]') })
+      .filter({ has: page.locator('[data-provider-id="ui-fixture"]') })
       .locator('[data-model-badge]')
     assert.equal(await badges.count(), 3)
     const appearance = await badges.evaluateAll(nodes => nodes.map(element => ({

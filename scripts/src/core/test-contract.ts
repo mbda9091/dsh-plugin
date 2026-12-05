@@ -7,7 +7,7 @@ export interface TestStep { name: string; ok: boolean; durationMs: number; detai
 export interface TestReport {
   version: 1; kind: string; ok: boolean; runDir: string; home?: string; dsh?: string
   platform: string; node: string; startedAt: string; finishedAt: string
-  cleanup: string; steps: TestStep[]
+  cleanup: string; steps: TestStep[]; terminal?: boolean
 }
 export interface WebHarness {
   readonly signal?: AbortSignal | undefined
@@ -29,6 +29,20 @@ export interface L4Options {
   readonly artifacts?: ArtifactSet
   readonly hostCapabilityCheck?: HostCapabilityCheck
 }
-export interface L5Options { readonly keep: boolean; readonly timeoutMs?: number; readonly artifacts?: ArtifactSet }
-export interface CiOptions { readonly keep: boolean; readonly timeoutMs?: number }
-export interface VerifyArtifactsOptions { manifest: string; keep: boolean; check?: boolean }
+export interface L5Options { readonly suites: readonly string[]; readonly keep: boolean; readonly timeoutMs?: number; readonly artifacts?: ArtifactSet }
+export interface CiOptions { readonly suites?: readonly string[]; readonly keep: boolean; readonly timeoutMs?: number }
+export interface VerifyArtifactsOptions { suites?: readonly string[]; manifest: string; keep: boolean; check?: boolean }
+
+export interface L5SuiteDefinition {
+  owner: string; plugin: string; fixtures: string[]; fixtureNames: string[]; entry: string; compileBrowser: boolean
+  format: 'array' | 'named'; baseline: string[]; fixture: string[]
+}
+export interface L5SuiteEvidence {
+  id: string; owner: string; ownerVersion: string; ownerSha256?: string; installed: string[]; installedBundles: string[]
+  report: TestReport; browser: { baseline?: unknown; fixture?: unknown }
+}
+export interface L5Report {
+  version: 2; kind: 'l5'; ok: boolean; runDir: string; platform: string; node: string
+  startedAt: string; finishedAt: string; cleanup: string; requestedSuites: string[]
+  manifestSha256?: string; suites: L5SuiteEvidence[]
+}

@@ -1,3 +1,4 @@
+import { readL5Suites, selectedSuiteIds } from './core/l5-contract.js'
 import { parseArgs } from 'node:util'
 import { errorMessage } from './core/json.js'
 import { configuredPnpm, loadCommandContext } from './core/command-context.js'
@@ -24,7 +25,7 @@ const TEST_OPTIONS = {
 } as const
 const USAGE = `Usage: node scripts/dev.mjs <command> [options]
 Development/testing only; no local.json or external installation target.
-Commands: build [--check], test, ci, l4, l5, test-env, dev-web,
+Commands: build [--check], test, ci --suite ID, l4, l5 --suite ID | --list, test-env, dev-web,
           dev-install, pack, verify-artifacts, check-targets, catalog,
           test-env-clean [--dry-run | --apply].
 Tools: pnpm is discovered automatically (npm/Corepack); --pnpm-script or DSH_PNPM optionally overrides it.
@@ -42,7 +43,7 @@ export async function main(argv: string[]): Promise<number> {
       if (values.apply && values['dry-run']) throw new Error('--apply and --dry-run are mutually exclusive')
       return await runTestEnvClean(values.apply === true)
     }
-    const protectedCommand = ['test', 'test-env', 'ci', 'l4', 'l5', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
+    const protectedCommand = !(command === 'l5' && argv.includes('--list')) && ['test', 'test-env', 'ci', 'l4', 'l5', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
     return protectedCommand ? (await withTestWorkLock(repoRoot, 'test', () => dispatch(argv)))! : await dispatch(argv)
   } catch (error) { console.error(`error: ${errorMessage(error)}`); return 1 }
 }
@@ -75,10 +76,10 @@ async function dispatch(argv: string[]): Promise<number> {
         return await runPack({ skipBuild: values['skip-build'] }, settings(values))
       }
       case 'verify-artifacts': {
-        const { values } = parseArgs({ args: rest, options: { ...TEST_OPTIONS, manifest: { type: 'string' }, check: { type: 'boolean', default: false }, keep: { type: 'boolean', default: false } } })
+        const { values } = parseArgs({ args: rest, options: { ...TEST_OPTIONS, manifest: { type: 'string' }, suite: { type: 'string', multiple: true }, check: { type: 'boolean', default: false }, keep: { type: 'boolean', default: false } } })
         if (!values.manifest) throw new Error('--manifest is required')
         keepEnvironmentPaths(repoRoot, [values.manifest])
-        return await runVerifyArtifacts({ manifest: values.manifest, check: values.check, keep: values.keep }, settings(values, 'test'))
+        return await runVerifyArtifacts({ manifest: values.manifest, check: values.check, keep: values.keep, suites: values.suite }, settings(values, 'test'))
       }
       case 'dev-install': {
         const { values } = parseArgs({ args: rest, options: {
@@ -101,17 +102,26 @@ async function dispatch(argv: string[]): Promise<number> {
       case 'l5': {
         const { values } = parseArgs({ args: rest, options: {
           ...TEST_OPTIONS, keep: { type: 'boolean', default: false },
+          ...(command !== 'l4' ? { suite: { type: 'string' as const, multiple: true as const } } : {}),
+          ...(command === 'l5' ? { list: { type: 'boolean' as const } } : {}),
           ...(command !== 'ci' ? { manifest: { type: 'string' as const } } : {}),
           ...(command === 'l4' ? { home: { type: 'string' as const }, 'skip-tarball': { type: 'boolean' as const, default: false } } : {}),
         } })
+        const requestedSuites = Array.isArray(values.suite) ? values.suite as string[] : []
+        if (command === 'l5' && values.list) {
+          if (requestedSuites.length) throw new Error('--list and --suite cannot be combined')
+          for (const [id, definition] of Object.entries(readL5Suites())) console.log(`${id}: ${definition.owner}`)
+          return 0
+        }
+        const suites = command === 'l4' ? [] : selectedSuiteIds(requestedSuites)
         const context = settings({ ...values, home: undefined }, 'test')
         keepEnvironmentPaths(repoRoot, [typeof values.home === 'string' ? values.home : undefined, typeof values.manifest === 'string' ? values.manifest : undefined])
         const options = { keep: values.keep, timeoutMs: context.config.test.timeoutMs }
-        if (command === 'ci') return await runCi(options, context)
+        if (command === 'ci') return await runCi({ ...options, suites }, context)
         const release = values.manifest ? artifactLock(context.root) : () => {}
         try {
           const artifacts = typeof values.manifest === 'string' ? loadArtifacts(context.root, values.manifest) : undefined
-          if (command === 'l5') return await runL5({ ...options, ...(artifacts ? { artifacts } : {}) }, context)
+          if (command === 'l5') return await runL5({ ...options, suites, ...(artifacts ? { artifacts } : {}) }, context)
           return await runL4({ ...options, ...(artifacts ? { artifacts } : {}), home: typeof values.home === 'string' ? values.home : undefined, skipTarball: values['skip-tarball'] === true }, context)
         } finally { release() }
       }

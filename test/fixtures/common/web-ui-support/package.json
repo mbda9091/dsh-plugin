@@ -1,0 +1,37 @@
+{
+  "name": "@mbda9091/web-ui-support",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "targets": {
+      "surfaces": [
+        "web"
+      ],
+      "platforms": [
+        "linux",
+        "mac",
+        "windows"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

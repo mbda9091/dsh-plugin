@@ -40,9 +40,9 @@ export async function installArtifactPackages(context: WebHarness, set: Artifact
   }
   return JSON.stringify(evidence)
 }
-export function checkArtifactInstallations(context: WebHarness, set: ArtifactSet): void {
+export function checkArtifactInstallations(context: WebHarness, set: ArtifactSet, names?: readonly string[]): void {
   assertArtifactsUnchanged(set)
-  for (const item of webArtifacts(set)) {
+  for (const item of webArtifacts(set).filter(item => !names || names.includes(item.name))) {
     assertConsumed(set, item, join(context.runDir, 'inputs', item.path))
     checkInstalledPackage(set.packages.get(item.name)!, join(context.home, 'profiles/web'), set.root)
   }

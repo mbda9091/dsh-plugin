@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, firefox } from 'playwright-core'
-import { checkComposerQuota } from './quota.mjs'
+import { openModels, setLanguage, openPage } from './helpers.mjs'
 
 // Runs only against the owned L5 profile. No real account authorization or trace.
 const url = process.env.DSH_E2E_URL
@@ -20,20 +20,8 @@ const errors = []
 const checks = []
 page.on('pageerror', error => errors.push(error.message))
 page.on('console', message => { if (message.type() === 'error' && !message.location().url.includes('/open-in-app/icon/')) errors.push(message.text()) })
-async function models() {
-  if (!await page.getByRole('dialog', { name: /^(Settings|设置)$/ }).isVisible()) {
-    await page.getByRole('button', { name: /^(Account menu|账号菜单|账户菜单)$/ }).click()
-    await page.getByRole('menuitem', { name: /Settings|设置/ }).click()
-  }
-  await page.getByRole('button', { name: /^(Models|模型)$/ }).click()
-}
-async function language(value) {
-  await page.getByRole('button', { name: /^(General|通用设置)$/ }).click()
-  const row = page.getByText(/^(Language|语言)$/).locator('..').locator('..')
-  await row.getByRole('button').click()
-  await page.getByRole('menuitem', { name: value === 'en' ? 'English' : '中文', exact: true }).click()
-  await models()
-}
+const models = () => openModels(page)
+const language = value => setLanguage(page, value)
 async function nativeStatus() {
   return page.evaluate(async () => {
     const response = await fetch(new URL('api/codex-login/status', document.baseURI))
@@ -41,12 +29,7 @@ async function nativeStatus() {
   })
 }
 try {
-  await page.goto(url, { waitUntil: 'domcontentloaded' })
-  const notice = page.getByRole('dialog', { name: 'Preview Notice' })
-  if (await notice.isVisible()) await notice.getByRole('button', { name: 'Continue', exact: true }).click()
-  const onboarding = page.getByRole('dialog', { name: /Get started|开始使用/ })
-  await onboarding.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
-  if (await onboarding.isVisible()) await onboarding.getByRole('button', { name: /^(Close|关闭)$/ }).click()
+  await openPage(page, url)
   await models()
   if (mode === 'baseline') {
     assert.equal(await page.getByTestId('codex-login').count(), 0)
@@ -67,7 +50,7 @@ try {
     // Materialize {} using the actual Models editor, without a key or YAML edit.
     await page.getByRole('button', { name: /^(Add model provider|添加模型提供商)$/ }).click()
     await page.getByRole('combobox', { name: /^(Provider|提供商)$/ }).selectOption('openai-codex')
-    await page.getByRole('button', { name: /^(Apply|保存)$/ , exact: true }).click()
+    await page.getByRole('tabpanel').getByRole('button', { name: /^(Apply|保存)$/ , exact: true }).click()
     await panel.getByTestId('codex-login-environment').filter({ hasText: /Native subscription route enabled|原生订阅路由已启用/ }).waitFor()
     assert.equal((await nativeStatus()).data.environment, 'ready')
     checks.push('native-keyless-route-saved-through-model-settings')
@@ -179,7 +162,6 @@ try {
     assert.equal(await panel.count(), 1)
     assert.equal((await nativeStatus()).data.credential, 'absent', 'synthetic UI test changed native credentials')
     checks.push('reload-single-panel-native-credentials-unchanged')
-    await checkComposerQuota(page, directory, language, models, checks)
   }
   assert.deepEqual(errors, [])
   writeFileSync(join(directory, 'results.json'), JSON.stringify({ passed: true, mode, checks }, null, 2))

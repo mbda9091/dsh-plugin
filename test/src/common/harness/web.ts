@@ -1,3 +1,4 @@
+import { UnconfirmedTestExit } from './failure.js'
 import { redactLaunchTokens } from '../../../../scripts/.build/core/redaction.js'
 import type { WebHarness } from '../../../../scripts/.build/core/test-contract.js'
 import { readFileSync } from 'node:fs'
@@ -113,11 +114,15 @@ export async function serveAndCheck(
     const message = error instanceof Error ? error.message : String(error)
     throw new Error(redactLaunchTokens(`${message}\nstdout:\n${tail(stdoutPath, 15) || '(empty)'}\nstderr:\n${tail(stderrPath, 25) || '(empty)'}`))
   } finally {
-    await stopOwnedTree(started.child)
-    if (url !== undefined) {
-      const clean = new URL(url)
-      clean.search = ''
-      await waitForHttpClosed(clean.href, 10_000)
+    try {
+      await stopOwnedTree(started.child)
+      if (url !== undefined) {
+        const clean = new URL(url)
+        clean.search = ''
+        await waitForHttpClosed(clean.href, 10_000)
+      }
+    } catch (error) {
+      throw new UnconfirmedTestExit(redactLaunchTokens(error instanceof Error ? error.message : String(error)))
     }
   }
 }

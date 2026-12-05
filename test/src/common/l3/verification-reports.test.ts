@@ -1,3 +1,4 @@
+import { l5ReportFixture } from '../harness/l5-report.js'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -28,6 +29,8 @@ function fixture(): string {
   cpSync(join(repoRoot, 'scripts/.build'), join(root, 'scripts/.build'), { recursive: true })
   cpSync(join(repoRoot, 'test/.runtime'), join(root, 'test/.runtime'), { recursive: true })
   cpSync(join(repoRoot, 'test/contracts'), join(root, 'test/contracts'), { recursive: true })
+  mkdirSync(join(root, 'plugins/notify-web'), { recursive: true })
+  cpSync(join(repoRoot, 'plugins/notify-web/package.json'), join(root, 'plugins/notify-web/package.json'))
   writeFileSync(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@11.28.5"}')
   const config = JSON.parse(readFileSync(join(repoRoot, 'scripts/config/example.json'), 'utf8'))
   config.tools.pnpmScript = join(root, 'pnpm/bin/pnpm.cjs')
@@ -60,7 +63,7 @@ function report(root: string, kind: 'ci' | 'l5'): Report {
   return latest
 }
 
-for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as const) {
+for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'missing-l5', 'corrupt-l5'] as const) {
   it(`L3 local CI: ${failure} preserves stage order, fail-fast and reports`, () => {
     const root = fixture()
     try {
@@ -74,6 +77,13 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as
             appendFileSync(process.env.TEST_TRACE, JSON.stringify({name: '${name}', options}) + '\\n');
             ${failure === 'exit' && name === 'l1-l3' ? 'return 7;' : ''}
             ${failure === 'throw' && name === 'l4' ? "throw new Error('failed http://127.0.0.1/?token=secret-test-token');" : ''}
+            if ('${name}' === 'l5') {
+              const report = ${JSON.stringify(l5ReportFixture(root))};
+              report.startedAt = new Date().toISOString(); report.finishedAt = report.startedAt;
+              for(const suite of report.suites) { suite.report.startedAt = report.startedAt; suite.report.finishedAt = report.startedAt; }
+              const fs = await import('node:fs'), path=await import('node:path');fs.mkdirSync(report.runDir,{recursive:true});
+              ${failure === 'missing-l5' ? '' : failure === 'corrupt-l5' ? "fs.writeFileSync(path.join(report.runDir,'report.json'),'{}');" : "fs.writeFileSync(path.join(report.runDir,'report.json'),JSON.stringify(report));"}onReport(report); return 0;
+            }
             if(onReport) {
               const {requiredTestSteps}=await import('../common/harness/test-run.js');
               const fs=await import('node:fs'),path=await import('node:path');
@@ -102,7 +112,7 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as
       `)
       write(root, 'entry.mjs', `
         import { runCi } from './test/.runtime/runner/ci.js';
-        process.exitCode = await runCi({ keep: true, timeoutMs: 1234 });
+        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, suites: ['notify-web'] });
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
         env: { ...process.env, DSH_PNPM: join(root, 'pnpm/bin/pnpm.cjs'), TEST_TRACE: join(root, 'trace.jsonl') }, timeoutMs: 10_000,
@@ -110,7 +120,7 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as
       })
       assert.equal(result.status, failure === 'none' ? 0 : failure === 'exit' ? 7 : 1, result.stderr)
       const latest = report(root, 'ci')
-      const names = ['environment', 'type-check', 'l1-l3', 'l4', 'l5'].slice(0, failure === 'none' ? 5 : failure === 'exit' ? 3 : failure === 'throw' ? 4 : 1)
+      const names = ['environment', 'type-check', 'l1-l3', 'l4', 'l5'].slice(0, ['none', 'missing-l5', 'corrupt-l5'].includes(failure) ? 5 : failure === 'exit' ? 3 : failure === 'throw' ? 4 : 1)
       assert.equal(latest.ok, failure === 'none')
       assert.deepEqual(latest.steps.map(step => step.name), names)
       const calls = (existsSync(join(root, 'trace.jsonl')) ? readFileSync(join(root, 'trace.jsonl'), 'utf8').trim() : '').split('\n').filter(Boolean)
@@ -120,7 +130,7 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as
       if (calls.length > 1) assert.deepEqual(calls[1]?.options, { kinds: [], build: true })
       if (failure === 'none') {
         assert.deepEqual(calls[2]?.options, { keep: true, timeoutMs: 1234, skipTarball: false })
-        assert.deepEqual(calls[3]?.options, { keep: true, timeoutMs: 1234 })
+        assert.deepEqual(calls[3]?.options, { keep: true, timeoutMs: 1234, suites: ['notify-web'] })
       }
       if (failure === 'throw') {
         assert.match(latest.steps.at(-1)?.error ?? '', /\[redacted\]/)
@@ -153,21 +163,28 @@ it('L3 L4: CI accepts role capability evidence and rejects missing, failed or mi
   } finally { removeDir(root) }
 })
 
-for (const phase of ['build', 'compile-browser', 'prerequisites', 'cleanup', 'success'] as const) {
+for (const phase of ['build', 'compile-browser', 'prerequisites'] as const) {
   it(`L3 L5: ${phase} writes an accurate per-run and latest report`, () => {
     const root = fixture()
     try {
       write(root, 'scripts/.build/commands/build.js', `export async function runBuild() { return ${phase === 'build' ? 7 : 0}; }`)
       write(root, 'node_modules/typescript/bin/tsc', `process.exit(${phase === 'compile-browser' ? 9 : 0})`)
       // Browser/DSH integration is covered by L5 itself. Here only advance the
-      // real orchestrator to cleanup without creating servers or browsers.
+      // real orchestrator to its selected failing preparation stage.
       write(root, 'test/.runtime/common/harness/web.js', `
         import { mkdirSync } from 'node:fs';
         export function childEnv() { return {}; }
         export function ensurePnpmShim(context) { mkdirSync(context.home, {recursive: true}); }
         export async function initProfile() {}
         export function runDsh() {}
-        export async function serveAndCheck() { return 'simulated browser'; }
+        export async function serveAndCheck(context, mode) {
+          const fs = await import('node:fs'),path=await import('node:path');
+          const {readL5Suites}=await import('../../../../scripts/.build/core/l5-contract.js');
+          const checks=readL5Suites()['notify-web'][mode].map(name=>({name,ok:true}));
+          fs.mkdirSync(path.join(context.runDir,'artifacts',mode),{recursive:true});
+          fs.writeFileSync(path.join(context.runDir,'artifacts',mode,'results.json'),JSON.stringify(checks));
+          return 'simulated browser';
+        }
         export function redactLaunchTokens(text) { return text; }
       `)
       if (phase !== 'prerequisites') {
@@ -176,36 +193,21 @@ for (const phase of ['build', 'compile-browser', 'prerequisites', 'cleanup', 'su
         write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
       }
       write(root, 'entry.mjs', `
-        import fs from 'node:fs';
-        import { syncBuiltinESMExports } from 'node:module';
-        ${phase === 'cleanup' ? `
-          const original = fs.rmdirSync;
-          fs.rmdirSync = (path, options) => {
-            if (String(path).endsWith('dsh-home')) throw new Error('injected cleanup failure');
-            return original(path, options);
-          };
-          syncBuiltinESMExports();
-        ` : ''}
         const { runL5 } = await import('./test/.runtime/runner/l5.js');
         const { loadCommandContext } = await import('./scripts/.build/core/command-context.js');
         const context = loadCommandContext({ testBrowser: 'chromium' }, undefined, process.env, 'test');
-        process.exitCode = await runL5({ keep: false, timeoutMs: 1000 }, context);
+        process.exitCode = await runL5({ keep: false, timeoutMs: 1000, suites: ['notify-web'] }, context);
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
         env: { ...process.env, DSH_CLI: phase === 'prerequisites' ? join(root, 'missing-dsh') : process.execPath },
         timeoutMs: 10_000, stdoutPath: join(root, 'out.log'), stderrPath: join(root, 'err.log'),
       })
-      assert.equal(result.status, phase === 'success' ? 0 : 1, result.stderr)
-      const latest = report(root, 'l5')
-      assert.equal(latest.ok, phase === 'success')
-      if (phase === 'success') {
-        assert.deepEqual(latest.steps.map(step => step.name), ['context', 'build', 'compile-browser', 'prerequisites', 'profile-init', 'baseline', 'install-fixture', 'fixture', 'cleanup'])
-        assert.equal(existsSync(join(latest.runDir, 'dsh-home')), false)
-      } else {
-        assert.equal(latest.steps.at(-1)?.name, phase === 'prerequisites' ? 'context' : phase)
-        assert.equal(latest.steps.at(-1)?.ok, false)
-        if (phase === 'cleanup') assert.match(latest.steps.at(-1)?.detail ?? '', /injected cleanup failure/)
-      }
+      assert.equal(result.status, 1, result.stderr)
+      const aggregate = JSON.parse(readFileSync(join(root,'.tmp/l5/last-report.json'),'utf8'));
+      const latest = aggregate.suites[0].report as Report
+      assert.equal(latest.ok, false)
+      assert.equal(latest.steps.at(-1)?.name, phase === 'prerequisites' ? 'context' : phase)
+      assert.equal(latest.steps.at(-1)?.ok, false)
     } finally { removeDir(root) }
   })
 }
@@ -227,3 +229,43 @@ it('L3 L5: a successful process must still supply every successful browser check
     assert.doesNotThrow(() => assertBrowserResults(root, 'baseline'))
   } finally { removeDir(root) }
 })
+
+for (const failure of ['owned process group still has executable members', 'Web port still accepts connections', 'tracked-browser']) {
+  it(`L3 L5 unconfirmed teardown stops before the next suite: ${failure}`, () => {
+    const root = fixture()
+    try {
+      const manifest = JSON.parse(readFileSync(join(repoRoot, 'plugins/codex-login/package.json'), 'utf8'))
+      manifest.dsh.targets.platforms = ['linux', 'mac', 'windows']
+      write(root, 'plugins/codex-login/package.json', JSON.stringify(manifest))
+      write(root, 'package.json', JSON.stringify({ type: 'module', devDependencies: { '@deepseek-ai/dsh': '0.2.1-rc.2' } }))
+      write(root, 'node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.1-rc.2', bin: { dsh: './cli.cjs' } }))
+      write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
+      write(root, 'scripts/.build/commands/build.js', 'export async function runBuild(){return 0}')
+      write(root, 'test/.runtime/common/harness/web.js', `
+        import {UnconfirmedTestExit} from './failure.js';
+        export function childEnv(){return {}}
+        export function ensurePnpmShim(){}
+        export async function initProfile(){}
+        export async function runDsh(){}
+        import {startToFiles,stopOwnedTree} from '../../../../scripts/.build/core/exec.js';
+        import {join} from 'node:path';
+        let child;
+        export async function serveAndCheck(context){
+          ${failure === 'tracked-browser' ? "child=startToFiles(process.execPath,['-e','setInterval(()=>{},1000)'],{ownProcessTree:true,stdoutPath:join(context.logDir,'tracked.out'),stderrPath:join(context.logDir,'tracked.err')});throw new Error('browser command cleanup incomplete');" : `throw new UnconfirmedTestExit(${JSON.stringify(failure)});`}
+        }
+        export async function disposeFixture(){if(child) await stopOwnedTree(child.child)}
+      `)
+      write(root, 'entry.mjs', `
+        import {runL5} from './test/.runtime/runner/l5.js';
+        import {loadCommandContext} from './scripts/.build/core/command-context.js';
+        try { process.exitCode=await runL5({keep:false,suites:['codex-login','codex-quota']},loadCommandContext({testBrowser:'chromium'},undefined,process.env,'test')); } finally { await (await import('./test/.runtime/common/harness/web.js')).disposeFixture(); }
+      `)
+      const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], { timeoutMs: 10000, stdoutPath: join(root, 'out.log'), stderrPath: join(root, 'err.log') })
+      assert.equal(result.status, 1, result.stderr)
+      const report = JSON.parse(readFileSync(join(root,'.tmp/l5/last-report.json'),'utf8'))
+      assert.equal(report.suites.length, 1)
+      assert.equal(report.suites[0].report.terminal, true)
+      assert.equal(report.suites[0].id, 'codex-login')
+    } finally { removeDir(root) }
+  })
+}

@@ -45,7 +45,8 @@ function allowedData(path: string): boolean {
   if (/^shared-host-install-[\w-]+$/.test(path)) return true
   const [fixture, ...parts] = path.split('/'), rest = parts.join('/')
   return !!fixture && fixtureName.test(fixture) && (fixtureData.includes(rest)
-    || /^\.tmp\/(l4|l5|iso)\/run-[\w-]+\/(dsh-home|dsh-home-tarball|bin|workspace)$/.test(rest))
+    || /^\.tmp\/(l4|l5|iso)\/run-[\w-]+\/(dsh-home|dsh-home-tarball|bin|workspace)$/.test(rest)
+    || /^\.tmp\/l5\/run-[\w-]+\/suites\/[a-z][a-z0-9-]*\/run-[\w-]+\/(dsh-home|bin|workspace)$/.test(rest))
 }
 
 function dataPaths(run: string): string[] {
@@ -61,6 +62,18 @@ function dataPaths(run: string): string[] {
         if (lstatSync(base).isSymbolicLink()) continue
         for (const nested of readdirSync(base).filter(value => /^run-[\w-]+$/.test(value))) {
           paths.push(...['dsh-home', 'dsh-home-tarball', 'bin', 'workspace'].map(path => `${name}/.tmp/${kind}/${nested}/${path}`))
+          if (kind === 'l5') {
+            const suites = join(base, nested, 'suites')
+            if (!existsSync(suites)) continue
+            safeConfigPath(run, suites)
+            for (const id of readdirSync(suites).filter(id => /^[a-z][a-z0-9-]*$/.test(id))) {
+              const directory = join(suites, id); safeConfigPath(run, directory)
+              if (!lstatSync(directory).isDirectory()) continue
+              for (const suiteRun of readdirSync(directory).filter(value => /^run-[\w-]+$/.test(value))) {
+                paths.push(...['dsh-home', 'bin', 'workspace'].map(path => `${name}/.tmp/l5/${nested}/suites/${id}/${suiteRun}/${path}`))
+              }
+            }
+          }
         }
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
     }
