@@ -1,3 +1,6 @@
+import { discoverPlugins } from './plugins.js'
+import { isTargetCompatible } from './targets.js'
+import type { ArtifactSet } from './artifacts.js'
 import { platformFromNode } from './targets.js'
 import type { Target } from './targets.js'
 import { readFileSync } from 'node:fs'
@@ -68,4 +71,20 @@ export function assertL6Report(value: unknown, members: readonly IntegrationMemb
     if (!Array.isArray(installed) || installed.length !== members.length || members.some(m => installed.filter(v => isRecord(v) && v.name === m.name && v.sha256 === m.sha256 && text(v.actual)).length !== 1)) throw new Error('L6 installation hash mismatch')
   } else if (!same(installed, names)) throw new Error('L6 source installation scope mismatch')
   assertL6Browser(value.browser, members)
+}
+
+/** Independent expected roster from repository-owned manifests, never report fields. */
+export function compatibleIntegrationMembers(target: Target, root = repoRoot): IntegrationMember[] {
+  return discoverPlugins(root).filter(p => isTargetCompatible(p, target)).map(p => ({ name: p.packageName, version: p.version, client: p.dsh.client !== undefined })).sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+}
+export function artifactIntegrationMembers(set: ArtifactSet, target: Target, root = repoRoot): IntegrationMember[] | undefined {
+  const expected = compatibleIntegrationMembers(target, root)
+  if (!expected.length) return undefined
+  const result: IntegrationMember[] = []
+  for (const member of expected) {
+    const pkg = set.manifest.packages.find(p => p.name === member.name && isTargetCompatible(p,target))
+    if (!pkg) return undefined
+    result.push({ name: pkg.name, version: pkg.version, client: pkg.client, sha256: pkg.sha256 })
+  }
+  return result
 }

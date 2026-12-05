@@ -286,3 +286,18 @@ it('test cleanup: nested L5 suite data respects retention and preserves evidence
     assert.equal(readFileSync(join(suite,'report.json'),'utf8'), '{"proof":"retained"}')
   } finally { removeDir(f.root) }
 })
+
+
+it('test cleanup: L6 environment leftovers are collected while combination evidence stays', async () => {
+  const f = fixture(), base = join(f.run, 'repo 中文 space-one/.tmp/l6/run-combination')
+  try {
+    mkdirSync(join(base, 'dsh-home'), { recursive: true })
+    mkdirSync(join(base, 'workspace'))
+    writeFileSync(join(base, 'report.json'), '{"combination":"proof"}')
+    f.finish('passed')
+    const result = await cleanupEnvironmentTests(f.root, true)
+    assert.ok(result.items.some(item => item.path === join(base, 'dsh-home') && item.removed))
+    assert.equal(existsSync(join(base, 'workspace')), false)
+    assert.equal(readFileSync(join(base, 'report.json'), 'utf8'), '{"combination":"proof"}')
+  } finally { removeDir(f.root) }
+})

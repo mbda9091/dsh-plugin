@@ -1,3 +1,6 @@
+import { l6ReportFixture } from '../harness/l6-report.js'
+import { compatibleIntegrationMembers } from '../../../../scripts/.build/core/l6-contract.js'
+import { resolveTarget } from '../../../../scripts/.build/core/targets.js'
 import { l5ReportFixture } from '../harness/l5-report.js'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
@@ -63,10 +66,28 @@ function report(root: string, kind: 'ci' | 'l5'): Report {
   return latest
 }
 
-for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'missing-l5', 'corrupt-l5'] as const) {
+for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'missing-l5', 'corrupt-l5', 'integration', 'missing-l6', 'corrupt-l6', 'no-l5', 'fixed-l5', 'platform-l5', 'version-l5', 'node-l5', 'owner-hash-l5'] as const) {
   it(`L3 local CI: ${failure} preserves stage order, fail-fast and reports`, () => {
     const root = fixture()
+    const integration = ['integration', 'missing-l6', 'corrupt-l6'].includes(failure)
     try {
+      if (integration) {
+        write(root, 'package.json', JSON.stringify({type:'module',packageManager:'pnpm@11.28.5',devDependencies:{'@deepseek-ai/dsh':'0.2.2-rc.5'}}))
+        write(root, 'node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({name:'@deepseek-ai/dsh',version:'0.2.2-rc.5',bin:{dsh:'./cli.cjs'}}))
+        write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
+        const members=compatibleIntegrationMembers(resolveTarget({surface:'web'}),root)
+        write(root, 'test/.runtime/runner/l6.js', `
+          import {appendFileSync,mkdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';
+          export async function runL6(options,context,onReport){
+            appendFileSync(process.env.TEST_TRACE,JSON.stringify({name:'l6',options})+'\\n');
+            const report=${JSON.stringify(l6ReportFixture(root,members))};
+            report.startedAt=new Date().toISOString();report.finishedAt=report.startedAt;report.lifecycle.startedAt=report.startedAt;report.lifecycle.finishedAt=report.startedAt;
+            mkdirSync(report.runDir,{recursive:true});
+            ${failure==='missing-l6'?'':`writeFileSync(join(report.runDir,'report.json'),${failure==='corrupt-l6'?"'{}'":'JSON.stringify(report)'});`}
+            onReport(report);return 0;
+          }
+        `)
+      }
       for (const [file, fn, name] of [
         ['build', 'runBuild', 'type-check'], ['test', 'runTest', 'l1-l3'],
         ['l4', 'runL4', 'l4'], ['l5', 'runL5', 'l5'],
@@ -79,6 +100,12 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
             ${failure === 'throw' && name === 'l4' ? "throw new Error('failed http://127.0.0.1/?token=secret-test-token');" : ''}
             if ('${name}' === 'l5') {
               const report = ${JSON.stringify(l5ReportFixture(root))};
+              report.suites[0].ownerVersion=${JSON.stringify(JSON.parse(readFileSync(join(repoRoot,'plugins/notify-web/package.json'),'utf8')).version)};
+              ${failure==='fixed-l5'?"report.manifestSha256='wrong-source';for(const s of report.suites)for(const step of s.report.steps)if(step.name==='build')step.name='package-contracts';":''}
+              ${failure==='version-l5'?"report.suites[0].ownerVersion='wrong-version';":''}
+              ${failure==='platform-l5'?"report.platform='wrong-platform';for(const s of report.suites)s.report.platform='wrong-platform';":''}
+              ${failure==='node-l5'?"report.node='v24.0.0';for(const s of report.suites)s.report.node=report.node;":''}
+              ${failure==='owner-hash-l5'?"report.suites[0].ownerSha256='fixed-hash';":''}
               report.startedAt = new Date().toISOString(); report.finishedAt = report.startedAt;
               for(const suite of report.suites) { suite.report.startedAt = report.startedAt; suite.report.finishedAt = report.startedAt; }
               const fs = await import('node:fs'), path=await import('node:path');fs.mkdirSync(report.runDir,{recursive:true});
@@ -112,25 +139,29 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
       `)
       write(root, 'entry.mjs', `
         import { runCi } from './test/.runtime/runner/ci.js';
-        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, suites: ['notify-web'] });
+        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, ${failure === 'no-l5' ? "noL5Reason:'Host-only orchestration change'" : "suites:['notify-web']"},integration:${integration} });
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
         env: { ...process.env, DSH_PNPM: join(root, 'pnpm/bin/pnpm.cjs'), TEST_TRACE: join(root, 'trace.jsonl') }, timeoutMs: 10_000,
         stdoutPath: join(root, 'out.log'), stderrPath: join(root, 'err.log'),
       })
-      assert.equal(result.status, failure === 'none' ? 0 : failure === 'exit' ? 7 : 1, result.stderr)
+      assert.equal(result.status, ['none','integration','no-l5'].includes(failure) ? 0 : failure === 'exit' ? 7 : 1, result.stderr)
       const latest = report(root, 'ci')
-      const names = ['environment', 'type-check', 'l1-l3', 'l4', 'l5'].slice(0, ['none', 'missing-l5', 'corrupt-l5'].includes(failure) ? 5 : failure === 'exit' ? 3 : failure === 'throw' ? 4 : 1)
-      assert.equal(latest.ok, failure === 'none')
+      const names = ['environment', 'type-check', 'l1-l3', 'l4', 'l5', ...(integration?['l6']:[])].slice(0, integration?6:['none', 'no-l5', 'missing-l5', 'corrupt-l5','fixed-l5','platform-l5','version-l5','node-l5','owner-hash-l5'].includes(failure) ? 5 : failure === 'exit' ? 3 : failure === 'throw' ? 4 : 1)
+      assert.equal(latest.ok, ['none','integration','no-l5'].includes(failure))
       assert.deepEqual(latest.steps.map(step => step.name), names)
       const calls = (existsSync(join(root, 'trace.jsonl')) ? readFileSync(join(root, 'trace.jsonl'), 'utf8').trim() : '').split('\n').filter(Boolean)
         .map(line => JSON.parse(line) as { name: string; options: Record<string, unknown> })
-      assert.deepEqual(calls.map(call => call.name), names.slice(1), 'later stages must not start after a failure')
+      assert.deepEqual(calls.map(call => call.name), names.slice(1).filter(name=>!(failure==='no-l5' && name==='l5')), 'later stages must not start after a failure')
       if (calls.length) assert.deepEqual(calls[0]?.options, { check: true })
       if (calls.length > 1) assert.deepEqual(calls[1]?.options, { kinds: [], build: true })
       if (failure === 'none') {
         assert.deepEqual(calls[2]?.options, { keep: true, timeoutMs: 1234, skipTarball: false })
         assert.deepEqual(calls[3]?.options, { keep: true, timeoutMs: 1234, suites: ['notify-web'] })
+      }
+      if (failure === 'no-l5') {
+        assert.equal((latest.steps.at(-1) as {status?:string})?.status, 'not-applicable')
+        assert.equal((latest as unknown as {l5NotApplicableReason:string}).l5NotApplicableReason, 'Host-only orchestration change')
       }
       if (failure === 'throw') {
         assert.match(latest.steps.at(-1)?.error ?? '', /\[redacted\]/)
@@ -267,5 +298,19 @@ for (const failure of ['owned process group still has executable members', 'Web 
       assert.equal(report.suites[0].report.terminal, true)
       assert.equal(report.suites[0].id, 'codex-login')
     } finally { removeDir(root) }
+  })
+}
+
+
+for (const options of [{suites:[]}, {suites:[],noL5Reason:' '}, {suites:['notify-web'],noL5Reason:' '}, {suites:['notify-web'],noL5Reason:'Host only'}]) {
+  it('L3 CI rejects absent or conflicting scope before starting environment stages: '+JSON.stringify(options), () => {
+    const root=fixture()
+    try {
+      write(root,'entry.mjs',`import {runCi} from './test/.runtime/runner/ci.js';try{await runCi({keep:false,...${JSON.stringify(options)}});process.exitCode=99}catch(e){console.log(e.message)}`)
+      const result=runToFiles(process.execPath,[join(root,'entry.mjs')],{env:{...process.env,DSH_PNPM:join(root,'pnpm/bin/pnpm.cjs')},timeoutMs:10000,stdoutPath:join(root,'out.log'),stderrPath:join(root,'err.log')})
+      assert.equal(result.status,0,result.stderr)
+      assert.equal(existsSync(join(root,'.tmp/ci')),false)
+      assert.match(result.stdout,/select an L5|no-l5-reason/)
+    }finally{removeDir(root)}
   })
 }

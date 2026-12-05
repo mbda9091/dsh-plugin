@@ -1,3 +1,5 @@
+import { assertL6Report, artifactIntegrationMembers } from './l6-contract.js'
+import type { L6Report } from './test-contract.js'
 import { assertL5Report, readL5Suites, selectedSuiteIds } from './l5-contract.js'
 import type { L5Report } from './test-contract.js'
 import { repoRoot } from './repo.js'
@@ -36,7 +38,8 @@ export interface ScopedVerification extends Omit<LegacyVerification, 'version' |
   version: 2
   requestedSuites: string[]
   functions: { l4?: TestReport; l5?: L5Report }
-  integration: { status: 'not-run'; reason: string }
+  integration: { status: 'not-run'; reason: string } | { status: 'passed' | 'failed'; report: L6Report }
+  featureCoverage: { id: string; owner: string; sha256: string; status: 'passed' | 'uncovered' }[]
 }
 export type Verification = LegacyVerification | ScopedVerification
 
@@ -62,9 +65,8 @@ export function validateArtifactReport(report: unknown, kind: 'l4' | 'l5', set: 
       && Array.isArray(r.checks) && r.checks.length > 0 && new Set(r.checks).size === r.checks.length && r.checks.every((c: unknown) => typeof c === 'string' && c.length > 0)).length !== 1)) throw new Error('incomplete Host capability evidence')
   }
 }
-export function validateVerification(set: ArtifactSet, value: unknown, target: Target, host: string, names: readonly string[]): asserts value is Verification {
+export function validateLegacyVerification(set: ArtifactSet, value: unknown, target: Target, host: string, names: readonly string[]): asserts value is LegacyVerification {
   assertArtifactsUnchanged(set)
-  if (isRecord(value) && value.version === 2) { validateScopedVerification(set, value, target, host, names); return }
   if (!isRecord(value) || value.version !== 1 || value.status !== 'passed' || value.batch !== set.manifest.batch || value.manifestSha256 !== set.hash || value.sourceSha256 !== set.manifest.source.sha256
     || typeof value.startedAt !== 'string' || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || Date.parse(value.finishedAt) < Date.parse(value.startedAt) || !Number.isFinite(Date.parse(value.finishedAt))
     || !isRecord(value.tools) || typeof value.tools.node !== 'string' || !/^v24\./.test(value.tools.node) || value.tools.pnpm !== set.manifest.tools.pnpm || value.tools.dsh !== host
@@ -105,7 +107,7 @@ export function validateVerification(set: ArtifactSet, value: unknown, target: T
   }
 }
 export function verificationPath(set: ArtifactSet, platform: string): string { return join(set.root, 'dist/verification', set.manifest.batch, `web-${platform}.json`) }
-export function readVerification(set: ArtifactSet, target: Target, host: string, names: readonly string[]): Verification {
+export function readVerification(set: ArtifactSet, target: Target, host: string, names: readonly string[]): ScopedVerification {
   const value: unknown = JSON.parse(readFileSync(verificationPath(set, target.platform), 'utf8'))
   validateVerification(set, value, target, host, names); return value
 }
@@ -126,10 +128,12 @@ function validateScopedVerification(set: ArtifactSet, value: Record<string, unkn
     || typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.finishedAt)) || value.finishedAt < value.startedAt
     || !isRecord(value.tools) || typeof value.tools.node !== 'string' || !/^v24\./.test(value.tools.node) || value.tools.pnpm !== set.manifest.tools.pnpm || value.tools.dsh !== host
     || value.surface !== target.surface || value.platform !== target.platform || !Array.isArray(value.requestedSuites) || !value.requestedSuites.every((id): id is string => typeof id === 'string')
-    || !isRecord(value.functions) || !Array.isArray(value.contracts) || !Array.isArray(value.environment) || !isRecord(value.integration) || value.integration.status !== 'not-run') throw new Error('incomplete scoped artifact verification')
+    || !isRecord(value.functions) || !Array.isArray(value.contracts) || !Array.isArray(value.environment) || !isRecord(value.integration)) throw new Error('incomplete or incompatible scoped artifact verification')
+  if (set.manifest.tools.dsh !== undefined && set.manifest.tools.dsh !== host) throw new Error('fixed batch host mismatch')
   const definitions = readL5Suites(), ids = value.requestedSuites
-  if (ids.length) selectedSuiteIds(ids)
+  if (ids.length && JSON.stringify(selectedSuiteIds(ids)) !== JSON.stringify(ids)) throw new Error('duplicate requested L5 suites')
   const applicable = set.manifest.packages.filter(p => p.surfaces.includes(target.surface) && p.platforms.includes(target.platform))
+  if (applicable.some(p=>p.client) && !ids.length) throw new Error('UI artifacts require an explicitly selected L5 suite')
   if (ids.some(id => !applicable.some(p => p.name === definitions[id]?.owner))) throw new Error('feature owner missing from artifact target')
   if (value.contracts.length !== set.manifest.packages.length || set.manifest.packages.some(p => (value.contracts as unknown[]).filter(v => isRecord(v) && v.name === p.name && v.sha256 === p.sha256 && v.status === 'passed').length !== 1)) throw new Error('incomplete package contracts')
   validateArtifactReport(value.functions.l4, 'l4', set, value.startedAt)
@@ -147,7 +151,27 @@ function validateScopedVerification(set: ArtifactSet, value: Record<string, unkn
   } else if (value.functions.l5 !== undefined) throw new Error('unrequested L5 evidence')
   const summaries = [value.functions.l4, value.functions.l5].flatMap(r => r ? [{ kind: r.kind, cleanup: r.cleanup, steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] }] : [])
   if (JSON.stringify(value.environment) !== JSON.stringify(summaries)) throw new Error('incomplete scoped environment evidence')
+  const combination = artifactIntegrationMembers(set,target)
+  if (combination) {
+    if (value.integration.status !== 'passed' || set.manifest.tools.dsh !== host) throw new Error('complete batch requires exact-host L6 evidence')
+    assertL6Report(value.integration.report, combination, {host,target,manifestSha256:set.hash,startedAfter:value.startedAt})
+    if (value.integration.report.finishedAt > value.finishedAt || value.integration.report.node !== value.tools.node) throw new Error('L6 evidence tool/time mismatch')
+  } else if (value.integration.status !== 'not-run' || typeof value.integration.reason !== 'string' || !value.integration.reason) throw new Error('partial batch cannot claim combination coverage')
+  if (JSON.stringify(value.featureCoverage) !== JSON.stringify(scopedFeatureCoverage(set,target,ids))) throw new Error('incorrect feature coverage')
   for (const report of [value.functions.l4, value.functions.l5]) if (isRecord(report) && (platformFromNode(String(report.platform)) !== target.platform || report.node !== value.tools.node || typeof report.finishedAt !== 'string' || report.finishedAt > value.finishedAt)) throw new Error('functional tool/platform/time mismatch')
   if (JSON.stringify(value.coverage) !== JSON.stringify(scopedPackageCoverage(set, target, host, ids))) throw new Error('incorrect package feature coverage')
   for (const name of names) if (!(value.coverage as ScopedVerification['coverage']).some(c => c.name === name && c.surface === target.surface && c.platform === target.platform && c.status === 'passed')) throw new Error(`uncovered artifact package features: ${name}`)
+}
+
+export function scopedFeatureCoverage(set: ArtifactSet, target: Target, ids: readonly string[]): ScopedVerification['featureCoverage'] {
+  return Object.entries(readL5Suites()).flatMap(([id,d]) => {
+    const owner = set.manifest.packages.find(p=>p.name===d.owner && p.surfaces.includes(target.surface) && p.platforms.includes(target.platform))
+    return owner ? [{id,owner:owner.name,sha256:owner.sha256,status:ids.includes(id)?'passed' as const:'uncovered' as const}] : []
+  })
+}
+/** Current acceptance never upgrades a legacy report into new feature/combination coverage. */
+export function validateVerification(set: ArtifactSet, value: unknown, target: Target, host: string, names: readonly string[]): asserts value is ScopedVerification {
+  assertArtifactsUnchanged(set)
+  if (!isRecord(value) || value.version !== 2) throw new Error('legacy/future verification cannot prove current feature or integration coverage')
+  validateScopedVerification(set,value,target,host,names)
 }

@@ -45,7 +45,7 @@ function allowedData(path: string): boolean {
   if (/^shared-host-install-[\w-]+$/.test(path)) return true
   const [fixture, ...parts] = path.split('/'), rest = parts.join('/')
   return !!fixture && fixtureName.test(fixture) && (fixtureData.includes(rest)
-    || /^\.tmp\/(l4|l5|iso)\/run-[\w-]+\/(dsh-home|dsh-home-tarball|bin|workspace)$/.test(rest)
+    || /^\.tmp\/(l4|l5|l6|iso)\/run-[\w-]+\/(dsh-home|dsh-home-tarball|bin|workspace)$/.test(rest)
     || /^\.tmp\/l5\/run-[\w-]+\/suites\/[a-z][a-z0-9-]*\/run-[\w-]+\/(dsh-home|bin|workspace)$/.test(rest))
 }
 
@@ -55,7 +55,7 @@ function dataPaths(run: string): string[] {
     if (/^shared-host-install-[\w-]+$/.test(name)) paths.push(name)
     if (!fixtureName.test(name) || !lstatSync(join(run, name)).isDirectory() || lstatSync(join(run, name)).isSymbolicLink()) continue
     paths.push(...fixtureData.map(path => `${name}/${path}`))
-    for (const kind of ['l4', 'l5', 'iso']) {
+    for (const kind of ['l4', 'l5', 'l6', 'iso']) {
       const base = join(run, name, '.tmp', kind)
       try {
         safeConfigPath(run, base)

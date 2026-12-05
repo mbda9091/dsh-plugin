@@ -1,8 +1,8 @@
 # 测试与 Web L5 方案（v0.1）
 
-独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](l5-feature-isolation-plan.md)（2026-12-05）。M0 已实现 L4/L5、CI／固定包测试代码向 test/ 迁移并完成本地验收（未提交）；L5 明确选功能与 L6 组合层尚未实现，不提供拟议的 --all。本文历史通过记录保持原边界。
+独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](l5-feature-isolation-plan.md)（2026-12-05）。M0–M2 已审查、验收并提交；M3 正在收尾 CI／固定批次 v2 覆盖门禁。当前 `l5 --suite <功能>` 独立验证所选功能，`l6` 统一安装当前兼容插件并验证组合；不提供 --all。本文历史通过记录保持原边界。
 
-当前入口仍为 `node scripts/dev.mjs l4|l5`；实现见 `test/src/runner/`，公共设施见 `test/src/common/harness/`，插件探针／浏览器用例见对应插件 `l4/`／`l5/`。测试运行模块按需编译到 `test/.runtime/`，浏览器由 L5 独立编译；下文旧入口路径为历史记录，当前目录说明见 [test/README](../test/README.md)。
+当前入口为 `node scripts/dev.mjs l4|l5|l6`；实现见 `test/src/runner/`，公共设施见 `test/src/common/harness/`，插件用例见各插件 `l4/`／`l5/`，组合浏览器见 `test/src/integration/`。按需编译到 `test/.runtime/`，单测和浏览器各自编译。CI 明确选 L5，加 --integration 请求 L6；无适用项用 --no-l5-reason 留原因。固定完整批次必须有同批次 L6，旧 v1 不证明新覆盖。当前操作说明见 [test/README](../test/README.md)。
 
 > 当前目录（2026-11-26）：活跃插件位于 `plugins/<id>/`，共享库位于 `plugins/common/`，停更源码位于 `archive-plugins/`；通用测试位于 `test/src/common/`，插件专属测试位于 `test/src/plugins/<id>/`。下文历史轮次中的 `packages/` 等旧路径保留当时语境；当前目录与本轮验收见[目录整理方案](repository-layout-plan.md)，各测试目录职责见[test/README](../test/README.md)。
 

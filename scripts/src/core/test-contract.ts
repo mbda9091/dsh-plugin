@@ -30,8 +30,8 @@ export interface L4Options {
   readonly hostCapabilityCheck?: HostCapabilityCheck
 }
 export interface L5Options { readonly suites: readonly string[]; readonly keep: boolean; readonly timeoutMs?: number; readonly artifacts?: ArtifactSet }
-export interface CiOptions { readonly suites?: readonly string[]; readonly keep: boolean; readonly timeoutMs?: number }
-export interface VerifyArtifactsOptions { suites?: readonly string[]; manifest: string; keep: boolean; check?: boolean }
+export interface CiOptions { readonly integration?: boolean; readonly noL5Reason?: string; readonly suites?: readonly string[]; readonly keep: boolean; readonly timeoutMs?: number }
+export interface VerifyArtifactsOptions { integration?: boolean; suites?: readonly string[]; manifest: string; keep: boolean; check?: boolean }
 
 export interface L5SuiteDefinition {
   owner: string; plugin: string; fixtures: string[]; fixtureNames: string[]; entry: string; compileBrowser: boolean

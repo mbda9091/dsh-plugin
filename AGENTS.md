@@ -71,7 +71,7 @@ dsh-plugin/
 │   └── config/                      # 历史 schema/fixture，运行不读取 local.json
 ├── profiles/web/                    # 受管开发 Web patch 模板
 ├── test/
-│   ├── src/runner/                  # L4/L5、CI 与固定包测试编排
+│   ├── src/runner/                  # L4/L5/L6、CI 与固定包测试编排
 │   ├── src/common/                  # l1、l2、l3、l4、environment、harness
 │   ├── src/plugins/notify-web/      # l1、l3、l4、l5
 │   ├── src/plugins/codex-login/     # l3、l4、l5
@@ -422,10 +422,10 @@ window.__ModuleLoader__.load({
 ```sh
 node scripts/dev.mjs dev-install
 node scripts/dev.mjs dev-web --no-open
-node scripts/dev.mjs ci --suite notify-web
+node scripts/dev.mjs ci --suite notify-web --integration
 node scripts/dev.mjs l6 --test-browser chromium
 node scripts/dev.mjs pack
-node scripts/dev.mjs verify-artifacts --manifest dist/batches/<批次>/manifest.json
+node scripts/dev.mjs verify-artifacts --manifest dist/batches/<批次>/manifest.json --suite <功能>
 node scripts/install.mjs install --profile my-web --dry-run
 node scripts/install.mjs install --profile my-web
 node scripts/install.mjs status --profile my-web
@@ -445,7 +445,7 @@ node scripts/install.mjs status --profile my-web
 - **构建**：`src/*.ts` → `lib/*.js` + `lib/*.d.ts`，产物**不入库**（`.gitignore` 忽略 `lib/`）。链接安装和打包都不会替你编译，所以 `dev-install` / `pack` 都会先构建，缺产物时直接报错。构建命令：
   - `node scripts/dev.mjs build` 重新构建；仅完整成功后写入源码及 lib 哈希构建记录，`pack --skip-build` 必须匹配该记录
   - `node scripts/dev.mjs build --check` 只做类型检查
-  - `node scripts/dev.mjs ci --suite <功能>` 运行完整本地检查（独立环境 all → 类型检查 → L1–L3 → L4 → L5），失败即停止；汇总在 `.tmp/ci/last-report.json`，引用本次独立报告并校验完整结果。需要 workspace 开发 DSH、已准备 pnpm 和冻结安装所需网络；不接受 `--dsh-cli` / `DSH_CLI` 重定向。该入口不提交、推送或上传产物。
+  - `node scripts/dev.mjs ci --suite <功能>` 运行完整本地检查（独立环境 all → 类型检查 → L1–L3 → L4 → 所选 L5；--integration 追加 L6），失败即停止；无适用 L5 时显式填写 --no-l5-reason；不能与 --suite 同用。汇总在 `.tmp/ci/last-report.json`，引用本次独立报告并校验完整结果。需要 workspace 开发 DSH、已准备 pnpm 和冻结安装所需网络；不接受 `--dsh-cli` / `DSH_CLI` 重定向。该入口不提交、推送或上传产物。
   - `node scripts/dev.mjs test-env --suite fast` 独立验证 CFG/TOOL/DEV/ISO/ART/TGT；当前共 28 项，不要求本机配置、真实 DSH 或插件 build。`--suite real` 自动解析 pnpm，验证冻结安装、真实开发/测试生命周期、固定产物与独立外部 profile 安装；当前共 14 项（ART-04-real/06 需要已准备好的测试浏览器）。`all` 共 42 项；`--only ID,ID` 定向选择已实现用例。报告在 `.tmp/environment-tests/`，不代替未执行的平台或桌面验收。
   - macOS/Linux 的 TGT-04/TGT-05-real/TGT-06-real 共用 `.local/environment-tests/host` 中的独立测试 DSH，并持有组级使用锁；输入指纹（含实际 pnpm 安装配置及 hook 文件）、宿主文件与版本检查通过时跨次复用，不按天数失效。安装先在本次 run 的唯一目录完成，再经独立复制和摘要校验发布，防止旧安装进程按原目录延迟写入共享宿主；无法确认所拥有进程组停止时保锁并失败。Windows 尚无同等进程树控制，保持逐用例独立宿主，报告 `isolated`，不宣称共享通过。各用例 home/profile 仍独立，成功清理 fixture 不删除共享宿主。TOOL-04 保持独立冷安装；不自动扫描或回收历史现场。遗留锁须核实持有者及子进程后处理，不按 PID 自动抢占。
   - 历史临时数据清理：根 postinstall 自动注册原生 pre-push（手动修复 `node scripts/git-hooks.mjs setup`），普通 git push 在推送前尝试清理，失败/dry-run 也可能已清理；无专用 push 包装器。hook 使用已准备的编译输出，不运行 tsc；缺输出/Node 或清理失败只提示，不阻断本次推送，不覆盖其他安全 hook 的拒绝。注册保留 core.hooksPath 与其他 hook；linked worktree 按发起工作树清理。`test-env-clean`/`--dry-run` 预览，`test-env-clean --apply` 主动执行。测试与清理共用 `.tmp/test-work.lock`，测试占用时清理跳过，清理占用时测试等待，异常锁不按 PID 抢占。成功剩余数据可清理，普通失败保留 7 天，keep/中断/未确认退出/旧格式跳过；报告日志、清单、固定产物、共享宿主与系统 store 不删。--no-verify 或禁用 hook 会跳过自动清理；不在测试前后扫历史，不自动清理旧目录。

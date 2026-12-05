@@ -79,7 +79,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install matching Chromium
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
-      - name: Environment evidence gate, type check and L1-L5 (shared local entry)
-        run: node scripts/dev.mjs ci --suite notify-web --keep
+      - name: Environment evidence, type check, L1-L4, selected L5 and shared L6
+        run: node scripts/dev.mjs ci --suite notify-web --integration --keep
       # Raw logs, screenshots and traces stay on the ephemeral runner. They may
       # contain temporary launch/auth tokens and are not uploaded as artifacts.

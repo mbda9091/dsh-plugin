@@ -3,7 +3,9 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
 import { readVerificationPolicy } from "../../../../scripts/.build/core/verification-contract.js"
-import type { LegacyVerification } from "../../../../scripts/.build/core/verification-contract.js"
+import { scopedFeatureCoverage, scopedPackageCoverage } from "../../../../scripts/.build/core/verification-contract.js"
+import { resolveTarget } from "../../../../scripts/.build/core/targets.js"
+import type { ScopedVerification } from "../../../../scripts/.build/core/verification-contract.js"
 import type { ArtifactSet } from "../../../../scripts/.build/core/artifacts.js"
 import type { TestReport } from '../../../../scripts/.build/core/test-contract.js'
 
@@ -35,14 +37,14 @@ export function artifactFixture(root: string, bytes = tarball(packageFixture().f
   const path = publishManifest(root, { version: 1, batch, createdAt: new Date().toISOString(), source: sourceState(root), tools: { node: process.version, pnpm: '11.28.5' }, packages: [describeArtifact(join(directory, file), file)] })
   return loadArtifacts(root, path)
 }
-export function verificationFixture(set: ArtifactSet): LegacyVerification {
+export function verificationFixture(set: ArtifactSet): ScopedVerification {
   const startedAt = new Date().toISOString(), platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux'
   const report: TestReport = { version: 1, kind: 'l4', ok: true, runDir: 'removed', platform: process.platform, node: process.version, startedAt, finishedAt: startedAt, cleanup: 'removed',
     steps: artifactSteps.l4.map(name => ({ name, ok: true, durationMs: 1, detail: name === 'host-capabilities' ? JSON.stringify(set.manifest.packages.filter(p => !p.client && p.surfaces.includes('web') && p.platforms.includes(platform)).map(p => ({name:p.name,sha256:p.sha256,adapter:'fixture-v1',checks:['registration','response'],status:'passed'}))) : name === 'package-contracts' ? set.hash : name === 'install-artifacts' ? JSON.stringify(set.manifest.packages.filter(p => p.surfaces.includes('web') && p.platforms.includes(platform)).map(p => ({ name: p.name, sha256: p.sha256, actual: 'isolated/store/' + p.name }))) : 'checked' })) }
-  return { version: 1, batch: set.manifest.batch, manifestSha256: set.hash, sourceSha256: set.manifest.source.sha256, startedAt, finishedAt: startedAt, status: 'passed',
+  return { version: 2, requestedSuites: [], integration: { status: 'not-run', reason: 'fixture partial batch' }, featureCoverage: scopedFeatureCoverage(set,resolveTarget({surface:'web'}),[]), batch: set.manifest.batch, manifestSha256: set.hash, sourceSha256: set.manifest.source.sha256, startedAt, finishedAt: startedAt, status: 'passed',
     tools: { node: process.version, pnpm: '11.28.5', dsh: '0.2.1-rc.2' }, platform, surface: 'web', contracts: set.manifest.packages.map(p => ({ name: p.name, sha256: p.sha256, status: 'passed' })),
     environment: [{ kind: 'l4', cleanup: 'removed', steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] }], functions: { l4: report },
-    coverage: set.manifest.packages.flatMap(p => p.surfaces.flatMap(surface => p.platforms.map(scope => ({ name: p.name, sha256: p.sha256, platform: scope, surface, host: '0.2.1-rc.2', status: scope === platform && surface === 'web' ? 'passed' as const : 'uncovered' as const, reason: 'test fixture' })))) }
+    coverage: scopedPackageCoverage(set,resolveTarget({surface:'web'}),'0.2.1-rc.2',[]) }
 }
 
 const artifactSteps = readVerificationPolicy().artifactSteps

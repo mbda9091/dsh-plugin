@@ -42,7 +42,7 @@ node scripts/dev.mjs build
 
 `pnpm-workspace.yaml` 显式决定依赖安装脚本，允许 esbuild 和 DSH 所需的 node-pty、koffi、spawn-helper 准备，拒绝非必需脚本。peer 依赖随宿主解析并锁定，否则公开 DSH 缺少启动服务。新增需要安装脚本的依赖时，应单独检查并更新该清单。
 
-快速环境检查使用 `node scripts/dev.mjs test-env --suite fast`；完整验证使用 `node scripts/dev.mjs ci`。
+快速环境检查使用 `node scripts/dev.mjs test-env --suite fast`；完整验证使用 `node scripts/dev.mjs ci --suite <功能> --integration`。
 
 ## 安装插件
 
@@ -110,13 +110,13 @@ node scripts/install.mjs status --profile my-web
 # 类型与元数据检查
 node scripts/dev.mjs build --check
 
-# 完整本地检查：独立环境 all → 类型检查 → L1–L3 → L4 → L5
-node scripts/dev.mjs ci
+# 完整本地检查：独立环境 all → 类型 → L1–L3 → L4 → 所选 L5 → L6
+node scripts/dev.mjs ci --suite notify-web --integration
 ```
 
-`ci` 先核验本次 CFG/TOOL/DEV/ISO 环境报告，再执行插件功能回归；环境 all 包含一次独立冻结安装，需要网络。单独快速验证可运行 `node scripts/dev.mjs test-env --suite fast`，定向验证支持 `--only ISO-01,ISO-02`。L4/L5 成功清理可变数据但保留报告/日志，失败或 `--keep` 保留现场；报告路径收录在 `.tmp/ci/last-report.json`。平台验收进度见[环境计划](docs/development-environment-plan.md)。
+`ci` 先核验本次 CFG/TOOL/DEV/ISO 环境报告，再执行插件功能回归；环境 all 包含一次独立冻结安装，需要网络。单独快速验证可运行 `node scripts/dev.mjs test-env --suite fast`，定向验证支持 `--only ISO-01,ISO-02`。L4/L5/L6 成功清理可变数据但保留报告/日志，失败或 `--keep` 保留现场；报告路径收录在 `.tmp/ci/last-report.json`。平台验收进度见[环境计划](docs/development-environment-plan.md)。
 
-L1–L3 覆盖逻辑、包契约和集成行为；L4 使用一次性 profile 验证真实 DSH 安装与加载；L5 通过 Playwright 验证 Web 交互和通知。L4/L5 使用 workspace 普通 Node 版 DSH 和按需解析的 pnpm；L5 默认使用 Chrome，可用 `--test-browser` / `--test-browser-path` 覆盖，Chromium 需先通过 Playwright 安装。`--timeout` 控制测试操作和浏览器场景的超时。测试说明和环境覆盖参数见 [测试方案](docs/testing-plan.md)。
+L1–L3 覆盖逻辑、包契约和集成行为；L4 使用一次性 profile 验证真实 DSH 安装与加载；L5 通过 Playwright 验证明确选择的单功能；L6 在同一 profile 统一安装兼容插件后验证组合交互。用 `l5 --list` 查询功能，额度可单跑 `l5 --suite codex-quota`，不提供 --all。CI 没有适用 L5 时须写 `--no-l5-reason <原因>`。L4/L5 使用 workspace 普通 Node 版 DSH 和按需解析的 pnpm；L5 默认使用 Chrome，可用 `--test-browser` / `--test-browser-path` 覆盖，Chromium 需先通过 Playwright 安装。`--timeout` 控制测试操作和浏览器场景的超时。测试说明和环境覆盖参数见 [测试方案](docs/testing-plan.md)。
 
 GitHub Actions 在 Windows、macOS 和 Linux runner 上准备 Node、pnpm 和冻结依赖后运行同一套检查。测试产物保存在本机或临时 CI runner 的 `.tmp/`，不自动上传日志、截图或 trace。
 

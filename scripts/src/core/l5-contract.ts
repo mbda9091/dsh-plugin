@@ -25,6 +25,7 @@ export function assertSuiteBrowser(value: unknown, definition: L5SuiteDefinition
 }
 export function assertL5Report(value: unknown, requested: readonly string[], startedAfter?: string): asserts value is L5Report {
   const expected = selectedSuiteIds(requested), policy = readL5Suites()
+  if (expected.length !== requested.length) throw new Error('duplicate requested L5 suites')
   if (!isRecord(value) || value.version !== 2 || value.kind !== 'l5' || value.ok !== true
     || JSON.stringify(value.requestedSuites) !== JSON.stringify(requested) || !Array.isArray(value.suites) || value.suites.length !== expected.length
     || typeof value.node !== 'string' || !/^v24\./.test(value.node) || typeof value.platform !== 'string' || typeof value.runDir !== 'string'

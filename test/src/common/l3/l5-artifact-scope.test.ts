@@ -7,7 +7,7 @@ import { l5ReportFixture } from '../harness/l5-report.js'
 import { configFixture } from '../harness/local-config.js'
 import { removeDir } from '../harness/tmp.js'
 import { runVerifyArtifacts } from '../../../.runtime/runner/verify-artifacts.js'
-import { scopedPackageCoverage, validateVerification, verificationPath } from '../../../../scripts/.build/core/verification-contract.js'
+import { scopedPackageCoverage, scopedFeatureCoverage, validateVerification, verificationPath } from '../../../../scripts/.build/core/verification-contract.js'
 import type { ScopedVerification } from '../../../../scripts/.build/core/verification-contract.js'
 import { loadCommandContext } from '../../../../scripts/.build/core/command-context.js'
 import { resolveTarget } from '../../../../scripts/.build/core/targets.js'
@@ -34,7 +34,7 @@ it('L3 fixed artifact check validates exactly the selected feature while install
     const record: ScopedVerification = { ...baseline, version: 2, requestedSuites: ['codex-quota'], functions: { l4: baseline.functions.l4, l5: feature },
       integration: { status: 'not-run', reason: 'individual feature only' }, tools: { ...baseline.tools, dsh: host }, finishedAt: new Date().toISOString(),
       environment: [baseline.functions.l4!, feature].map(r => ({ kind: r.kind, cleanup: r.cleanup, steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] })),
-      coverage: scopedPackageCoverage(set, target, host, ['codex-quota']) }
+      coverage: scopedPackageCoverage(set, target, host, ['codex-quota']), featureCoverage: scopedFeatureCoverage(set,target,['codex-quota']) }
     assert.doesNotThrow(() => validateVerification(set, record, target, host, []))
     assert.throws(() => validateVerification(set, record, target, host, [owner]), /uncovered artifact package features/)
     const path = verificationPath(set, target.platform); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(record))
