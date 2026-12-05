@@ -1,15 +1,22 @@
+import { compileScripts } from '../../../../../scripts/launch.mjs'
 // Explicit live acceptance, never loads or mutates a daily DSH profile.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, unlinkSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { createHash } from 'node:crypto'
-import { loadCommandContext, configuredDsh } from "../../../../../scripts/.build/core/command-context.js"
-import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from "../../../../../scripts/.build/core/web-harness.js"
+
+
 import { stringify, parse } from 'yaml'
-import { DEFAULT_CORE } from "../../../../../plugins/role-agent/lib/index.js"
+
 
 if (!process.argv.includes('--live')) throw new Error('Pass --live for paid synthetic DSH conversation tests')
+compileScripts()
+const { prepareTestRuntime } = await import('../../../../../scripts/.build/core/test-entry.js')
+prepareTestRuntime()
+const { loadCommandContext, configuredDsh } = await import('../../../../../scripts/.build/core/command-context.js')
+const { ensurePnpmShim, initProfile, runDsh, serveAndCheck } = await import('../../../../.runtime/common/harness/web.js')
+const { DEFAULT_CORE } = await import('../../../../../plugins/role-agent/lib/index.js')
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback
 const mode = option('--mode', 'B2'), scenario = option('--scenario', 'S')
 assert.ok(['B0','B1','B2'].includes(mode))

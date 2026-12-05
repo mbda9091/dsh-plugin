@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
 import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
-import { childEnv } from "../../../../scripts/.build/core/web-harness.js"
+import { childEnv } from "../../../.runtime/common/harness/web.js"
 import { profileDir } from "../../../../scripts/.build/core/dsh.js"
 import { configFixture } from '../harness/local-config.js'
 import { removeDir } from '../harness/tmp.js'

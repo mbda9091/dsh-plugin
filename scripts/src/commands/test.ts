@@ -1,3 +1,4 @@
+import { prepareTestRuntime } from '../core/test-entry.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
@@ -44,6 +45,7 @@ export async function runTest(options: TestOptions, context: CommandContext = lo
   const buildDir = join(repoRoot, 'test', '.build')
   rmSync(buildDir, { recursive: true, force: true })
 
+  prepareTestRuntime()
   console.log(`test: compiling ${project}`)
   const compiled = spawnSync(process.execPath, [tsc, '-p', project], { stdio: 'inherit', env })
   if (compiled.error) throw new Error(`cannot run tsc: ${compiled.error.message}`)

@@ -11,12 +11,12 @@ import { runL4 } from "../../../../../scripts/.build/commands/l4.js"
 import { runVerifyArtifacts } from "../../../../../scripts/.build/commands/verify-artifacts.js"
 import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
 import { loadArtifacts } from "../../../../../scripts/.build/core/artifacts.js"
-import { readVerification, validateVerification, verificationPath, validateArtifactReport } from "../../../../../scripts/.build/core/artifact-verification.js"
+import { readVerification, validateVerification, verificationPath, validateArtifactReport } from "../../../../../scripts/.build/core/verification-contract.js"
 import { resolveTarget } from "../../../../../scripts/.build/core/targets.js"
-import type { TestReport } from "../../../../../scripts/.build/core/test-run.js"
-import { artifactPrerequisites, installArtifacts, checkArtifactInstallations } from "../../../../../scripts/.build/core/artifact-harness.js"
-import { runIsolatedTest } from "../../../../../scripts/.build/core/test-run.js"
-import { initProfile } from "../../../../../scripts/.build/core/web-harness.js"
+import type { TestReport } from '../../../../../scripts/.build/core/test-contract.js'
+import { artifactPrerequisites, installArtifacts, checkArtifactInstallations } from "../../../../.runtime/common/harness/artifact-install.js"
+import { runIsolatedTest } from "../../../../.runtime/common/harness/test-run.js"
+import { initProfile } from "../../../../.runtime/common/harness/web.js"
 import { beginBuild, completeBuild } from "../../../../../scripts/.build/core/build-record.js"
 
 let built: Promise<number> | undefined

@@ -1,17 +1,15 @@
+import { readVerificationPolicy } from '../../../../scripts/.build/core/verification-contract.js'
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { configuredDsh } from './command-context.js'
-import type { CommandContext } from './command-context.js'
-import { freshTestHome, removeTestData, validateTestRoot } from './test-isolation.js'
-import { redactLaunchTokens } from './web-harness.js'
-import type { WebHarness } from './web-harness.js'
-import { isRecord, writeText } from './json.js'
-import { keepEnvironmentPaths, noteTestInterruption } from './test-storage.js'
+import { configuredDsh } from '../../../../scripts/.build/core/command-context.js'
+import type { CommandContext } from '../../../../scripts/.build/core/command-context.js'
+import { freshTestHome, removeTestData, validateTestRoot } from './isolation-paths.js'
+import { redactLaunchTokens } from '../../../../scripts/.build/core/redaction.js'
+import type { WebHarness, TestReport } from '../../../../scripts/.build/core/test-contract.js'
+import { isRecord, writeText } from '../../../../scripts/.build/core/json.js'
+import { keepEnvironmentPaths, noteTestInterruption } from '../../../../scripts/.build/core/test-storage.js'
 
-export const requiredTestSteps = {
-  l4: ['context', 'prerequisites', 'profile-init', 'install-link', 'role-agent-capability', 'web-link', 'install-mismatch', 'web-mismatch', 'install-tarball', 'web-tarball', 'cleanup'],
-  l5: ['context', 'build', 'compile-browser', 'prerequisites', 'profile-init', 'baseline', 'install-fixture', 'fixture', 'cleanup'],
-} as const
+export const requiredTestSteps = readVerificationPolicy().requiredTestSteps
 
 export function assertTestReport(path: string, kind: 'l4' | 'l5', startedAfter: string): void {
   const report: unknown = JSON.parse(readFileSync(path, 'utf8'))
@@ -23,12 +21,6 @@ export function assertTestReport(path: string, kind: 'l4' | 'l5', startedAfter: 
     || typeof report.cleanup !== 'string' || !/^(removed|retained --keep)/.test(report.cleanup)) throw new Error(`incomplete or failed ${kind} report`)
 }
 
-export interface TestStep { name: string; ok: boolean; durationMs: number; detail?: string }
-export interface TestReport {
-  version: 1; kind: string; ok: boolean; runDir: string; home?: string; dsh?: string
-  platform: string; node: string; startedAt: string; finishedAt: string
-  cleanup: string; steps: TestStep[]
-}
 export interface TestRun extends WebHarness {
   step(name: string, body: () => Promise<string | undefined>): Promise<void>
 }

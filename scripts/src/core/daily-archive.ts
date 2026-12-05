@@ -3,8 +3,8 @@ import { dirname, join } from 'node:path'
 import type { Artifact, ArtifactSet } from './artifacts.js'
 import { assertArtifactsUnchanged } from './artifacts.js'
 import { dailyHash, plainPath, separateDaily } from './daily-contract.js'
-import type { Verification } from './artifact-verification.js'
-import { verificationPath } from './artifact-verification.js'
+import type { Verification } from './verification-contract.js'
+import { verificationPath } from './verification-contract.js'
 
 export function archiveLocation(root: string, home: string, archive: string): void {
   separateDaily(home, [root])

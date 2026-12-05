@@ -71,9 +71,12 @@ dsh-plugin/
 │   └── config/                      # 历史 schema/fixture，运行不读取 local.json
 ├── profiles/web/                    # 受管开发 Web patch 模板
 ├── test/
-│   ├── src/common/                  # l1、l2、l3、environment、harness
-│   ├── src/plugins/notify-web/      # l1、l3、e2e
-│   ├── src/plugins/role-agent/      # l3、acceptance
+│   ├── src/runner/                  # L4/L5、CI 与固定包测试编排
+│   ├── src/common/                  # l1、l2、l3、l4、environment、harness
+│   ├── src/plugins/notify-web/      # l1、l3、l4、l5
+│   ├── src/plugins/codex-login/     # l3、l4、l5
+│   ├── src/plugins/role-agent/      # l3、l4、acceptance
+│   ├── contracts/                   # 固定包证据的受信覆盖策略
 │   └── fixtures/                    # common/、plugins/role-agent/contract
 └── docs/                            # 使用指南与方案；docs/archive 为文档归档
 ```
@@ -445,7 +448,7 @@ node scripts/install.mjs status --profile my-web
   - `node scripts/dev.mjs test-env --suite fast` 独立验证 CFG/TOOL/DEV/ISO/ART/TGT；当前共 28 项，不要求本机配置、真实 DSH 或插件 build。`--suite real` 自动解析 pnpm，验证冻结安装、真实开发/测试生命周期、固定产物与独立外部 profile 安装；当前共 14 项（ART-04-real/06 需要已准备好的测试浏览器）。`all` 共 42 项；`--only ID,ID` 定向选择已实现用例。报告在 `.tmp/environment-tests/`，不代替未执行的平台或桌面验收。
   - macOS/Linux 的 TGT-04/TGT-05-real/TGT-06-real 共用 `.local/environment-tests/host` 中的独立测试 DSH，并持有组级使用锁；输入指纹（含实际 pnpm 安装配置及 hook 文件）、宿主文件与版本检查通过时跨次复用，不按天数失效。安装先在本次 run 的唯一目录完成，再经独立复制和摘要校验发布，防止旧安装进程按原目录延迟写入共享宿主；无法确认所拥有进程组停止时保锁并失败。Windows 尚无同等进程树控制，保持逐用例独立宿主，报告 `isolated`，不宣称共享通过。各用例 home/profile 仍独立，成功清理 fixture 不删除共享宿主。TOOL-04 保持独立冷安装；不自动扫描或回收历史现场。遗留锁须核实持有者及子进程后处理，不按 PID 自动抢占。
   - 历史临时数据清理：根 postinstall 自动注册原生 pre-push（手动修复 `node scripts/git-hooks.mjs setup`），普通 git push 在推送前尝试清理，失败/dry-run 也可能已清理；无专用 push 包装器。hook 使用已准备的编译输出，不运行 tsc；缺输出/Node 或清理失败只提示，不阻断本次推送，不覆盖其他安全 hook 的拒绝。注册保留 core.hooksPath 与其他 hook；linked worktree 按发起工作树清理。`test-env-clean`/`--dry-run` 预览，`test-env-clean --apply` 主动执行。测试与清理共用 `.tmp/test-work.lock`，测试占用时清理跳过，清理占用时测试等待，异常锁不按 PID 抢占。成功剩余数据可清理，普通失败保留 7 天，keep/中断/未确认退出/旧格式跳过；报告日志、清单、固定产物、共享宿主与系统 store 不删。--no-verify 或禁用 hook 会跳过自动清理；不在测试前后扫历史，不自动清理旧目录。
-  - L4/L5 共用一次性 DSH 生命周期，包管理配置及缓存/store/状态沿用系统；成功只清理本次 home/shim/workspace，保留报告与日志，失败或 `--keep` 保留现场。显式 `l4 --home` 也遵守该规则。可处理中断关闭自己的进程树及已知端口；缺证据、skip、清理/报告写入失败不得报通过。详见 [v2 协议](docs/configuration-v2.md)。
+  - L4/L5 的编排、断言、插件探针和一次性 DSH 生命周期在 `test/src/`，`scripts/src/commands/{l4,l5,ci,verify-artifacts}.ts` 只适配调用。测试命令先编译 `test/tsconfig.runtime.json` 到 `test/.runtime/`；浏览器入口由 L5 的 `test/tsconfig.browser.json` 按需编译到同一输出，fast 环境测试不编译浏览器代码。L4/L5 共用一次性 DSH 生命周期，包管理配置及缓存/store/状态沿用系统；成功只清理本次 home/shim/workspace，保留报告与日志，失败或 `--keep` 保留现场。显式 `l4 --home` 也遵守该规则。可处理中断关闭自己的进程树及已知端口；缺证据、skip、清理/报告写入失败不得报通过。详见 [v2 协议](docs/configuration-v2.md)。
   - `node scripts/dev.mjs test` 先构建，再编译并运行 L1–L3；`node scripts/dev.mjs l4` 跑真实 `dsh web` 的 L4 harness（慢、需要本机 DSH）
   - 普通终端且 `node` 在 PATH 上时，也可以用根 `package.json` 的 `pnpm build` / `pnpm check` / `pnpm catalog` / `pnpm status` / `pnpm test`；**DSH 沙箱内不要用 `pnpm run`**（它会用管道 spawn 子进程，被沙箱拒绝后会卡住），直接用 `node scripts/dev.mjs <cmd>`。
   - 脚本层自身也会先被编译到 `scripts/.build/`（不入库）；`scripts/dev.mjs` / `scripts/install.mjs` 为薄入口，`scripts/launch.mjs` 共享编译启动逻辑，旧 bootstrap 只报迁移说明
@@ -457,7 +460,7 @@ node scripts/install.mjs status --profile my-web
   - 子进程必须 `stdio: 'inherit'`：DSH 沙箱会拒绝管道式子进程 stdio（`EPERM`）；需要捕获输出时写临时文件再读，不要用 pipe。
   - 不要在 `scripts/` 下建 `lib/` 目录：`.gitignore` 的 `lib/` 规则会把它连同源码一起忽略；共享代码放 `scripts/src/core/`。
   - 发现插件必须走 `dsh.bundle` 清单判断，不能只看"目录有 `tsconfig.json`"，否则 `scripts/` 自己会被当成插件编译。
-  - 测试源码在 `test/src/common/` 和 `test/src/plugins/<id>/`，先按归属再按 L1–L3 分层；共用 harness 在 common/harness，浏览器/验收脚本在对应插件 e2e/acceptance。由 `test/tsconfig.json` 编译到 `test/.build`；测试 import 插件**已构建**的入口（`@mbda9091/*` → `lib/index.js`），所以要先构建。不要手改 `test/.build/`。
+  - 测试源码在 `test/src/common/` 和 `test/src/plugins/<id>/`，先按归属再按层级；共用 harness 在 common/harness，L4 探针和 L5 浏览器脚本在插件 l4/l5，独立验收在 acceptance。L1–L3 由 `test/tsconfig.json` 编译到 `test/.build`，环境套件到 `.build-env`，测试执行器到独立 `.runtime`，彼此不清空输出；测试 import 插件**已构建**的入口（`@mbda9091/*` → `lib/index.js`），所以要先构建。不要手改 `test/.build/`。
   - 仓库 `.ps1` 兼容入口已移除；所有业务与参数解析都在 TypeScript。不要新增 shell 转发层或另一套工具定位。
 - **新增插件**：复制一个现有插件的 `tsconfig.json`、`package.json` 的 `scripts`/`devDependencies` 起步；写好 `dsh.targets` 后运行 `node scripts/dev.mjs catalog` 更新 `CATALOG.md`；`build` 按 `dsh.bundle` 清单发现插件（不只看 `tsconfig.json`），新目录只要声明了 bundle 就会被构建。
 - **确需运行时依赖时**：优先打包进 `lib/`；否则要保证依赖能从插件真实路径解析（链接安装可能保留符号链接，裸 `import '@scope/pkg'` 会从 profile 目录解析而找不到）。

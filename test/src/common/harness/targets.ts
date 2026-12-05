@@ -5,7 +5,7 @@ import { fixture, sourceRoot } from './environment.js'
 import { prepareDevelopment } from './development.js'
 import { packageFixture, tarball, verificationFixture } from './artifacts.js'
 import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
-import { verificationPath } from "../../../../scripts/.build/core/artifact-verification.js"
+import { verificationPath } from "../../../../scripts/.build/core/verification-contract.js"
 import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
 import type { DeliveryReport } from "../../../../scripts/.build/commands/install-artifacts.js"
 

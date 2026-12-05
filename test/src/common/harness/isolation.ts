@@ -37,12 +37,13 @@ export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
     require('node:module').syncBuiltinESMExports();`)
   Object.assign(env, { NODE_OPTIONS: `--require ${JSON.stringify(audit)}` })
   const script = join(f.root, 'isolation-worker.mjs')
+  const runtime = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'test/.runtime/common/harness', `${name}.js`)).href)
   const mod = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/core', `${name}.js`)).href)
   writeFileSync(script, `
     import fs from 'node:fs'; import {join} from 'node:path';
     import {loadCommandContext} from ${mod('command-context')};
-    import {runIsolatedTest} from ${mod('test-run')};
-    import {childEnv,ensurePnpmShim,initProfile,runDsh,serveAndCheck} from ${mod('web-harness')};
+    import {runIsolatedTest} from ${runtime('test-run')};
+    import {childEnv,ensurePnpmShim,initProfile,runDsh,serveAndCheck} from ${runtime('web')};
     import {runToFilesAsync,sleep} from ${mod('exec')};
     const [root,id,mode]=process.argv.slice(2), settings=loadCommandContext({},root,process.env,'test');
     process.exitCode=await runIsolatedTest('iso',settings,{keep:mode==='keep',timeoutMs:60000},async c=>{

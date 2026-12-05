@@ -15,7 +15,7 @@
 | [notify-web](plugins/notify-web/README.md) | 浏览器系统通知；点击后聚焦标签页并切换到对应会话 | Web | Windows、macOS、Linux |
 | [role-agent](plugins/role-agent/README.md) | 专用角色对话、可追溯记忆与成长 | 桌面、Web | Windows、macOS、Linux |
 
-源码目录按归属组织：`plugins/` 是活跃插件，`archive-plugins/` 是停更插件，`plugins/common/` 是共享库。测试先看 `test/src/common/`（通用工具链）或 `test/src/plugins/<插件 id>/`（插件专属），目录内再按 L1/L2/L3、e2e 或 acceptance 区分。[目录与迁移说明](docs/repository-layout-plan.md)。
+源码目录按归属组织：`plugins/` 是活跃插件，`archive-plugins/` 是停更插件，`plugins/common/` 是共享库。测试先看 `test/src/common/`（通用工具链）或 `test/src/plugins/<插件 id>/`（插件专属），目录内再按 L1–L5 或 acceptance 区分；L4/L5、CI 和固定包测试编排位于 `test/src/runner/`，命令入口保留在 `scripts/`。[目录与迁移说明](docs/repository-layout-plan.md)。
 
 `desktop-notify` 和 `app-restart` 已于 2026-11-24 [归档并停止维护](archive-plugins/README.md)，不再参与构建、测试或安装打包。
 

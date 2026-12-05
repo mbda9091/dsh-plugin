@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { selectL4Plugins } from "../../../../scripts/.build/commands/l4.js"
+import { selectL4Plugins } from "../../../.runtime/common/l4/plugins.js"
 import { isTargetCompatible } from "../../../../scripts/.build/core/targets.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 

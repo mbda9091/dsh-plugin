@@ -6,11 +6,15 @@
 |---|---|
 | `src/common/l1/` | 脚本、配置、宿主复用、清理、Git hook 等通用逻辑 |
 | `src/common/l2/` | 独立发现全部活跃插件，逐包检查打包契约 |
+| `src/runner/` | L4/L5、CI 和固定包验证的测试阶段编排 |
+| `src/common/l4/` | 安装／加载／认证 HTTP 公共断言及 Host 能力分派 |
+| `contracts/` | 由安装与测试共同读取的受信覆盖策略；当前为 v1，报告不能自定检查清单 |
 | `src/common/l3/` | 构建、安装、报告与测试生命周期的集成行为 |
 | `src/common/environment/` | fast/real 环境套件，含真实冷安装和目标隔离 |
 | `src/common/harness/` | 共用的 fixture、模拟 Context、打包和进程辅助工具 |
-| `src/plugins/notify-web/` | 通知插件及通知共享库；内部为 l1、l3、e2e |
-| `src/plugins/role-agent/` | 角色插件；内部为 l3、acceptance |
+| `src/plugins/notify-web/` | 通知插件及通知共享库；内部为 l1、l3、l4、l5 |
+| `src/plugins/codex-login/` | 登录与额度；内部为 l3、l4、l5 |
+| `src/plugins/role-agent/` | 角色插件；内部为 l3、l4、acceptance |
 | `fixtures/common/` | Web 基线和场景不匹配等通用素材，不是正式插件 |
 | `fixtures/plugins/role-agent/contract/` | 角色插件真实能力契约素材 |
 
@@ -22,10 +26,16 @@
 node scripts/dev.mjs test                     # 全部 L1–L3
 node scripts/dev.mjs test --only l1           # 通用和插件专属的全部 L1
 node scripts/dev.mjs test --only l2,l3
+node scripts/dev.mjs l4                     # 一次性 profile 的安装／加载与能力契约
+node scripts/dev.mjs l5 --test-browser chromium # 当前仍运行原有通知＋Codex 检查
 node scripts/dev.mjs test-env --suite fast
 node scripts/dev.mjs ci                      # 环境 all → 类型 → L1–L3 → L4 → L5
 ```
 
-L4 的通用验收由 scripts 编排，并调用各插件登记的能力适配器；L5 的浏览器实现位于通知插件 e2e 目录。角色插件 acceptance 是需相应服务/凭据的独立验收脚本，不随 node:test 自动执行，见该目录 README。
+L4/L5 的实现均位于 test/。`scripts/src/commands/{l4,l5,ci,verify-artifacts}.ts` 保留薄适配，通过 `core/test-entry.ts` 编译并动态加载 `src/runner/` 中的入口；上下文在同一进程传递。开发／安装共用的进程、工具链、资源锁、脱敏和通用证据读取继续位于 scripts/core。
 
-编译产物统一进入 `.build/`、`.build-env/`，不手改、不提交。报告与临时环境仍按原规则存入仓库 `.tmp/`；测试归属目录不承担运行时数据存储。
+测试命令自动准备编译输出，不要求先运行其他测试。`tsconfig.runtime.json` 把执行器、探针和公共设施编译到 `.runtime/`；L5 再用 `tsconfig.browser.json` 编译通知浏览器入口到同一输出。普通 build／install／status／help 不编译测试，fast 环境测试不编译浏览器入口。L1–L3 与环境套件保留各自的编译／发现流程，分别使用 `.build/`、`.build-env/`，不会清空 `.runtime/`。
+
+角色插件 acceptance 是需相应服务／凭据的独立验收脚本，不随 node:test 自动执行；它会先准备脚本和测试运行模块，产品 lib 仍需预先构建，见该目录 README。全部生成目录不手改、不提交，报告与临时环境仍存入仓库 `.tmp/`。
+
+本轮仅完成结构迁移。L5 的 `--suite`、独立登录／额度入口和 L6 尚未实现，后续见 [功能隔离方案](../docs/l5-feature-isolation-plan.md)。

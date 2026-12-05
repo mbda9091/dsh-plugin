@@ -268,7 +268,8 @@ it('shared host: the runner preserves failed preparation proof in its final repo
   try {
     cpSync(join(repoRoot, 'scripts/.build'), join(f.root, 'scripts/.build'), { recursive: true })
     cpSync(join(repoRoot, 'scripts/src'), join(f.root, 'scripts/src'), { recursive: true })
-    for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs',
+    cpSync(join(repoRoot, 'test/contracts'), join(f.root, 'test/contracts'), { recursive: true })
+    for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json',
       'scripts/config/schema.json', 'scripts/config/schema.v1.json', 'test/src/common/harness/environment.ts',
       'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
       f.write(path, readFileSync(join(repoRoot, path), 'utf8'))

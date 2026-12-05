@@ -458,7 +458,7 @@ TGT-04 / TGT-05-real 均通过，退出码 0，耗时分别为 605.2 秒、78.9 
 4. [文件系统核对](<../.tmp/sandbox-scope-20261107-1821/store-filesystems.json>)确认系统 pnpm 目录、store 与工作区均为设备号 `16777234`、当前 UID `501` 所有、权限 `755`；`ls -ldeO` 未列出 ACL 或不可变 flag。实际失败边界与当前 workspace-write 可写范围一致，定位为沙箱外写入探测受限，**不是跨盘 EXDEV**。未执行提权 A/B，对扩大权限后的完整安装仍不宣称已验证。
 5. 仓库[诊断收集](<../scripts/src/commands/install-artifacts.ts#L53-L57>)把 WARN 行纳入 warnings；add/update 本身均成功，包内容与锁等验证也完成；最终[状态判定](<../scripts/src/commands/install-artifacts.ts#L183-L197>)因 warnings 非空置 needs-attention 并返回 1。这是“磁盘安装已完成，但命令非零”的直接原因，不是插件构建或默认配置实现失败。
 
-**为何 L4 仍通过：** L4 的[安装日志](<../.tmp/l4/run-dRWfEq/logs/install-tarball.out.log#L1>)也有相同警告；[runDsh](<../scripts/src/core/web-harness.ts#L64-L72>)主要按子进程退出码判定安装步骤，再由 L4 验证行、Web 与 SSE，不使用直接安装器的 warnings 汇总门禁。因此两者并非环境不同，而是成功条件不同，不能以 L4 通过证明无警告或系统 store 已实际复用。
+**为何 L4 仍通过：** L4 的[安装日志](<../.tmp/l4/run-dRWfEq/logs/install-tarball.out.log#L1>)也有相同警告；[runDsh](<../test/src/common/harness/web.ts>)主要按子进程退出码判定安装步骤，再由 L4 验证行、Web 与 SSE，不使用直接安装器的 warnings 汇总门禁。因此两者并非环境不同，而是成功条件不同，不能以 L4 通过证明无警告或系统 store 已实际复用。
 
 **建议与未执行边界：**
 

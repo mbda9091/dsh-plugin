@@ -1,0 +1,31 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": ".runtime",
+    "lib": [
+      "ES2023",
+      "DOM"
+    ],
+    "types": [
+      "node"
+    ],
+    "declaration": true,
+    "declarationMap": false,
+    "noEmitOnError": true
+  },
+  "include": [
+    "src/runner/**/*.ts",
+    "src/common/l4/**/*.ts",
+    "src/common/l5/**/*.ts",
+    "src/common/harness/web.ts",
+    "src/common/harness/test-run.ts",
+    "src/common/harness/isolation-paths.ts",
+    "src/common/harness/artifact-install.ts",
+    "src/plugins/*/l4/**/*.ts",
+    "src/plugins/*/l5/results.ts"
+  ],
+  "exclude": [
+    "src/**/*.test.ts"
+  ]
+}

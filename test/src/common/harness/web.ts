@@ -1,13 +1,13 @@
+import { redactLaunchTokens } from '../../../../scripts/.build/core/redaction.js'
+import type { WebHarness } from '../../../../scripts/.build/core/test-contract.js'
 import { readFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import type { DshRunner } from './dsh-cli.js'
-import { runToFilesAsync, sleep, startToFiles, stopOwnedTree, tail, waitForHttp, waitForHttpClosed, waitForServerUrl } from './exec.js'
-import type { RunResult } from './exec.js'
-import { repoRoot } from './repo.js'
-import { commandEnv, configuredPnpm } from './command-context.js'
-import type { CommandContext } from './command-context.js'
-import { writePnpmShim } from './pnpm.js'
-import { freshTestHome } from './test-isolation.js'
+import { runToFilesAsync, sleep, startToFiles, stopOwnedTree, tail, waitForHttp, waitForHttpClosed, waitForServerUrl } from '../../../../scripts/.build/core/exec.js'
+import type { RunResult } from '../../../../scripts/.build/core/exec.js'
+import { repoRoot } from '../../../../scripts/.build/core/repo.js'
+import { commandEnv, configuredPnpm } from '../../../../scripts/.build/core/command-context.js'
+import { writePnpmShim } from '../../../../scripts/.build/core/pnpm.js'
+import { freshTestHome } from './isolation-paths.js'
 
 const WEB_PROFILE = 'web'
 
@@ -16,18 +16,6 @@ export function freshHome(runDir: string, requested?: string): string {
   return freshTestHome(repoRoot, runDir, requested)
 }
 
-/** Shared disposable-profile lifecycle for L4 and L5. */
-export interface WebHarness {
-  readonly signal?: AbortSignal | undefined
-  readonly settings: CommandContext
-  readonly runner: DshRunner
-  readonly home: string
-  readonly runDir: string
-  readonly logDir: string
-  readonly options: { readonly timeoutMs: number }
-  pnpmDir?: string | undefined
-  webPatch?: string | undefined
-}
 export function childEnv(context: WebHarness, home: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...commandEnv(context.settings),
@@ -132,13 +120,6 @@ export async function serveAndCheck(
       await waitForHttpClosed(clean.href, 10_000)
     }
   }
-}
-
-/** Raw logs stay local; reports and CI console must not expose launch tokens. */
-export function redactLaunchTokens(text: string): string {
-  return text.replace(/([?&](?:token|access_token|auth|key)=)[^\s&#"']+/gi, '$1[redacted]')
-    .replace(/(Bearer\s+)[\w.+/=-]+/gi, '$1[redacted]')
-    .replace(/((?:_authToken|password|secret|token)\s*[=:]\s*)[^\s,;"']+/gi, '$1[redacted]')
 }
 
 function readTextSafe(path: string): string {

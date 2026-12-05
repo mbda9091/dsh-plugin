@@ -10,8 +10,8 @@ import { loadCommandContext } from "../../../../../scripts/.build/core/command-c
 import { inspectTarget } from "../../../../../scripts/.build/core/formal-target.js"
 import { runArtifactInstall } from "../../../../../scripts/.build/commands/install-artifacts.js"
 import { runVerifyArtifacts } from "../../../../../scripts/.build/commands/verify-artifacts.js"
-import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from "../../../../../scripts/.build/core/web-harness.js"
-import type { WebHarness } from "../../../../../scripts/.build/core/web-harness.js"
+import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from "../../../../.runtime/common/harness/web.js"
+import type { WebHarness } from '../../../../../scripts/.build/core/test-contract.js'
 import { readPackage } from "../../../../../scripts/.build/core/artifact-package.js"
 import { checkFixtureCapabilities } from '../../harness/fixture-capability.js'
 

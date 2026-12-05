@@ -3,9 +3,9 @@ import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { runToFiles } from "../../../../scripts/.build/core/exec.js"
-import { assertBrowserResults } from "../../../../scripts/.build/core/browser-results.js"
-import { assertTestReport } from "../../../../scripts/.build/core/test-run.js"
-import { assertCodexBrowserReport, codexBrowserChecks } from "../../../../scripts/.build/core/codex-login-browser.js"
+import { assertBrowserResults } from "../../../.runtime/plugins/notify-web/l5/results.js"
+import { assertTestReport } from "../../../.runtime/common/harness/test-run.js"
+import { assertCodexBrowserReport, codexBrowserChecks } from "../../../.runtime/plugins/codex-login/l5/results.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 it('L3 Codex browser evidence rejects missing, partial, misordered and failed checks', () => {
@@ -26,6 +26,8 @@ it('L3 Codex browser evidence rejects missing, partial, misordered and failed ch
 function fixture(): string {
   const root = makeTempDir('verification-report')
   cpSync(join(repoRoot, 'scripts/.build'), join(root, 'scripts/.build'), { recursive: true })
+  cpSync(join(repoRoot, 'test/.runtime'), join(root, 'test/.runtime'), { recursive: true })
+  cpSync(join(repoRoot, 'test/contracts'), join(root, 'test/contracts'), { recursive: true })
   writeFileSync(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@11.28.5"}')
   const config = JSON.parse(readFileSync(join(repoRoot, 'scripts/config/example.json'), 'utf8'))
   config.tools.pnpmScript = join(root, 'pnpm/bin/pnpm.cjs')
@@ -66,14 +68,14 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as
         ['build', 'runBuild', 'type-check'], ['test', 'runTest', 'l1-l3'],
         ['l4', 'runL4', 'l4'], ['l5', 'runL5', 'l5'],
       ]) {
-        write(root, `scripts/.build/commands/${file}.js`, `
+        write(root, ['l4', 'l5'].includes(file!) ? `test/.runtime/runner/${file}.js` : `scripts/.build/commands/${file}.js`, `
           import { appendFileSync } from 'node:fs';
           export async function ${fn}(options, context, onReport) {
             appendFileSync(process.env.TEST_TRACE, JSON.stringify({name: '${name}', options}) + '\\n');
             ${failure === 'exit' && name === 'l1-l3' ? 'return 7;' : ''}
             ${failure === 'throw' && name === 'l4' ? "throw new Error('failed http://127.0.0.1/?token=secret-test-token');" : ''}
             if(onReport) {
-              const {requiredTestSteps}=await import('../core/test-run.js');
+              const {requiredTestSteps}=await import('../common/harness/test-run.js');
               const fs=await import('node:fs'),path=await import('node:path');
               const runDir=path.join(context.root,'.tmp','${name}','stub');fs.mkdirSync(runDir,{recursive:true});
               const report={version:1,kind:'${name}',ok:true,runDir,startedAt:new Date().toISOString(),cleanup:'retained --keep',steps:requiredTestSteps['${name}'].map(name=>({name,ok:true}))};
@@ -99,7 +101,7 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip'] as
         }
       `)
       write(root, 'entry.mjs', `
-        import { runCi } from './scripts/.build/commands/ci.js';
+        import { runCi } from './test/.runtime/runner/ci.js';
         process.exitCode = await runCi({ keep: true, timeoutMs: 1234 });
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
@@ -159,7 +161,7 @@ for (const phase of ['build', 'compile-browser', 'prerequisites', 'cleanup', 'su
       write(root, 'node_modules/typescript/bin/tsc', `process.exit(${phase === 'compile-browser' ? 9 : 0})`)
       // Browser/DSH integration is covered by L5 itself. Here only advance the
       // real orchestrator to cleanup without creating servers or browsers.
-      write(root, 'scripts/.build/core/web-harness.js', `
+      write(root, 'test/.runtime/common/harness/web.js', `
         import { mkdirSync } from 'node:fs';
         export function childEnv() { return {}; }
         export function ensurePnpmShim(context) { mkdirSync(context.home, {recursive: true}); }
@@ -184,7 +186,7 @@ for (const phase of ['build', 'compile-browser', 'prerequisites', 'cleanup', 'su
           };
           syncBuiltinESMExports();
         ` : ''}
-        const { runL5 } = await import('./scripts/.build/commands/l5.js');
+        const { runL5 } = await import('./test/.runtime/runner/l5.js');
         const { loadCommandContext } = await import('./scripts/.build/core/command-context.js');
         const context = loadCommandContext({ testBrowser: 'chromium' }, undefined, process.env, 'test');
         process.exitCode = await runL5({ keep: false, timeoutMs: 1000 }, context);

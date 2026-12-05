@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-export async function launch(entry) {
+export function compileScripts() {
   const here = dirname(fileURLToPath(import.meta.url))
   const repo = dirname(here)
   const tsc = join(repo, 'node_modules', 'typescript', 'bin', 'tsc')
@@ -34,6 +34,11 @@ export async function launch(entry) {
     process.exit(compiled.status ?? 1)
   }
 
+  return here
+}
+
+export async function launch(entry) {
+  const here = compileScripts()
   const { main } = await import(pathToFileURL(join(here, '.build', entry)).href)
   process.exitCode = await main(process.argv.slice(2))
 }

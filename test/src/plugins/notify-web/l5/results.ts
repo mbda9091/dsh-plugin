@@ -1,11 +1,8 @@
+import { readVerificationPolicy } from '../../../../../scripts/.build/core/verification-contract.js'
 import { join } from 'node:path'
-import { isRecord, readJson } from './json.js'
+import { isRecord, readJson } from '../../../../../scripts/.build/core/json.js'
 
-export const browserChecks = {
-  baseline: ['no-custom-plugins'],
-  fixture: ['notification-reopen-continues', 'slot-interaction-theme-locale-reload', 'question-real-tool-sse', 'question-ptc-received-sse', 'question-leader-handover',
-    'completion-goal', 'completion-subagents', 'notification-en', 'notification-zh', 'notification-denied'],
-} as const
+export const browserChecks = readVerificationPolicy().browserChecks
 
 /** A zero exit code alone does not prove that the browser ran every check. */
 export function assertBrowserResults(directory: string, mode: 'baseline' | 'fixture'): void {

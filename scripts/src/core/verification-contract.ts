@@ -1,17 +1,26 @@
+import { repoRoot } from './repo.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ArtifactSet } from './artifacts.js'
 import { assertArtifactsUnchanged } from './artifacts.js'
 import { isRecord } from './json.js'
-import type { TestReport } from './test-run.js'
+import type { TestReport } from './test-contract.js'
 import { platformFromNode, type Target } from './targets.js'
-import { browserChecks } from './browser-results.js'
-import { assertCodexBrowserReport } from './codex-login-browser.js'
 
-export const artifactSteps = {
-  l4: ['context', 'package-contracts', 'profile-init', 'install-artifacts', 'host-capabilities', 'web-artifacts', 'cleanup'],
-  l5: ['context', 'package-contracts', 'compile-browser', 'prerequisites', 'profile-init', 'baseline', 'install-artifacts', 'fixture', 'cleanup'],
-} as const
+/** Trusted repository policy, never taken from an incoming report. */
+interface VerificationPolicy {
+  version: 1
+  codexPackage: string
+  artifactSteps: Record<'l4' | 'l5', string[]>
+  requiredTestSteps: Record<'l4' | 'l5', string[]>
+  browserChecks: Record<'baseline' | 'fixture', string[]>
+  codexBrowserChecks: Record<'baseline' | 'fixture', string[]>
+}
+/** Reading evidence needs policy data; ordinary CLI startup does not. */
+export function readVerificationPolicy(): VerificationPolicy {
+  return JSON.parse(readFileSync(join(repoRoot, 'test/contracts/verification-policy.v1.json'), 'utf8')) as VerificationPolicy
+}
+
 export interface Verification {
   version: 1; batch: string; manifestSha256: string; sourceSha256: string
   startedAt: string; finishedAt: string; status: 'passed' | 'failed'; failure?: string
@@ -22,7 +31,7 @@ export interface Verification {
   coverage: { name: string; sha256: string; surface: string; platform: string; host: string; status: 'passed' | 'uncovered'; reason: string }[]
 }
 export function validateArtifactReport(report: unknown, kind: 'l4' | 'l5', set: ArtifactSet, startedAt: string): asserts report is TestReport {
-  const expected = artifactSteps[kind]
+  const expected = readVerificationPolicy().artifactSteps[kind]
   if (!isRecord(report) || report.version !== 1 || report.kind !== kind || report.ok !== true || typeof report.startedAt !== 'string' || report.startedAt < startedAt
     || !Number.isFinite(Date.parse(report.startedAt)) || typeof report.finishedAt !== 'string' || !Number.isFinite(Date.parse(report.finishedAt)) || report.finishedAt < report.startedAt || !Array.isArray(report.steps) || report.steps.length !== expected.length
     || report.steps.some((s, i) => !isRecord(s) || s.name !== expected[i] || s.ok !== true)
@@ -52,18 +61,23 @@ export function validateVerification(set: ArtifactSet, value: unknown, target: T
   const contracts = value.contracts, environment = value.environment
   if (contracts.length !== set.manifest.packages.length || set.manifest.packages.some(p => contracts.filter((c: unknown) => isRecord(c) && c.name === p.name && c.sha256 === p.sha256 && c.status === 'passed').length !== 1)) throw new Error('incomplete package contract results')
   validateArtifactReport(value.functions.l4, 'l4', set, value.startedAt)
+  const policy = readVerificationPolicy()
   const kinds = ['l4']
   if (set.manifest.packages.some(p => p.client && p.surfaces.includes('web') && p.platforms.includes(target.platform))) {
     kinds.push('l5'); validateArtifactReport(value.functions.l5, 'l5', set, value.startedAt)
     const browser = value.functions.browser
     for (const mode of ['baseline', 'fixture'] as const) {
-      const expected = browserChecks[mode]
+      const expected = policy.browserChecks[mode]
       const results: unknown = isRecord(browser) ? browser[mode] : undefined
       if (!Array.isArray(results) || results.length !== expected.length || results.some((r, i) => !isRecord(r) || r.name !== expected[i] || r.ok !== true)) throw new Error('incomplete artifact browser evidence')
     }
-    if (set.manifest.packages.some(p => p.name === '@mbda9091/codex-login' && p.surfaces.includes('web') && p.platforms.includes(target.platform))) {
+    if (set.manifest.packages.some(p => p.name === policy.codexPackage && p.surfaces.includes('web') && p.platforms.includes(target.platform))) {
       const codex = isRecord(browser) && isRecord(browser.codex) ? browser.codex : undefined
-      for (const mode of ['baseline', 'fixture'] as const) assertCodexBrowserReport(codex?.[mode], mode)
+      for (const mode of ['baseline', 'fixture'] as const) {
+        const result: unknown = codex?.[mode]
+        if (!isRecord(result) || result.passed !== true || result.mode !== mode
+          || JSON.stringify(result.checks) !== JSON.stringify(policy.codexBrowserChecks[mode])) throw new Error(`incomplete Codex ${mode} browser evidence`)
+      }
     }
   }
   if (environment.length !== kinds.length || kinds.some(kind => environment.filter((e: unknown) => isRecord(e) && e.kind === kind && typeof e.cleanup === 'string' && /^(removed|retained --keep)/.test(e.cleanup) && JSON.stringify(e.steps) === JSON.stringify(['context', 'profile-init', 'install-artifacts', 'cleanup'])).length !== 1)) throw new Error('incomplete artifact environment evidence')

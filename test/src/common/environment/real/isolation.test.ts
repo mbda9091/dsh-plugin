@@ -58,7 +58,7 @@ it('ISO-05 declared CI matrix uses shared environment and functional gate with l
   assert.match(workflow, /node-version: '24'/); assert.match(workflow, /pnpm install --frozen-lockfile/)
   assert.doesNotMatch(workflow, /(?:npm|pnpm) (?:install|add).*global.*(?:@deepseek-ai\/dsh| dsh)/)
   assert.match(workflow, /node scripts\/dev.mjs ci/)
-  const ci = readFileSync(join(sourceRoot, 'scripts/src/commands/ci.ts'), 'utf8')
+  const ci = readFileSync(join(sourceRoot, 'test/src/runner/ci.ts'), 'utf8')
   assert.match(ci, /assertEnvironmentResults/); assert.match(ci, /runTestEnv\('all'/)
   const prepared = prepareIsolation(f, true)
   const report = await (await isolationWorker(f.root, prepared, 'runner')).finish(); assert.equal(report.ok, true)

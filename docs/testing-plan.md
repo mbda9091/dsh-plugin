@@ -1,5 +1,9 @@
 # 测试与 Web L5 方案（v0.1）
 
+独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](l5-feature-isolation-plan.md)（2026-12-05）。M0 已实现 L4/L5、CI／固定包测试代码向 test/ 迁移并完成本地验收（未提交）；L5 明确选功能与 L6 组合层尚未实现，不提供拟议的 --all。本文历史通过记录保持原边界。
+
+当前入口仍为 `node scripts/dev.mjs l4|l5`；实现见 `test/src/runner/`，公共设施见 `test/src/common/harness/`，插件探针／浏览器用例见对应插件 `l4/`／`l5/`。测试运行模块按需编译到 `test/.runtime/`，浏览器由 L5 独立编译；下文旧入口路径为历史记录，当前目录说明见 [test/README](../test/README.md)。
+
 > 当前目录（2026-11-26）：活跃插件位于 `plugins/<id>/`，共享库位于 `plugins/common/`，停更源码位于 `archive-plugins/`；通用测试位于 `test/src/common/`，插件专属测试位于 `test/src/plugins/<id>/`。下文历史轮次中的 `packages/` 等旧路径保留当时语境；当前目录与本轮验收见[目录整理方案](repository-layout-plan.md)，各测试目录职责见[test/README](../test/README.md)。
 
 > 2026-11-25 宿主共用 M1：macOS/Linux 的三个真实 TGT 用例接入独立共享宿主及跨次有效性检查，home/profile 仍独立；Windows 保持逐用例独立宿主。补入有效安装配置/hook 摘要、进程组退出证明与 staging 独立复制发布，冷安装和既有现场收尾保持。实现与修复验证记录见[宿主共用方案](environment-test-storage-plan.md#95-cr-修复与回归2026-11-25)，不将本轮定向验证等同于完整 CI 或其他平台通过。

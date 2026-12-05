@@ -3,10 +3,26 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": ".build",
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src/**/*.ts"],
-  "exclude": ["src/common/environment/**/*.ts", "src/common/harness/environment.ts", "src/plugins/*/e2e/**/*.ts"]
+  "include": [
+    "src/**/*.ts"
+  ],
+  "exclude": [
+    "src/common/environment/**/*.ts",
+    "src/common/harness/environment.ts",
+    "src/runner/**/*.ts",
+    "src/common/l4/**/*.ts",
+    "src/common/l5/**/*.ts",
+    "src/plugins/*/l4/**/*.ts",
+    "src/plugins/*/l5/**/*.ts",
+    "src/common/harness/web.ts",
+    "src/common/harness/test-run.ts",
+    "src/common/harness/isolation-paths.ts",
+    "src/common/harness/artifact-install.ts"
+  ]
 }

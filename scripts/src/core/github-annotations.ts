@@ -1,4 +1,4 @@
-import { redactLaunchTokens } from './web-harness.js'
+import { redactLaunchTokens } from './redaction.js'
 
 /** A single workflow command; diagnostic text cannot inject extra commands. */
 export function failureAnnotation(detail: string): string {

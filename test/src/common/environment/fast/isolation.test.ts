@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { environmentTest as it } from '../../harness/environment.js'
 import { environmentCase, snapshot, sourceRoot } from '../../harness/environment.js'
 import { isolationWorker, prepareIsolation } from '../../harness/isolation.js'
-import { freshTestHome } from "../../../../../scripts/.build/core/test-isolation.js"
+import { freshTestHome } from "../../../../.runtime/common/harness/isolation-paths.js"
 import { runToFiles, stopChild } from "../../../../../scripts/.build/core/exec.js"
 import { assertEnvironmentResults } from "../../../../../scripts/.build/core/environment-results.js"
-import { runIsolatedTest } from "../../../../../scripts/.build/core/test-run.js"
+import { runIsolatedTest } from "../../../../.runtime/common/harness/test-run.js"
 import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
 import { digest } from "../../../../../scripts/.build/core/config-transaction.js"
 
@@ -42,7 +42,7 @@ it('ISO-02 unsafe homes rejected and independent processes own distinct homes st
 }))
 
 it('ISO-04 fast CLI works with broken disk config no plugin lib browser or real host', () => environmentCase('ISO-04', f => {
-  for (const path of ['scripts/src', 'scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/src/common/environment', 'test/src/common/harness', 'test/tsconfig.environment.json', 'test/tsconfig.json', 'tsconfig.base.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profiles/web/cordis.dev.patch.yml', '.gitignore']) {
+  for (const path of ['scripts/src', 'scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/src', 'test/contracts', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'test/tsconfig.json', 'tsconfig.base.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profiles/web/cordis.dev.patch.yml', '.gitignore']) {
     cpSync(join(sourceRoot, path), join(f.root, path), { recursive: true })
   }
   mkdirSync(join(f.root, 'node_modules/@types'), { recursive: true })

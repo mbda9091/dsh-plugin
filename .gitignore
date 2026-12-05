@@ -6,6 +6,7 @@ dist/
 scripts/.build/
 test/.build/
 test/.build-env/
+test/.runtime/
 .local/
 /scripts/config/.local-maintenance*
 /scripts/config/.local-backups/

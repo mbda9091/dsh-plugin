@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { HostCapabilityCheck } from "../../../../scripts/.build/core/host-capability.js"
-import { webArtifacts } from "../../../../scripts/.build/core/artifact-harness.js"
+import type { HostCapabilityCheck } from '../../../../scripts/.build/core/test-contract.js'
+import { webArtifacts } from "../../../.runtime/common/harness/artifact-install.js"
 import { checkInstalledPackage } from "../../../../scripts/.build/core/artifact-package.js"
 
 /** Real delivery tests use synthetic bundles. Their test-only adapter verifies

@@ -1,3 +1,4 @@
+import { prepareTestRuntime } from '../core/test-entry.js'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -7,7 +8,7 @@ import type { TestEvent } from 'node:test/reporters'
 import { repoRoot } from '../core/repo.js'
 import { digest, safeConfigPath } from '../core/config-transaction.js'
 import { assertEnvironmentResults, environmentIds } from '../core/environment-results.js'
-import { redactLaunchTokens } from '../core/web-harness.js'
+import { redactLaunchTokens } from '../core/redaction.js'
 import { failureAnnotation } from '../core/github-annotations.js'
 import { sourceState } from '../core/artifacts.js'
 import { assertEnvironmentHostEvidence, sharedHostCases, supportsSharedEnvironmentHost } from '../core/environment-host.js'
@@ -43,8 +44,8 @@ export async function runTestEnv(suite: string, keep: boolean, pnpmScript?: stri
       else sources[relative(repoRoot, path)] = digest(readFileSync(path))
     }
   }
-  for (const directory of ['scripts/src', 'test/src']) fingerprint(join(repoRoot, directory))
-  for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'package.json', 'pnpm-workspace.yaml', 'scripts/config/schema.json', 'scripts/config/schema.v1.json', 'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml', 'pnpm-lock.yaml']) sources[path] = digest(readFileSync(join(repoRoot, path)))
+  for (const directory of ['scripts/src', 'test/src', 'test/contracts']) fingerprint(join(repoRoot, directory))
+  for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'package.json', 'pnpm-workspace.yaml', 'scripts/config/schema.json', 'scripts/config/schema.v1.json', 'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml', 'pnpm-lock.yaml']) sources[path] = digest(readFileSync(join(repoRoot, path)))
   const revision = sourceState(repoRoot)
   const report = { version: 1, suite, selected: expected, platform: process.platform, node: process.version, nodePath: process.execPath,
     commit: revision.commit, dirty: revision.dirty,
@@ -59,6 +60,7 @@ export async function runTestEnv(suite: string, keep: boolean, pnpmScript?: stri
   const oldBrowser = process.env.DSH_ENV_TEST_BROWSER, oldBrowserPath = process.env.DSH_ENV_TEST_BROWSER_PATH
   try {
     if (suite !== 'fast' && !pnpmScript) throw new Error('real environment tests require explicit --pnpm-script')
+    prepareTestRuntime()
     const compiled = spawnSync(process.execPath, [join(repoRoot, 'node_modules/typescript/bin/tsc'), '-p', join(repoRoot, 'test/tsconfig.environment.json')], { stdio: 'inherit' })
     if (compiled.error || compiled.status !== 0) throw new Error('environment test compilation failed; prepare workspace dependencies with pnpm install --frozen-lockfile')
     if (pnpmScript) process.env.DSH_ENV_TEST_PNPM = pnpmScript

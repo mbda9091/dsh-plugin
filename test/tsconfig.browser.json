@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.runtime.json",
+  "include": [
+    "src/plugins/notify-web/l5/web-l5.ts"
+  ],
+  "exclude": []
+}

@@ -1,11 +1,8 @@
-import type { ArtifactSet } from './artifacts.js'
-import { webArtifacts, checkArtifactInstallations } from './artifact-harness.js'
-import { checkRoleAgentCapability } from './role-agent-capability.js'
-import type { WebHarness } from './web-harness.js'
+import type { HostCapabilityCheck } from '../../../../scripts/.build/core/test-contract.js'
+import { webArtifacts, checkArtifactInstallations } from '../harness/artifact-install.js'
+import { checkRoleAgentCapability } from '../../plugins/role-agent/l4/capability.js'
 
 export interface HostCapabilityEvidence { name: string; sha256: string; adapter: string; checks: readonly string[]; status: 'passed' }
-/** Injection boundary for fixture contracts in tests, never exposed as a CLI flag. */
-export type HostCapabilityCheck = (context: WebHarness, set: ArtifactSet) => Promise<string>
 
 /** Registered Host-only contracts execute actual capabilities; unknown packages fail closed. */
 export const checkHostCapabilities: HostCapabilityCheck = async (context, set) => {

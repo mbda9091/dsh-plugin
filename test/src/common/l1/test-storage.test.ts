@@ -114,8 +114,10 @@ it('test cleanup: a handled in-process L4 interruption cannot publish a normal e
   const write = (path: string, value: string) => { mkdirSync(dirname(join(f.root, path)), { recursive: true }); writeFileSync(join(f.root, path), value) }
   try {
     cpSync(join(repoRoot, 'scripts/.build'), join(f.root, 'scripts/.build'), { recursive: true })
+    cpSync(join(repoRoot, 'test/.runtime'), join(f.root, 'test/.runtime'), { recursive: true })
+    cpSync(join(repoRoot, 'test/contracts'), join(f.root, 'test/contracts'), { recursive: true })
     cpSync(join(repoRoot, 'scripts/src'), join(f.root, 'scripts/src'), { recursive: true })
-    for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+    for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
       'scripts/config/schema.json', 'scripts/config/schema.v1.json', 'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
       write(path, readFileSync(join(repoRoot, path), 'utf8'))
     }
@@ -125,7 +127,7 @@ it('test cleanup: a handled in-process L4 interruption cannot publish a normal e
     symlinkSync(join(repoRoot, 'node_modules/@deepseek-ai/dsh'), join(f.root, 'node_modules/@deepseek-ai/dsh'), process.platform === 'win32' ? 'junction' : 'dir')
     write('test/.build-env/common/environment/fast/interrupt.test.js', `
       import {it} from 'node:test';import fs from 'node:fs';import path from 'node:path';
-      import {runIsolatedTest} from '../../../../../scripts/.build/core/test-run.js';
+      import {runIsolatedTest} from '../../../../.runtime/common/harness/test-run.js';
       import {loadCommandContext} from '../../../../../scripts/.build/core/command-context.js';
       it('CFG-01 handled interruption',async()=>{
         const run=process.env.DSH_ENV_TEST_RUN;

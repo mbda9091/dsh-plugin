@@ -235,7 +235,7 @@ describe('L1 scripts/core: plugin discovery basics', () => {
     try {
       const files = ['common/l1/a.test.js', 'common/l2/contract.test.js', 'common/l3/tool.test.js',
         'plugins/notify-web/l1/notify.test.js', 'plugins/role-agent/l3/role.test.js',
-        'common/environment/fast/env.test.js', 'plugins/notify-web/e2e/browser.test.js',
+        'common/environment/fast/env.test.js', 'plugins/notify-web/l5/browser.test.js',
         'archive-plugins/old/l1/old.test.js']
       for (const file of files) {
         mkdirSync(join(root, file, '..'), { recursive: true })

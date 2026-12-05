@@ -8,7 +8,7 @@ import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 import { artifactFixture, verificationFixture } from '../harness/artifacts.js'
 import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
 import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
-import { verificationPath } from "../../../../scripts/.build/core/artifact-verification.js"
+import { verificationPath } from "../../../../scripts/.build/core/verification-contract.js"
 import { runInstall } from "../../../../scripts/.build/commands/install.js"
 import { resolveTarget } from "../../../../scripts/.build/core/targets.js"
 

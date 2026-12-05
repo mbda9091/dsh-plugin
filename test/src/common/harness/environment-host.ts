@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { environmentCase, sourceRoot } from './environment.js'
 import { acquireEnvironmentHost, EnvironmentHostError, environmentHostCases, supportsSharedEnvironmentHost } from "../../../../scripts/.build/core/environment-host.js"
 import type { EnvironmentHostLease } from "../../../../scripts/.build/core/environment-host.js"
-import { redactLaunchTokens } from "../../../../scripts/.build/core/web-harness.js"
+import { redactLaunchTokens } from "../../../../scripts/.build/core/redaction.js"
 import { OwnedProcesses } from "../../../../scripts/.build/core/owned-processes.js"
 import { runToFilesAsync } from "../../../../scripts/.build/core/exec.js"
 import { workspaceDshVersion } from './dsh-version.js'

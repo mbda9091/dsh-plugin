@@ -60,7 +60,7 @@
 | 本机配置与命令上下文 | M1：v2 分离 tools/development/test/target；v1 显式迁移 | 真实本机配置可以仍为 v1，运行前需用户显式迁移，不静默修改 | [配置类型](../scripts/src/core/config.ts)、[命令上下文](../scripts/src/core/command-context.ts) |
 | 开发依赖与发现 | M2：根精确依赖与锁文件包含开发 DSH/peer；pnpm 仅从显式脚本或 PATH 包布局选择 | Windows 干净冻结安装已验证，macOS 待 CI | [根清单](../package.json)、[工具检查](../scripts/src/core/toolchain.ts) |
 | 安装 | M3 固定开发 Web；M5/M6 固定包与明确目标交付 | M6 绑定真实路径、预览子集、逐包状态和恢复；平台证据见 §9.11 | [安装命令](../scripts/src/commands/install.ts) |
-| L4/L5 与包契约 | M4：统一测试上下文、包管理器配置、退出清理和独立报告；L2 消费已解析 pnpm | M5 已实现固定交付包验收链；桌面能力另验 | [测试生命周期](../scripts/src/core/test-run.ts)、[Web harness](../scripts/src/core/web-harness.ts) |
+| L4/L5 与包契约 | M4：统一测试上下文、包管理器配置、退出清理和独立报告；L2 消费已解析 pnpm | M5 已实现固定交付包验收链；桌面能力另验 | [测试生命周期](../test/src/common/harness/test-run.ts)、[Web harness](../test/src/common/harness/web.ts) |
 | CI | M4：独立 fast/real job；完整 ci 先验证环境 all，再运行 L1–L5，引用准确报告路径 | Windows 本地通过；当前实现 macOS/远端仍待执行，历史结果不补齐 | [工作流](../.github/workflows/tests.yml)、§9.8 |
 
 - 已有可复用能力：配置校验、命令上下文、pnpm shim、进程/文件捕获 helper、一次性 profile、包契约与 L4/L5。

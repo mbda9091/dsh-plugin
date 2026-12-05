@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { safeConfigPath } from './config-transaction.js'
-import { assertSeparatePaths } from './development.js'
-import type { CommandContext } from './command-context.js'
+import { safeConfigPath } from '../../../../scripts/.build/core/config-transaction.js'
+import { assertSeparatePaths } from '../../../../scripts/.build/core/development.js'
+import type { CommandContext } from '../../../../scripts/.build/core/command-context.js'
 
 /** Reject aliases (including dangling links) before creating or deleting data. */
 export function freshTestHome(root: string, runDir: string, requested?: string): string {

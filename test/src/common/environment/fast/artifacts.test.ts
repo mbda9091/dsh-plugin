@@ -5,9 +5,9 @@ import { environmentCase, environmentTest as it } from '../../harness/environmen
 import { artifactFixture, packageFixture, tarball, verificationFixture } from '../../harness/artifacts.js'
 import { readPackage, checkPackedSource } from "../../../../../scripts/.build/core/artifact-package.js"
 import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from "../../../../../scripts/.build/core/artifacts.js"
-import { readVerification, validateVerification, verificationPath } from "../../../../../scripts/.build/core/artifact-verification.js"
+import { readVerification, validateVerification, verificationPath } from "../../../../../scripts/.build/core/verification-contract.js"
 import { resolveTarget } from "../../../../../scripts/.build/core/targets.js"
-import { checkHostCapabilities } from "../../../../../scripts/.build/core/host-capability.js"
+import { checkHostCapabilities } from "../../../../.runtime/common/l4/host-capability.js"
 
 it('ART-02 malformed archives metadata missing files contamination and same-version replacement fail preflight', () => environmentCase('ART-02', f => {
   for (const mutate of [

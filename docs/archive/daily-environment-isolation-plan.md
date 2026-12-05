@@ -64,7 +64,7 @@
 | 日常管理配置与状态 | 读取仓库 `local.json`，管理文件在 `.local/dsh-daily/<name>`，pnpm 对照仓库根版本 | 日常启动、状态和恢复仍受开发仓库变化影响 | `scripts/src/commands/daily-web.ts`（历史文件，见 `d62a0d1`；当前已删除）、[工具校验](../../scripts/src/core/toolchain.ts) |
 | 日常插件 | `@mbda9091/notify-web` 的 spec 是 `link:<repo>/plugins/notify-web`，实际也是源码 junction，bundle 已启用 | 构建改变日常随后加载的代码；删除源码可使插件失效 | `status --target daily` 输出 `link (dev)`；profile manifest 与 junction 只读核查 |
 | 固定包安装来源 | 当前正式安装从 `dist/consumption/run-*/inputs` 的固定副本安装 | 已安装文件可独立，但仓库清理后再次解析/维护依赖可能找不到 tarball；必须保留外部来源 | [当前 M5/M6 协议](../configuration-v2.md) |
-| 开发/测试隔离 | 开发 `.local/dsh-dev/home`；测试 `.tmp` 新目录；清理 DSH 变量并检查路径交叠 | 可复用，当前无需重做生命周期和测试框架 | [命令上下文](../../scripts/src/core/command-context.ts)、[测试隔离](../../scripts/src/core/test-isolation.ts) |
+| 开发/测试隔离 | 开发 `.local/dsh-dev/home`；测试 `.tmp` 新目录；清理 DSH 变量并检查路径交叠 | 可复用，当前无需重做生命周期和测试框架 | [命令上下文](../../scripts/src/core/command-context.ts)、[测试隔离](../../test/src/common/harness/isolation-paths.ts) |
 | 日常运行记录 | `web status` 返回进程身份无法验证，磁盘记录标记 `running` | 无法凭记录确认实例仍存活或已停止；可能有残留记录，原因未确认 | 本轮命令输出，未删除记录、未发送停止信号 |
 
 已有可复用能力包括外部 DSH 识别、真实路径校验、认证控制接口、端口冲突检查、token 脱敏、固定 tarball 哈希与能力门禁，以及 add/update 后核对实际安装路径。需要提取明确参数的公共逻辑，不能直接把依赖 `repoRoot`、仓库配置和插件发现的整个 CLI 搬到外部。

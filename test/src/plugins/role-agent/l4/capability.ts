@@ -1,8 +1,8 @@
 import { join } from 'node:path'
-import { repoRoot } from './repo.js'
-import { runDsh, serveAndCheck } from './web-harness.js'
-import type { WebHarness } from './web-harness.js'
-import { isRecord } from './json.js'
+import { repoRoot } from '../../../../../scripts/.build/core/repo.js'
+import { runDsh, serveAndCheck } from '../../../common/harness/web.js'
+import type { WebHarness } from '../../../../../scripts/.build/core/test-contract.js'
+import { isRecord } from '../../../../../scripts/.build/core/json.js'
 import { writeFileSync, readFileSync } from 'node:fs'
 
 /** Actual DSH scope/capability proof, only installed in the disposable harness. */

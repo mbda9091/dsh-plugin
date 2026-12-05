@@ -2,10 +2,10 @@ import { gzipSync } from 'node:zlib'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
-import { artifactSteps } from "../../../../scripts/.build/core/artifact-verification.js"
-import type { Verification } from "../../../../scripts/.build/core/artifact-verification.js"
+import { readVerificationPolicy } from "../../../../scripts/.build/core/verification-contract.js"
+import type { Verification } from "../../../../scripts/.build/core/verification-contract.js"
 import type { ArtifactSet } from "../../../../scripts/.build/core/artifacts.js"
-import type { TestReport } from "../../../../scripts/.build/core/test-run.js"
+import type { TestReport } from '../../../../scripts/.build/core/test-contract.js'
 
 /** Minimal real USTAR fixture: tests mutate bytes/metadata, not the validator. */
 export function tarball(files: Record<string, string | Buffer>): Buffer {
@@ -44,3 +44,5 @@ export function verificationFixture(set: ArtifactSet): Verification {
     environment: [{ kind: 'l4', cleanup: 'removed', steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] }], functions: { l4: report },
     coverage: set.manifest.packages.flatMap(p => p.surfaces.flatMap(surface => p.platforms.map(scope => ({ name: p.name, sha256: p.sha256, platform: scope, surface, host: '0.2.1-rc.2', status: scope === platform && surface === 'web' ? 'passed' as const : 'uncovered' as const, reason: 'test fixture' })))) }
 }
+
+const artifactSteps = readVerificationPolicy().artifactSteps
