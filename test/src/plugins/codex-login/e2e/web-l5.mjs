@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, firefox } from 'playwright-core'
+import { checkComposerQuota } from './quota.mjs'
 
 // Runs only against the owned L5 profile. No real account authorization or trace.
 const url = process.env.DSH_E2E_URL
@@ -178,6 +179,7 @@ try {
     assert.equal(await panel.count(), 1)
     assert.equal((await nativeStatus()).data.credential, 'absent', 'synthetic UI test changed native credentials')
     checks.push('reload-single-panel-native-credentials-unchanged')
+    await checkComposerQuota(page, directory, language, models, checks)
   }
   assert.deepEqual(errors, [])
   writeFileSync(join(directory, 'results.json'), JSON.stringify({ passed: true, mode, checks }, null, 2))

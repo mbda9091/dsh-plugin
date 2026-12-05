@@ -10,6 +10,12 @@ export function registerCompletionFixture(ctx) {
   const signal = new AbortController()
 
   class Adapter extends LlmAdapter {
+    // Advertise the offline fixture so the browser can exercise provider switching.
+    async listModels(provider) { return [
+      { provider, id: 'synthetic', name: 'Synthetic model', badge: { text: { en: 'Fixture', zh: '夹具' }, tone: 'info' } },
+      { provider, id: 'synthetic-success', name: 'Successful fixture', badge: { text: 'Success', tone: 'success' } },
+      { provider, id: 'synthetic-warning', name: 'Warning fixture', badge: { text: 'Warning', tone: 'warning' } },
+    ] }
     async resolveModel(provider, model) { return { provider, id: model, name: model, inputModalities: ['text'] } }
     async *stream(options) {
       if (options.purpose) {

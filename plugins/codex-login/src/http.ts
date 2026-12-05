@@ -1,6 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { LoginController, LoginError } from './controller.js'
+import type { QuotaController } from './quota.js'
 
 /** Strict request shape: the caller can never choose a credential key. */
 async function body(request: Request, required: string[]): Promise<Record<string, string>> {
@@ -18,7 +19,7 @@ async function body(request: Request, required: string[]): Promise<Record<string
 }
 
 /** Register exact routes behind the existing Connection trust/owner gate. */
-export function registerRoutes(ctx: Context, controller: LoginController): () => Promise<void> {
+export function registerRoutes(ctx: Context, controller: LoginController, quota?: QuotaController): () => Promise<void> {
   const streams = new Set<() => void>()
   const disposers: Array<() => Promise<void>> = []
   const connection = ctx.get('connection')!
@@ -34,6 +35,7 @@ export function registerRoutes(ctx: Context, controller: LoginController): () =>
     }))
   }
   route('status', 'GET', async () => json(await controller.status()))
+  if (quota) route('usage', 'GET', async () => json(await quota.get()))
   for (const operation of ['begin', 'sign-out'] as const) route(operation, 'POST', async request => {
     const data = await body(request, ['epoch', 'requestId'])
     return json(await controller.once(data.epoch!, data.requestId!, operation))

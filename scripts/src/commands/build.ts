@@ -175,7 +175,8 @@ export async function runBuild(options: BuildOptions, context: CommandContext = 
     }
     const hostArgs = [tsc, '-p', join(project.dir, 'tsconfig.json')]
     if (options.check) hostArgs.push('--noEmit')
-    else if (spec !== undefined) hostArgs.push('--emitDeclarationOnly')
+    // A Client-only bundle still needs ordinary tsc-emitted Host modules.
+    else if (spec?.host !== undefined) hostArgs.push('--emitDeclarationOnly')
 
     // Inherited stdio: piped child stdio is denied under DSH's sandbox.
     const hostResult = spawnSync(process.execPath, hostArgs, { stdio: 'inherit', env })

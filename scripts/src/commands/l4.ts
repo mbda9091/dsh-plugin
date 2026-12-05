@@ -150,6 +150,15 @@ export async function runL4(input: L4Options, settings: CommandContext = loadCom
 
 /** Read-only native-service probe: never initiates account authorization. */
 async function checkCodexLogin(pageUrl: string, cookie: string): Promise<void> {
+  const usageUrl = new URL('api/codex-login/usage', pageUrl)
+  const usageDenied = await fetch(usageUrl, { headers: { origin: usageUrl.origin } })
+  if (![401, 403].includes(usageDenied.status)) throw new Error('Codex usage accepted an unauthenticated request')
+  const usage = await fetch(usageUrl, { headers: { cookie, origin: usageUrl.origin } })
+  const quota: unknown = await usage.json()
+  if (usage.status !== 200 || usage.headers.get('cache-control') !== 'no-store' || !isRecord(quota)
+    || !['signed-out', 'unsupported'].includes(String(quota.state)) || quota.weekly !== undefined) {
+    throw new Error('Codex unauthenticated-account usage probe failed')
+  }
   const url = new URL('api/codex-login/status', pageUrl)
   const denied = await fetch(url, { headers: { origin: url.origin } })
   if (![401, 403].includes(denied.status)) throw new Error('Codex route accepted an unauthenticated request')
