@@ -41,7 +41,7 @@ L4/L5/L6 的实现均位于 test/。`scripts/src/commands/{l4,l5,l6,ci,verify-ar
 
 角色插件 acceptance 是需相应服务／凭据的独立验收脚本，不随 node:test 自动执行；它会先准备脚本和测试运行模块，产品 lib 仍需预先构建，见该目录 README。全部生成目录不手改、不提交，报告与临时环境仍存入仓库 `.tmp/`。
 
-L5 已按 `notify-web`、`codex-login`、`codex-quota` 拆分；裸 l5 返回选择提示，多项需重复 --suite，不提供 --all。额度只安装 codex-login 与最小 web-ui-support，不执行通知／登录业务用例。报告 v2 保存各 suite 的独立 home、实际自定义 bundle、浏览器检查与清理。L6 独立执行 I1–I4，共同安装所有目标兼容的活跃插件；它不循环独立 L5。固定批次必须含完整组合与精确 tools.dsh，旧／错 host 批次不能用于 L6。后续见 [功能隔离方案](../docs/l5-feature-isolation-plan.md)。
+L5 已按 `notify-web`、`codex-login`、`codex-quota` 拆分；裸 l5 返回选择提示，多项需重复 --suite，不提供 --all。额度只安装 codex-login 与最小 web-ui-support，不执行通知／登录业务用例。报告 v2 保存各 suite 的独立 home、实际自定义 bundle、浏览器检查与清理。L6 独立执行 I1–I4，共同安装所有目标兼容的活跃插件；它不循环独立 L5。固定批次必须含完整组合与精确 tools.dsh，旧／错 host 批次不能用于 L6。实施与验收见 [功能隔离方案](../docs/archive/l5-feature-isolation-plan.md)。
 
 
 CI 的 `--integration` 单独请求 L6；无适用 L5 时用 `--no-l5-reason <原因>`，报告记不适用及原因，不生成 L5 通过证据。固定包 `verify-artifacts --manifest <清单> --suite <功能>` 只运行所选 L5；完整兼容批次自动执行 L6，部分批次不能声明组合通过。显式 `--integration` 拒绝部分批次。报告 v2 分列 featureCoverage、包 coverage 和 integration：仅额度通过时，同包登录仍未覆盖。旧 v1 仅供历史核验，不能作为当前安装覆盖证据。`--check` 必须重复相同的显式功能范围。

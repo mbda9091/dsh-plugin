@@ -1,6 +1,6 @@
 # 测试与 Web L5 方案（v0.1）
 
-独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](l5-feature-isolation-plan.md)（2026-12-05）。M0–M2 已审查、验收并提交；M3 正在收尾 CI／固定批次 v2 覆盖门禁。当前 `l5 --suite <功能>` 独立验证所选功能，`l6` 统一安装当前兼容插件并验证组合；不提供 --all。本文历史通过记录保持原边界。
+独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](archive/l5-feature-isolation-plan.md)（2026-12-05）。M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。当前 `l5 --suite <功能>` 独立验证所选功能，`l6` 统一安装当前兼容插件并验证组合；不提供 --all。本文历史通过记录保持原边界。
 
 当前入口为 `node scripts/dev.mjs l4|l5|l6`；实现见 `test/src/runner/`，公共设施见 `test/src/common/harness/`，插件用例见各插件 `l4/`／`l5/`，组合浏览器见 `test/src/integration/`。按需编译到 `test/.runtime/`，单测和浏览器各自编译。CI 明确选 L5，加 --integration 请求 L6；无适用项用 --no-l5-reason 留原因。固定完整批次必须有同批次 L6，旧 v1 不证明新覆盖。当前操作说明见 [test/README](../test/README.md)。
 
