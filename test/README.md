@@ -6,7 +6,8 @@
 |---|---|
 | `src/common/l1/` | 脚本、配置、宿主复用、清理、Git hook 等通用逻辑 |
 | `src/common/l2/` | 独立发现全部活跃插件，逐包检查打包契约 |
-| `src/runner/` | L4/L5、CI 和固定包验证的测试阶段编排 |
+| `src/runner/` | L4/L5/L6、CI 和固定包验证的测试阶段编排 |
+| `src/integration/l6/` | 同一 profile／Web／浏览器里的插件组合场景 |
 | `src/common/l4/` | 安装／加载／认证 HTTP 公共断言及 Host 能力分派 |
 | `contracts/` | 由安装与测试共同读取的受信覆盖策略；当前为 v1，报告不能自定检查清单 |
 | `src/common/l3/` | 构建、安装、报告与测试生命周期的集成行为 |
@@ -29,6 +30,7 @@ node scripts/dev.mjs test --only l2,l3
 node scripts/dev.mjs l4                     # 一次性 profile 的安装／加载与能力契约
 node scripts/dev.mjs l5 --suite codex-quota --test-browser chromium
 node scripts/dev.mjs l5 --list
+node scripts/dev.mjs l6 --test-browser chromium # 当前目标兼容插件统一安装后的集成验证
 node scripts/dev.mjs test-env --suite fast
 node scripts/dev.mjs ci --suite notify-web    # 环境 all → 类型 → L1–L3 → L4 → 明确选择的 L5
 ```
@@ -39,4 +41,4 @@ L4/L5 的实现均位于 test/。`scripts/src/commands/{l4,l5,ci,verify-artifact
 
 角色插件 acceptance 是需相应服务／凭据的独立验收脚本，不随 node:test 自动执行；它会先准备脚本和测试运行模块，产品 lib 仍需预先构建，见该目录 README。全部生成目录不手改、不提交，报告与临时环境仍存入仓库 `.tmp/`。
 
-L5 已按 `notify-web`、`codex-login`、`codex-quota` 拆分；裸 l5 返回选择提示，多项需重复 --suite，不提供 --all。额度只安装 codex-login 与最小 web-ui-support，不执行通知／登录业务用例。报告 v2 保存各 suite 的独立 home、实际自定义 bundle、浏览器检查与清理。L6 尚未实现，后续见 [功能隔离方案](../docs/l5-feature-isolation-plan.md)。
+L5 已按 `notify-web`、`codex-login`、`codex-quota` 拆分；裸 l5 返回选择提示，多项需重复 --suite，不提供 --all。额度只安装 codex-login 与最小 web-ui-support，不执行通知／登录业务用例。报告 v2 保存各 suite 的独立 home、实际自定义 bundle、浏览器检查与清理。L6 独立执行 I1–I4，共同安装所有目标兼容的活跃插件；它不循环独立 L5。固定批次必须含完整组合与精确 tools.dsh，旧／错 host 批次不能用于 L6。后续见 [功能隔离方案](../docs/l5-feature-isolation-plan.md)。

@@ -14,13 +14,14 @@ export async function setLanguage(page, value) {
 }
 
 export async function openPage(page, url) {
-  await page.goto(url, { waitUntil: 'domcontentloaded' })
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
   const notice = page.getByRole('dialog', { name: 'Preview Notice' })
   await notice.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
   if (await notice.isVisible()) await notice.getByRole('button', { name: 'Continue', exact: true }).click()
   const onboarding = page.getByRole('dialog', { name: /Get started|开始使用/ })
   await onboarding.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
   if (await onboarding.isVisible()) await onboarding.getByRole('button', { name: /^(Close|关闭)$/ }).click()
+  return response
 }
 export async function enableCodexRoute(page) {
   await openModels(page)

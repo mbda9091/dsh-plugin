@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "scenarios": {
+    "I1": {
+      "requires": [],
+      "checks": [
+        "all-client-modules",
+        "single-application-no-conflicts"
+      ]
+    },
+    "I2": {
+      "requires": [
+        "@mbda9091/notify-web",
+        "@mbda9091/codex-login"
+      ],
+      "checks": [
+        "same-session-quota",
+        "approval-delivered-and-withdrawn",
+        "model-switch-and-completion"
+      ]
+    },
+    "I3": {
+      "requires": [
+        "@mbda9091/notify-web",
+        "@mbda9091/codex-login"
+      ],
+      "checks": [
+        "shared-theme-locale",
+        "reload-single-ui-and-notification"
+      ]
+    },
+    "I4": {
+      "requires": [
+        "@mbda9091/role-agent",
+        "@mbda9091/notify-web"
+      ],
+      "checks": [
+        "role-standard-scope-contract",
+        "role-model-ui",
+        "role-session-notification"
+      ]
+    }
+  },
+  "fixtures": [
+    {
+      "name": "@mbda9091/web-ui-support",
+      "path": "test/fixtures/common/web-ui-support",
+      "requires": []
+    },
+    {
+      "name": "@mbda9091/web-hello",
+      "path": "test/fixtures/common/web-hello",
+      "requires": [
+        "@mbda9091/notify-web"
+      ]
+    },
+    {
+      "name": "@mbda9091/role-agent-contract",
+      "path": "test/fixtures/plugins/role-agent/contract",
+      "requires": [
+        "@mbda9091/role-agent"
+      ]
+    }
+  ]
+}

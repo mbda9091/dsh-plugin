@@ -1,3 +1,4 @@
+import { runL6 } from './commands/l6.js'
 import { readL5Suites, selectedSuiteIds } from './core/l5-contract.js'
 import { parseArgs } from 'node:util'
 import { errorMessage } from './core/json.js'
@@ -25,7 +26,7 @@ const TEST_OPTIONS = {
 } as const
 const USAGE = `Usage: node scripts/dev.mjs <command> [options]
 Development/testing only; no local.json or external installation target.
-Commands: build [--check], test, ci --suite ID, l4, l5 --suite ID | --list, test-env, dev-web,
+Commands: build [--check], test, ci --suite ID, l4, l5 --suite ID | --list, l6, test-env, dev-web,
           dev-install, pack, verify-artifacts, check-targets, catalog,
           test-env-clean [--dry-run | --apply].
 Tools: pnpm is discovered automatically (npm/Corepack); --pnpm-script or DSH_PNPM optionally overrides it.
@@ -43,7 +44,7 @@ export async function main(argv: string[]): Promise<number> {
       if (values.apply && values['dry-run']) throw new Error('--apply and --dry-run are mutually exclusive')
       return await runTestEnvClean(values.apply === true)
     }
-    const protectedCommand = !(command === 'l5' && argv.includes('--list')) && ['test', 'test-env', 'ci', 'l4', 'l5', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
+    const protectedCommand = !(command === 'l5' && argv.includes('--list')) && ['test', 'test-env', 'ci', 'l4', 'l5', 'l6', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
     return protectedCommand ? (await withTestWorkLock(repoRoot, 'test', () => dispatch(argv)))! : await dispatch(argv)
   } catch (error) { console.error(`error: ${errorMessage(error)}`); return 1 }
 }
@@ -96,6 +97,16 @@ async function dispatch(argv: string[]): Promise<number> {
           ...TOOL_OPTIONS, only: { type: 'string' }, 'skip-build': { type: 'boolean', default: false },
         } })
         return await runTest({ kinds: values.only === undefined ? [] : [values.only], build: !values['skip-build'] }, settings(values))
+      }
+      case 'l6': {
+        const { values } = parseArgs({ args: rest, options: { ...TEST_OPTIONS, keep: { type: 'boolean', default: false }, manifest: { type: 'string' } } })
+        const context = settings(values, 'test')
+        keepEnvironmentPaths(repoRoot, [values.manifest])
+        const release = values.manifest ? artifactLock(context.root) : () => {}
+        try {
+          const artifacts = values.manifest ? loadArtifacts(context.root, values.manifest) : undefined
+          return await runL6({ keep: values.keep, timeoutMs: context.config.test.timeoutMs, ...(artifacts ? { artifacts } : {}) }, context)
+        } finally { release() }
       }
       case 'ci':
       case 'l4':

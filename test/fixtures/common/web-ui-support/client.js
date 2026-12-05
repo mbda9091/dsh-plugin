@@ -5,6 +5,7 @@ window.__ModuleLoader__.load({
     return { inject: ['workspaces', 'uiWorkspace'], apply(ctx) {
       const state = window.__DSH_WEB_UI_SUPPORT__
       state.applied = true
+      state.openSession = id => ctx.get('uiWorkspace').openSession(id)
       state.openWorkspace = async path => {
         try {
           const workspace = await ctx.get('workspaces').create({ path })

@@ -57,7 +57,7 @@ it('L3 runtime: cold CLI startup needs no test tree; test commands compile and l
     write(root, 'load.mjs', `
       import assert from 'node:assert/strict';
       import { loadTestEntry } from './scripts/.build/core/test-entry.js';
-      for (const [name, fn] of [['l4','runL4'],['l5','runL5'],['ci','runCi'],['verify-artifacts','runVerifyArtifacts']]) {
+      for (const [name, fn] of [['l4','runL4'],['l5','runL5'],['l6','runL6'],['ci','runCi'],['verify-artifacts','runVerifyArtifacts']]) {
         assert.equal(typeof (await loadTestEntry(name))[fn], 'function');
       }
     `)

@@ -1,3 +1,4 @@
+import { registerIntegration } from './integration.js'
 // Test-only authenticated route. Uses actual DSH Agents, scopes and tool admission.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +9,7 @@ import { registerLive } from './live.js'
 export const name = 'role-agent-contract'
 export const inject = ['roleAgent', 'agents', 'agentPresets', 'systemPrompt', 'tools', 'connection', 'llm', 'sessionPersistence', 'sessions', 'commands', 'web', 'permissionPresets', 'jobs', 'schedule', 'goals']
 export function apply(ctx, config = {}) {
+  if (config.integrationProof === true) registerIntegration(ctx)
   if (config.m5Proof === true) registerM5Providers(ctx)
   if (config.live === true) registerLive(ctx, config)
   ctx.effect(() => ctx.connection.fetch.register({

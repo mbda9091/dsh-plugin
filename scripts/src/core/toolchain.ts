@@ -32,6 +32,14 @@ export function checkPnpm(script: string, root: string): string {
   return realpathSync(script)
 }
 
+/** Exact host declaration without loading or locating an installed runtime. */
+export function declaredDshVersion(root: string): string {
+  const value: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  const version = isRecord(value) && isRecord(value.devDependencies) ? value.devDependencies['@deepseek-ai/dsh'] : undefined
+  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) throw new Error('workspace DSH must match an exact declared development dependency')
+  return version
+}
+
 export function workspaceDsh(root: string): DshRunner & { version: string } {
   const repair = 'run pnpm install --frozen-lockfile with the root packageManager version (M2); no fallback to legacy CLI'
   const manifest = join(root, 'package.json')

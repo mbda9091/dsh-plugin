@@ -4,12 +4,13 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { repoRoot } from './repo.js'
 import type { CommandContext } from './command-context.js'
-import type { CiOptions, HostCapabilityCheck, L4Options, L5Options, L5Report, TestReport, VerifyArtifactsOptions } from './test-contract.js'
+import type { CiOptions, HostCapabilityCheck, L4Options, L5Options, L5Report, L6Report, L6Options, TestReport, VerifyArtifactsOptions } from './test-contract.js'
 
 type ReportCallback = (report: TestReport) => void
 interface TestEntries {
   l4: { runL4(input: L4Options, settings: CommandContext, onReport?: ReportCallback): Promise<number> }
   l5: { runL5(input: L5Options, settings: CommandContext, onReport?: (report: L5Report) => void): Promise<number> }
+  l6: { runL6(input: L6Options, settings: CommandContext, onReport?: (report: L6Report) => void): Promise<number> }
   ci: { runCi(input: CiOptions, settings: CommandContext): Promise<number> }
   'verify-artifacts': { runVerifyArtifacts(input: VerifyArtifactsOptions, settings: CommandContext, check?: HostCapabilityCheck): Promise<number> }
 }

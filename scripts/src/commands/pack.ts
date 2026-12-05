@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { artifactLock, describeArtifact, newBatch, publishManifest, sourceState } from '../core/artifacts.js'
-import { expectedPnpm } from '../core/toolchain.js'
+import { expectedPnpm, declaredDshVersion } from '../core/toolchain.js'
 import { checkPackedSource, readPackage } from '../core/artifact-package.js'
 import { commandEnv, configuredPnpm, loadCommandContext } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
@@ -53,7 +53,7 @@ export async function packUnlocked(options: { skipBuild: boolean }, context: Com
   if (JSON.stringify(sourceState(context.root)) !== JSON.stringify(source)) throw new Error('source changed during pack')
   assertCurrentBuild(context.root)
   const manifest = publishManifest(context.root, { version: 1, batch, createdAt: new Date().toISOString(), source, fingerprint: toolFingerprint(context.root),
-    tools: { node: process.version, pnpm: expectedPnpm(context.root) }, packages })
+    tools: { node: process.version, pnpm: expectedPnpm(context.root), dsh: declaredDshVersion(context.root) }, packages })
   console.log(`artifact manifest: ${manifest}`); onManifest?.(manifest)
   for (const file of readdirSync(dist).filter(name => name.endsWith('.tgz')).sort()) console.log(join(dist, file))
   return 0

@@ -46,3 +46,13 @@ export interface L5Report {
   startedAt: string; finishedAt: string; cleanup: string; requestedSuites: string[]
   manifestSha256?: string; suites: L5SuiteEvidence[]
 }
+
+export interface L6Options { readonly keep: boolean; readonly timeoutMs?: number; readonly artifacts?: ArtifactSet }
+export interface IntegrationMember { name: string; version: string; client: boolean; sha256?: string }
+export interface IntegrationScenario { requires: string[]; checks: string[] }
+export interface L6Report {
+  version: 2; kind: 'l6'; ok: boolean; runDir: string; startedAt: string; finishedAt: string
+  platform: string; node: string; target: { surface: string; platform: string }; host: string
+  manifestSha256?: string; members: IntegrationMember[]; installedMembers: string[]
+  installedBundles: string[]; installedFixtures: string[]; lifecycle: TestReport; browser?: unknown; cleanup: string
+}
