@@ -90,7 +90,7 @@ interface FakeRow {
 interface FakeListState {
   readonly ids: readonly string[]
   readonly byId: Readonly<Record<string, FakeRow>>
-  readonly phase: 'ready'
+  readonly phase: 'pending' | 'ready'
   readonly projectionsBySession: Readonly<Record<string, never>>
 }
 
@@ -168,6 +168,12 @@ export interface Fixture {
   readonly notifications: FakeNotificationInstance[]
   readonly notification: FakeNotificationConstructor
   readonly opened: string[]
+  /** Current page URL after history.replaceState. */
+  readonly href: string
+  /** Replace the public Session catalog and its pending/ready phase. */
+  setSessionCatalog(sessionIds: readonly string[], phase?: 'pending' | 'ready'): void
+  /** Deliver one Worker notificationclick message to this page. */
+  emitServiceWorkerMessage(data: { type: 'notify-web:open'; id: string; sessionId: string }, port?: { postMessage(value: string): void }): void
   readonly focusCount: number
   readonly fetchUrls: string[]
   readonly retryDelays: number[]
@@ -248,9 +254,15 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
 
   const windowListeners = new Map<string, Set<() => void>>()
   let focusCount = 0
+  let currentHref = options.pageUrl ?? 'http://127.0.0.1:10089/'
   const windowObject = {
-    location: { href: options.pageUrl ?? 'http://127.0.0.1:10089/' },
-    history: { state: null, replaceState() {} },
+    location: { get href(): string { return currentHref } },
+    history: {
+      state: null,
+      replaceState(_state: unknown, _title: string, url?: string | URL | null): void {
+        if (url !== undefined && url !== null) currentHref = String(url)
+      },
+    },
     focus: () => {
       focusCount += 1
     },
@@ -408,12 +420,28 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
   const timers = new Map<number, () => void>()
   let timerId = 0
   let loaded: ClientEntry | undefined
+  const serviceWorkerMessages = new Set<(event: MessageEvent) => void>()
+  const baseServiceWorker = options.serviceWorker as {
+    addEventListener?: (type: string, handler: (event: MessageEvent) => void) => void
+    removeEventListener?: (type: string, handler: (event: MessageEvent) => void) => void
+  } | undefined
+  const serviceWorker = baseServiceWorker === undefined ? undefined : {
+    ...baseServiceWorker,
+    addEventListener: (type: string, handler: (event: MessageEvent) => void): void => {
+      if (type === 'message') serviceWorkerMessages.add(handler)
+      else baseServiceWorker.addEventListener?.(type, handler)
+    },
+    removeEventListener: (type: string, handler: (event: MessageEvent) => void): void => {
+      if (type === 'message') serviceWorkerMessages.delete(handler)
+      else baseServiceWorker.removeEventListener?.(type, handler)
+    },
+  }
   const sandbox: Record<string, unknown> = {
     window: Object.assign(windowObject, {
       __ModuleLoader__: { load: (entry: ClientEntry) => { loaded = entry } },
     }),
     document: { baseURI: 'http://127.0.0.1:10089/' },
-    navigator: { locks: options.locks, serviceWorker: options.serviceWorker },
+    navigator: { locks: options.locks, serviceWorker },
     Notification: notification,
     localStorage,
     BroadcastChannel: options.channels === undefined ? undefined : class FakeBroadcastChannel implements FakeChannelPeer {
@@ -485,6 +513,18 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
     notifications: notification.instances,
     notification,
     opened,
+    get href() { return windowObject.location.href },
+    setSessionCatalog(sessionIds, phase = 'ready') {
+      const byId: Record<string, FakeRow> = {}
+      for (const sessionId of sessionIds) byId[sessionId] = { retainedBy: {}, running: false, displayTitle: sessionId }
+      sessionList.set({ ids: [...sessionIds], byId, phase, projectionsBySession: {} })
+    },
+    emitServiceWorkerMessage(data, port = { postMessage: () => {} }) {
+      const scriptURL = new URL('api/notify-web/worker.js', 'http://127.0.0.1:10089/').href
+      for (const handler of [...serviceWorkerMessages]) {
+        handler({ data, source: { scriptURL }, ports: [port] } as unknown as MessageEvent)
+      }
+    },
     get focusCount() {
       return focusCount
     },

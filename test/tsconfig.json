@@ -20,6 +20,7 @@
     "src/common/l5/**/*.ts",
     "src/plugins/*/l4/**/*.ts",
     "src/plugins/*/l5/**/*.ts",
+    "src/plugins/notify-web/acceptance/**/*.ts",
     "src/common/harness/web.ts",
     "src/common/harness/failure.ts",
     "src/common/harness/test-run.ts",

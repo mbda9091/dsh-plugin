@@ -1,10 +1,10 @@
 # notify-web 跨标签页单通知与状态对齐撤回方案（v0.7）
 
-> 完成：否。状态：实施中；D0–D2 已提交，进入 D3 精确撤回与异步投递守护。隐藏仍可回答时保留通知，无需原生 hide 接入。
-> 更新日期：2026-12-06（Asia/Shanghai）。完成日期：—。归档：未归档。
-> 实现 commit：D0 `bdf2e4d6d6bfd46d2e175a7ebe359d8562d48458`；D1 `08769fb435e22ea87409845482fa0703aeb5df19`；D2 `79ba54e08ecbd956f51794e9ec416ab5915625b6`；D3 未提交。
+> 完成：否。状态：D0–D3 已提交；D4 含 N1 已实现、审查及约定范围验收通过，待主最后检查和正式提交后关闭。隐藏仍可回答时保留通知，无需原生 hide 接入。
+> 更新日期：2026-12-07（Asia/Shanghai）。完成日期：待正式提交。归档：未归档。
+> 实现 commit：D0 `bdf2e4d6d6bfd46d2e175a7ebe359d8562d48458`；D1 `08769fb435e22ea87409845482fa0703aeb5df19`；D2 `79ba54e08ecbd956f51794e9ec416ab5915625b6`；D3 `d6ab7322f81dc71547b950f3fbcf41b00dd3092b`；D4 未提交。
 > 调研基线：`cdaebe1b54b66d5571df43b692355ed8d94a9881`；notify-web 2.3.1、DSH 0.2.2-rc.5。
-> 验收基线：D0 接入／D1 模块局部证据见第 8 节；A1–A12 完整功能验收尚未完成。
+> 验收基线：notify-web 2.3.2／DSH 0.2.2-rc.5；A1–A12 约定范围已通过，含 Windows 11／Edge 158.0.4370.45（64-bit）真实 OS 观察。最终包 SHA 与前包观察复用边界见第 8 节，不宣称所有平台或新包全场景 OS 重跑。
 
 ## 1. 最新结论
 
@@ -13,7 +13,7 @@
 - 同一提问／审批跨页只提醒一次；**默认 legacy 与 timed 均必需覆盖**，不是可选旧版本兼容。
 - 阅读完成会话，或问题实际回答／取消／结束、审批作出决定后，撤回对应通知。**只隐藏且仍可回答，按未回答保留通知。**
 - 复用 Host 业务终态与原生 `mainView`，不监听面板 hide，不同步各页圆点、不另定义阅读标准。
-- 消息保持现有平铺结构；拟升协议 4 只用于隔离不兼容旧页，不整体重写消息模型。
+- 消息保持现有平铺结构；已升协议 4 用于隔离不兼容旧页，未整体重写消息模型。
 
 ## 2. 范围与简化原则
 
@@ -34,6 +34,8 @@
 **只在三个边界守护：** 输入入口统一校验；实际 show 的异步边界处理撤回竞态；恢复入口用权威 sync 对账。内部使用已校验类型，不层层重复判断。不得为尚无需求的异常对象、历史版本或资源配额扩展通用框架。
 
 ## 3. 现状与依据
+
+本节记录实施前调研基线，不表示下列旧缺口仍存在；最新实现与完成状态见第 1、5、8 节。
 
 | 事实 | 结论／源码 |
 |---|---|
@@ -262,8 +264,8 @@ Host 重启并刷新全部标签页；旧页被 426／options.version 拦住。�
 | D0 接入验证 | 三页验证标准 legacy 身份传输／回答取消；确认不改变原生处理与返回 | 通过并提交 `bdf2e4d` |
 | D1 最小协议 | 保留旧字段，新增 legacy 分支；集中 ID／输入解码；约定两类确认和短写锁 | 通过并提交 `08769fb` |
 | D2 单通知 | 接入 Host legacy 来源、receipt 和现有 leader；删除直接 show，覆盖 PTC／无限等待 | 通过并提交 `79ba54e` |
-| D3 精确撤回 | 接通 state、UI observer、显示前后判断和有效 sync 对账；复用原适配器队列 | 复审及三方验证通过，待正式提交对账 |
-| D4 验收 | L1–L3、固定包 L4/L5、三页真实 UI 和 OS 通知；实现 commit 回写本文 | 待执行 |
+| D3 精确撤回 | 接通 state、UI observer、显示前后判断和有效 sync 对账；复用原适配器队列 | 通过并提交 `d6ab732` |
+| D4 验收 | L1–L3、固定包 L4/L5、三页真实 UI 和 OS 通知；实现 commit 回写本文 | 含 N1 审查／约定验收通过，待主最后检查与正式提交 |
 
 隐藏仍可回答时保持通知，不再需要 hide 接入分支；不改宿主、不替换提问 UI。拟新增文件仅为第 4.1 节三项，其余修改已有入口。
 
@@ -316,6 +318,28 @@ Host 重启并刷新全部标签页；旧页被 426／options.version 拦住。�
 - **类型与依赖**：新 UI 观察使用 SDK 正式 public 类型，可按需新增仅 devDependency 的 `@deepseek-ai/dsh-api-session-controller@0.2.2-rc.5` 并由 pnpm 更新锁文件／冻结验证，不引 runtime import/require Client SDK。若确需另一个正式类型包先说明；不以手写 object／any 服务替身绕过真实SDK。仅因类型 devDependency 变化安装，包管理仍沿用系统 registry/store，不碰 profile。
 - **验收出口**：L3 覆盖数据 retain 不读、mainView 进入即读、先读后候选、seq0／跨会话／未来回合、真实点击及 pending hide 保留；state metadata/旧 flag、无 peer 时从 shared ACK 拦重放；精确延迟 register、getNotifications 后确认／终态、show Promise 期间确认、失败重试、失 leader drain 不重复／不误关；valid sync 先关后放行、关闭失败不 forget。复用／抽取小型测试 helper，别复制整套 VM、向大 test 继续堆大块或添加生产测试钩子。真实三页 L5 加 mainView 精确撤回、隐藏仍可答保留通知、跨页业务决定、刷新／重开不复活与点击选页保留。A2 至少调用真 `ctx.approval.request({agent,toolName,reason,signal})`，在合成 open turn 内由服务产生 asked／decided，原生允许／拒绝并核对真实 outcome；并存两审批只撤对应项。旧 fixture 人工 append 仅作协议回归，不能替代审批服务验收。必要同步受信清单／报告样本而不弱化 validator。build --check、test、L4／notify L5 通过后依第 5.1 节审查／必要返修／复审／主验证提交；OS 仍由 D4 单独实机核验。
 
+### 5.6 D4 收尾任务与退出条件
+
+- **基线与最小范围**：`d6ab7322f81dc71547b950f3fbcf41b00dd3092b`。将 notify-web 包修订为 2.3.2、由正式命令更新 catalog，更新插件使用说明，补本轮必要覆盖缺口，不另建台账／生产模块／新协调器；发现真实生产缺陷仍按原审查返修流程处理。
+- **多页实证**：现 approval-live-service 与 mainview-completion-retract 主要是单页；分别扩为三页真实审批（聚合每 ID API 投递只 1，非 leader 原生允许／拒绝，仅撤该项）、非 leader 主视图确认使 leader 通知撤回。保留真实服务／导航／按钮，不改为直接写确认。其他 A1–A10／A12 对照现有明确断言核证，缺口只补最小回归；不把 case 名当覆盖证明，尤其检查全关／重开、epoch reset、seen 过期、未答 active dismiss 保留、旧 Worker 点击。
+- **说明与升级**：插件 README 同步 legacy 与 timed 同一 leader／收讫路径、原生 mainView 完成确认、隐藏待答保留、真实终态撤回、点击只消费对应提醒不代答。声明 Host 重启＋全部页刷新、旧 v3 namespace／匿名通知限制，无 Web Locks 的跨页保证暂缓，存储失败不宣称刷新持久。补新增模块与 type-only SDK 依赖，不改 Config／文案／公开路由或运行时依赖。
+- **自动关门**：先冻结源码再跑标准 build --check／test／L4／notify L5、完整 CI（notify-web＋integration，沿系统 pnpm/Chromium）以及当前批次 pack／verify-artifacts 的固定 tarball＋兼容集成；记录实际 manifest／SHA／来源与报告、清理结果。命令的重复覆盖可按实际 runner 组成复用，但对象／版本必须一致；失败不得删项改为通过。作者→GPT 独立审查／必要返修复审→主最终核验，沿第 5.1 节。
+- **A11 独立出口**：真实浏览器／OS／最终包版本及通知出现、只一次、阅读／回答／取消／决定后消失、隐藏仍可答保留，必须有实机观察。用户已确认由 WSL 提供隔离链接，在 Windows Edge 配合；新增最小显式 live 测试入口（薄 mjs＋TS，复用既有 manifest／测试资源锁／一次性 Web harness），不新造通用 runner。固定 2.3.2 tarball＋现有 fixture 安装独立临时 profile，自动 Chromium 仅预备合成 QA-A／QA-B 后关闭，不 stub API／不作 OS 证据；随后仅用户 Edge 三页实测。临时 ready 文件 0600 保存认证 URL／源包 SHA／会话 ID，主提供准确链接，finish 文件原子写入后有序关闭自有树／端口，信号走同一清理。全部代码先独立审查，不装日常／替换 3080／安装桌面服务。API stub／WSLg 预检／getNotifications 都不能代替系统界面证据。A11 未执行时整轮仍完成否，不擅自降级／删项或把 D4 自动部分当全部完成。
+
+### 5.7 N1：实机冷启动点击导航修复
+
+**实际证据**：Windows Edge 人工已确认三页仅一完成通知、原生进入 A 撤回、legacy 回答／取消撤回、timed 收起保留／另一页回答撤回、两真实审批只撤已决定项。实际 SDK 返回答案 A、取消 ASK_CANCELLED、审批结果 rejected／allowed-once。关测试页后点击发给 QA-A 的完成通知，两次报告回 QA-B，故 A11 未通过；保留[逐项观察与收尾](<../.tmp/native-a11/run-UMeyoT/finish.json>)。第一次读错 QB 和一次误点 OS 通知的 hide 尝试不计成败。辅助 fixture 同一 Agent 重复 timed 初始化报 500，换新合成 QA-B 首次 timed 成功，区别于生产通知缺陷。旧隔离服务已经 finish 文件正常退出 0，端口 46627 与共享测试锁均已释放，不靠 kill／删锁。
+
+**真实 SDK 复现已确认**：只先补 L5 实际选中目标的断言、未改生产，旧实现失败于[运行报告](<../.tmp/l5/run-TYYns4/report.json>)；[调试证据](<../.tmp/l5/run-TYYns4/suites/notify-web/run-1GvoQU/artifacts/fixture/notification-reopen-continues/reopen-navigation-debug.json>)表明原通知 data 与 ACK 均指 A，navigationError 为 session navigation failed，原生选中行／持久 selection 为 B，排除仅树显示与历史 B 通知。旧自动 case 缺真实导航断言，新增断言在后续 prepare 新会话之前失败，不能用后续 fixture 掩盖。
+
+**已核 public 前提与确认根因**：rc.5 `sessions.list` 的 phase 只有 pending／ready，ready 前 byId 可空；`uiWorkspace.openSession` 要求 known Session，`sessions.retain` 对未知 ID 抛错。现入口先删 query、立即尝试导航，失败后原 SDK 恢复最后 QB，且 Worker 先收到假 opened。SDK 工作区恢复在两个 catalog ready 且无 mainReference 时发生；显式选中 A 应让原恢复让位。不改 SDK 本体，不以停留／延迟／DOM 假选中或额外 retain 代替 readiness。
+
+1. **复现先行**：在新受管真实 SDK 上保存 QB 为最后选择，再构造真实 Worker openWindow 形状的 A URL／全关重开，核 public mainView／原生 UI 实际目标与 navigationError。排除仅树展开位置／点错历史通知，不从两次人工报告直接伪造自动根因。不能导入会自己运行 L5 主模块的副作用。
+2. **确认与等待分工**：点击的已确认／dismiss 立即沿现有 state 处理，仍先确认广播／关闭再实际导航。可同时开始监听 public catalog 到达，但不等待 readiness 才写 ACK，也不以短锁 await 充当 SDK ready 信号。复用单一观察函数（优先放现 [UI 观察模块](<../plugins/notify-web/src/client/ui-observer.ts>) 读取 list，不新生产模块），phase ready 且目标 byId 已知才调用原 openSession；ready 缺目标明确诊断，不保留永久订阅／伪成功。所有监听在 ready、失败、superseded 或插件 dispose 清理，无轮询／固定等待。
+3. **导航结果**：现 [Client 入口](<../plugins/notify-web/src/client/index.ts>)消费函数返回真实成功 boolean；Worker 消息仅成功后回原字符串 opened，失败沿原 Worker fallback，不加中间新协议。冷启动 query 目标要保留到本次成功，失败留可诊断／刷新恢复信息；清参数前确认仍是同一次点击，避免删除后来的意图。若本页已收到另一点击，只取消本页旧等待，避免已到达回调覆盖本页新选择。Worker 保留原有按真实点击顺序串行消费／导航的行为，全部操作收敛后以最后点击为准；不额外承诺 Worker 尚未投递的新点击会阻止前一项短暂打开。只保留一个轻量本页待导航所有权，不造 manager／barrier／通用事务框架。页面兜底点击同样复用。
+4. **正式回归**：L3 public list 初始 pending、openSession 未知会抛，随后 ready＋目标出现，验证先 ACK、不早 open、最终选 A 与清 query；ready 不存在／open 抛错不回 opened，后续通知仍正常；dispose／本页多次接收点击释放监听／本页旧等待不覆盖已收到的新选择。L5 现 reopen case 只查 ACK 后又 prepare 新会话，掩盖真实导航：先断言冷页选中原目标 A，再进行后续 fixture，不用新建／切会话来替代成功。新增条件做真实变异并恢复。
+5. **字段及流程**：SSE v4、Peer、native data `{id,sessionId}`、Worker opened 字符串、Config／默认／依赖均不新增字段；只纠正 opened 发送时机与 Client 私有成功返回。README 同步修复导航 CR，可顺带更正已审 Nit：仅无 callId 注入 legacy epoch/requestId，有 callId 沿持久 callId，统一的是 receipt＋leader 路径。Flash 实现验证→同 GPT 独立复审→主最后核验与重打固定包；按未变逻辑及对应源哈希明确复用已通过 OS 项，仅冷跳转与刷新不复活用修后包重验，不能冒充修后包已全量 OS 实测。
+
 ### 开发执行流程图
 
 ```mermaid
@@ -343,11 +367,11 @@ flowchart TD
 
 默认 legacy 关卡若取消 Host waterfall，就按真实结束撤回。带 callId 问题只隐藏或前台超时后仍可回答，都保留通知。单页断线／abort 不能自行当作全局结束，仍以 Host 真正结束为准，也不得因本页收尾删除共享 receipt。
 
-**A11 环境预检（不算实机验收）**：执行端为 Linux／WSL2＋WSLg，有显示与 session bus；只读 DBus 查询显示当前无 `org.freedesktop.Notifications` owner，activation 列表也无该服务。没有启动／安装桌面服务；此结果不能外推为用户 Windows 浏览器不支持通知。现有隔离 Chromium L5 仍使用 API stub，后续必须单独核验真实浏览器／系统通知的出现与撤回，必要时请用户参与观察，不以预检或 Mock 代替。
+**A11 环境预检（不算实机验收）**：执行端为 Linux／WSL2＋WSLg，有显示与 session bus；只读 DBus 查询显示当前无 `org.freedesktop.Notifications` owner，activation 列表也无该服务。没有启动／安装桌面服务；此结果不能外推为用户 Windows 浏览器不支持通知。现有隔离 Chromium L5 仍使用 API stub，后续必须单独核验真实浏览器／系统通知的出现与撤回，不以预检或 Mock 代替。随后由 WSL 提供独立链接、用户在 Windows Edge 完成实际 OS 观察；最终采集为 Windows 11／Edge 158.0.4370.45（64-bit），详见第 8 节，不以本预检替代。仅独立临时 profile，未改 3080／日常环境。
 
 ## 7. 验收要求
 
-本轮必要的完整功能 **整体验收尚未完成**；D0 接入／D1 模块局部证据及旧机制调研不提前填为整项通过。
+本轮必要的 A1–A12 **约定范围验收已通过**，不是由 D0／D1 或 Mock 直接推定。A1–A10／A12 由正式 L1–L3、真实 SDK 多页 L5、固定包 L4／L5／L6覆盖；A11 由 Windows 11／Edge 158.0.4370.45（Official build，64-bit）用户实际观察。旧包已过行为只按未改逻辑复用，最终包重验 cold click／refresh；确切包哈希、原失败和复验见第 8 节。macOS／Linux 原生 OS 通知未实机核验，缺锁兼容仍为用户明确暂缓项，不冒充已测。
 
 | 项 | 可观察预期 | 验证方式 |
 |---|---|---|
@@ -426,8 +450,22 @@ D3 第一轮审查：对 `fd0517725ce8beb692af453aefa8c89092c4497f` Request chan
 
 D3 Flash 返修返回：五项 Required 均作最小修复并补正式回归；每项旧行为变异均 exit 1，恢复后目标 58/58。源码冻结后的作者 build --check／test（473 项中 472 通过、1 既有 skip）／[L4](<../.tmp/l4/run-gHJ2eI/report.json>)／[L5](<../.tmp/l5/run-vTY8kR/report.json>)均退出 0，baseline＋14 fixture 全过，本轮新 job 已 collect，未 kill／清锁。无字段／依赖变化；等待同一 GPT 复审，不提前计通过。旧 unknown job 的证据缺口保留，不用本次通过倒推。
 
-D3 复审：对 `162ed30d97a3e52690eea1f4879eee827e6f5329` Approve，R1–R5 全关闭、无新必修。独立 build --check／test（473／472／1 skip）退出 0，R1／R2／R4 旧行为被正式新增断言再次杀死；恢复后[177 项通知测试](<../.tmp/notify-d3-review-FRzql3/.tmp/review-r2-restored-notify.log>)全过，18/18 指纹一致。已核作者返修 L4／L5 报告与 cleanup；本轮复审未独立重复 L4／L5。无协议／字段／依赖变化；主最终 build --check／test（473／472／1 skip）／[L4](<../.tmp/l4/run-YhC7my/report.json>)／[L5](<../.tmp/l5/run-2wR85n/report.json>)全退出 0，baseline＋14 fixture 通过、cleanup 通过，源码匹配复审指纹；待正式提交。
+D3 复审：对 `162ed30d97a3e52690eea1f4879eee827e6f5329` Approve，R1–R5 全关闭、无新必修。独立 build --check／test（473／472／1 skip）退出 0，R1／R2／R4 旧行为被正式新增断言再次杀死；恢复后[177 项通知测试](<../.tmp/notify-d3-review-FRzql3/.tmp/review-r2-restored-notify.log>)全过，18/18 指纹一致。已核作者返修 L4／L5 报告与 cleanup；本轮复审未独立重复 L4／L5。无协议／字段／依赖变化；主最终 build --check／test（473／472／1 skip）／[L4](<../.tmp/l4/run-YhC7my/report.json>)／[L5](<../.tmp/l5/run-2wR85n/report.json>)全退出 0，baseline＋14 fixture 通过、cleanup 通过，源码匹配复审指纹；已提交 `d6ab7322f81dc71547b950f3fbcf41b00dd3092b`，安全扫描 19 文件零发现。
+
+D4 原候选 `05333e3fcb6d1769aa64ac9e1b4eb306bfe7c61d`：自动收尾与 Native helper 独立 Approve（0 Required，1 身份描述 Nit），不代表 OS 通过。作者最终 [CI](<../.tmp/ci/run-GG8hkP/report.json>)含环境 42 项、474／473／1 skip、L4／14 项 L5／L6 全过；[固定包](<../dist/batches/a3a55aa5-b2e0-4583-ac00-5147f12e1fb2/manifest.json>) owner 2.3.2／SHA `3ce94297c39d7eefeecd6dcc168fcbdb82a21a671bafb221569e103f07bd0bc3`。主再次固定包 [L4](<../.tmp/l4/run-tevYfT/report.json>)／[L5](<../.tmp/l5/run-Wa6Rs7/report.json>)／[L6](<../.tmp/l6/run-5yEdBY/report.json>)退出 0，独立 clone test／L5／L6及 Native 正常 finish／SIGTERM 清理实证通过，跨 session guard 变异被新增断言杀死。首次 CI 因嵌套环境需显式 DSH_E2E_BROWSER=chromium、第二次因 L6 主视图已读预期而失败，按真实场景修正后通过，未弱化 validator。
+
+D4 Windows Edge 人工执行（2026-12-06 至 12-07 Asia/Shanghai）：详见第 5.7 节及原包的[逐项观察](<../.tmp/native-a11/run-UMeyoT/finish.json>)。已通过项不撤销，但冷启动点击两次错到 QB 导致本阶段未通过、尚未提交；现交原 Flash 按 N1 复现及修复、同一 GPT 复审。旧服务由 finish 正常结束且端口／锁释放，未改日常配置。尚未采集 Windows／Edge 具体版本，尚未做修后跳转与刷新不复活实机复验，不能标完成。
+
+N1 修后代码候选 `5943914b01a16c67ec4ebbfb5dd112bd21cf73e0`：真实冷启动选 A 回归通过；作者 [CI](<../.tmp/ci/run-Pg36ph/report.json>)含环境 42 项、477／476／1 skip、L4／L5／L6及固定包验证退出 0。同 GPT 独立 build --check／477 项 test／[14 项 L5](<../.tmp/notify-d4-review-iVP3iv/.tmp/l5/run-QwMCuD/report.json>)通过，readiness 与 opened 真变异均被新增断言杀死，恢复后 181/181 通知测试通过、14/14 指纹恢复。主对修后批次 a29a9972 再跑固定 [L4](<../.tmp/l4/run-khW6pk/report.json>)／[L5](<../.tmp/l5/run-NHMPDI/report.json>)／[L6](<../.tmp/l6/run-GRzn6D/report.json>)全退出 0、cleanup 通过。旧包 OS 证据仅按未变逻辑复用；新包仍未做人冷点击／刷新补验，不能提前完成。
+
+N1 范围澄清（2026-12-07）：原用户目标是保留通知点击选页。主在 5.7 额外加入“Worker 尚未投递的新点击也令旧目标绝不短暂打开”的 global-latest 强承诺；真实 Worker／Client 两轮实证均按原队列先 A 后 B、两个 ACK 完备、最终 B，无最终选错／已点通知复活证据。为保原行为和更小结构，正式撤回这条额外承诺，限定为“本页已收到的意图”，不改 Worker、wire 或新增协调器；原必要冷 A 实际 UI／确认／失败／刷新断言一条不删。SDK sidebar-right 的 released reference 日志经独立实际栈及源码核实属于被替换 QB 的 view teardown，非插件崩溃；精确来源／消息仍写 known-host-errors，不据此掩盖导航失败。GPT 按澄清合同 Approve 代码／自动范围（0 Required），只余范围文案小 delta 待轻复核，不冒充 A11 已通过。
+
+N1 最终文字候选 `6da575a018c25d0b3dbc719e600199bb3f3354f4` 经同一 GPT 轻复核 Approve，0 Required；相对前候选仅文档／注释／测试标签，无断言条件、Worker 或执行逻辑变化。作者 build --check、308/308 定向 L3、新固定 [L4](<../.tmp/l4/run-ayzGEe/report.json>)／[14 项 L5](<../.tmp/l5/run-mSI2EQ/report.json>)／[L6](<../.tmp/l6/run-OHN0WX/report.json>)与 cleanup 均退出 0；不无谓重跑 CI42，复用前已过同函数体／断言及主完整 fixed verify。最终 [manifest](<../dist/batches/a76c5c78-bdf5-417b-9ffb-ab126f6c078f/manifest.json>) SHA `b597b948be35e3cd7dec141f955ad81dba5d9dc0827a8bc9ebb6f493925b7028`，owner 2.3.2 tarball SHA `843d0a774faa014a6212462e888feed51e4e32bbf347296433ecf020c16093ac`，SDK rc.5。与 a29 包仅 README／client source map 不同，运行时 client／Host JS 字节相同，主已 strict-current 校验及回读 [verification](<../dist/verification/a76c5c78-bdf5-417b-9ffb-ab126f6c078f/web-linux.json>) passed／integration passed。
+
+2026-12-07 A11 最终补验：用户报告 Windows 11、Edge `158.0.4370.45 (Official build) (64-bit)`。最终包在全新临时 profile 中，由用户关掉唯一测试标签后点击真实 OS 完成通知，明确回报“QA-A”；F5 后回报“没有重新弹出，之前的通知已消失”。见[最终人工观察与环境](<../.tmp/native-a11/run-tykpgH/finish.json>)、[此次触发与直接回报](<../.tmp/native-a11/run-tykpgH/cold-click-trigger-1796576413786.json>)。前包 SHA `3ce942…` 的三页单通知、原生阅读／回答／ASK_CANCELLED 撤回、timed 收起保留／另一页回答撤回、两审批分别撤回观察保留，只按未改状态／投递／Host／Worker及原生观察逻辑复用；不称新 tarball 全场景重跑。两个临时服务均由 finish 原子文件正常 exit 0，主确认 46627／45155 均 ECONNREFUSED、共享 test-work 锁释放、无 artifact 锁；未触碰日常 3080/profile。D3 历史 unknown job 证据缺口仍按原记录保留，不能用本次退出证明倒推。
+
+主最终检查：已核对生产／测试最终 diff 与原生验收入口，13 项非主文档源码指纹全部匹配最终 Approve 候选；最后 `build --check`／全量 `test` 均退出 0，477 项中 476 pass、0 fail、1 既有 skip，job `bash-ab04fc30772c47d0` 已 collect。标准负向 fixture 的 deliberate failure stderr 不等于整体失败；Node 摘要及退出码为准。源码与测试未再改动；仅本方案和索引补写真实结果，原固定包源码基线与本次收尾 metadata 变化分开记录。
 
 ## 9. 下一步
 
-D0–D2 已完成并提交；当前按第 5.5 节实施 D3，继续遵循第 5.1 节分工。hide 不再是接入依赖，不改宿主或原生问题 UI。未安装到日常 profile、未重启或推送；每个里程碑审查及必要验证通过后才提交并回写真实 SHA，整轮全过才标完成。
+D0–D3 已完成并提交；D4 实现、审查及约定验收已通过，主做最后源码指纹／差异／检查后正式提交并回写 SHA。不自动安装到日常 profile、重启或推送。无未完成的本轮必要功能；缺锁兼容及其他平台 OS 实机覆盖不在本轮已决定范围，两个非阻塞 Optional（缺 catalog 的静默分支／SDK 日志白名单进一步收窄）不强行扩为返工。

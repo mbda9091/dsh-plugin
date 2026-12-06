@@ -63,6 +63,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     }) }
     const fixture = createFixture({ serviceWorker, openSessionError: true,
       pageUrl: 'http://127.0.0.1:10089/?notify-web-session=old&notify-web-id=old:turn-end:1' })
+    fixture.setSessionCatalog(['old'])
     t.after(() => fixture.dispose())
     assert.doesNotThrow(() => fixture.apply())
     await waitFor(() => fixture.fetchUrls.length === 1)
@@ -103,6 +104,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     second.dispose()
     const reopened = createFixture({ serviceWorker, storage, now: () => Date.now() + 60 * 60_000,
       pageUrl: `http://127.0.0.1:10089/?notify-web-session=session-1&notify-web-id=${encodeURIComponent(id)}` })
+    reopened.setSessionCatalog(['session-1'])
     t.after(() => reopened.dispose())
     reopened.apply()
     await waitFor(() => reopened.opened.length === 1)
@@ -235,7 +237,9 @@ describe('L3 notify-web client: SSE notifications', () => {
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(fixture.notifications.length, 1)
     assert.ok([...storage.values()].every(value => !value.includes('Which')))
+    fixture.setSessionCatalog(['s'])
     fixture.notifications[0]?.onclick?.()
+    await waitFor(() => fixture.opened.length === 1)
     assert.deepEqual(fixture.opened, ['s'])
     const dismissKey = 'notify-web:v4:/:dismiss:s:question:c'
     assert.ok(storage.has(dismissKey), 'a clicked pending request keeps its dismiss record')
@@ -299,9 +303,11 @@ describe('L3 notify-web client: SSE notifications', () => {
     assert.equal(notification.options.body, 'pwsh 正在请求授权：need access')
     assert.equal(notification.options.tag, 'dsh-approval:session-1:approval:a1')
 
+    fixture.setSessionCatalog(['session-1'])
     notification.onclick?.()
     assert.equal(notification.closed, true)
     assert.equal(fixture.focusCount, 1)
+    await waitFor(() => fixture.opened.length === 1)
     assert.deepEqual(fixture.opened, ['session-1'])
   })
 

@@ -1,12 +1,14 @@
 # @mbda9091/notify-web
 
-在 **Web 界面（`dsh web`）** 中，当根会话需要回答问题、工具申请权限或一轮对话结束时，通过浏览器调用操作系统的系统通知；点击通知会关闭该通知，聚焦或打开 DSH 标签页并切换到对应会话。
+在 **Web 界面（`dsh web`）** 中，当根会话需要回答问题、工具申请权限或一轮对话结束时，通过浏览器调用操作系统的系统通知；点击通知会关闭该通知，聚焦或打开 DSH 标签页并切换到对应会话。点击只消费对应提醒，不会代答问题或审批。
+
+当前包版本 **2.3.2**，适配 DSH `0.2.2-rc.5`，通知协议为 **4**。2.3.2 是跨标签页单通知、阅读/业务终态精确撤回与固定包验收的 bugfix 版本；不改通知开关、文案、点击选页规则或配置默认值。
 
 ## 适用场景
 
 - 形态：Web（`dsh web` 的浏览器界面）；桌面应用、headless 不适用。
 - 平台：Windows、macOS、Linux 宿主（浏览器通知本身跨平台；平台声明用于宿主侧的目标校验）。
-- 声明：`package.json` 的 `dsh.targets` 为 `["web"]` / `["linux","mac","windows"]`。
+- 声明：[package.json](package.json) 的 `dsh.targets` 为 `["web"]` / `["linux","mac","windows"]`。
 - 桌面应用不在本插件适用范围；客户端检测到桌面启动标记时会主动跳过。原桌面通知插件已[归档停更](../../archive-plugins/desktop-notify/README.md)。
 
 ## 行为
@@ -25,28 +27,39 @@ Host 全局监听已提交的 `session/event`，按真实 Agent registry 只处�
 
 - goal 为 active（包括 disarmed）、paused 或 blocked 时，中间回合结束不发成功通知。标记 goal complete 不立即通知，等待主 agent 最终回复收尾。
 - 等待过子 agent 的旧回合不补发完成通知；由主 agent 收齐结果并汇总后的新回合重新判断。新输入、新回合或卸载会作废旧检查。
-- 每批提问一条通知。带 callId 的请求收到后才放行对应 SSE 候选；限时等待结束后仍可回答时保留，实际回答提交后撤回。旧式无 callId 的阻塞请求由接收页面提醒，回答、取消或请求结束时关闭。
+- 每批提问一条通知。无 callId 的 legacy（默认/PTC/`timeout:-1`）由 Host 在放行前附加 `hostEpoch`/`requestId` 并登记一次；有 `wait.callId` 的请求沿持久 callId 身份。两条路径共享 receipt、leader 和投递队列，接收页先同步调用 next()、保留原生卡片，再按真实 Remote owner 写 receipt；只有当前通知 leader 实际投递。回答、取消、异常或 Host 请求真正结束才撤回并清理记录；面板仅隐藏、单页 settle/abort 或刷新都不算结束，不撤通知。
+- 完成、`max-tokens` 和错误通知由原生主视图确认：任意页正面持有该会话的 `mainView` 并读到完成类事件（进入时已在窗口、prepend 新历史或主视图内追加）就写入按会话压缩的 ACK 并广播，各页关闭对应通知。不额外要求焦点、可见、停留或滚动；普通消息尾部和 transient 事件不推进。问题/审批的查看、收起或隐藏不写 ACK、不关通知，实际回答/取消/决定才撤回。
+- 点击通知只消费该通知自己的确认：完成通知推进该会话的完成 max，问题/审批通知只写该 ID 的 dismiss，然后执行原有的聚焦或打开会话；不会代答。完成 max 按会话隔离，不误清其他会话或更大的未来回合。
 - `tool/call`、`tool/ptc-dispatch-start` 只建立候选，不直接弹提醒。Client 在第一启动阶段订阅 Remote 提问入口，先调用 next() 放行真实卡片处理器，再处理通知；不加固定延迟，也不承诺卡片已经完成绘制。普通聊天问句不识别，approval intent 卡片沿用审批通知。
 - 审批通知先等待 `approvalDelayMs`；延迟内收到 `approval/decided` 会取消。
 - 已经显示的审批在决定或 Agent 释放后会收到 `withdraw`，浏览器关闭对应通知。
 - 在 A 会话启动任务后切到 B，A 的完成/错误仍会通知；返回 A 不依赖历史事件补弹。
-- 点击持久通知：Worker 先关闭通知，再聚焦已有 DSH 页面或打开新页面，由 Client 尝试切到对应会话；跳转失败不阻止后续通知。
+- 点击持久通知：Worker 先关闭通知，再聚焦已有 DSH 页面或打开新页面，由 Client 在 public Sessions catalog ready 且目标出现后切到对应会话；冷启动 query 保留到实际导航成功才清理。Worker 消息仅在真实导航成功后回 `opened`，失败不假确认、沿既有 fallback；诊断见 `window.__NOTIFY_WEB__.navigationError`。
 - 关闭页面保留已弹出的持久通知；接收新通知仍需至少一个 DSH 页面打开。不支持 Service Worker 时回退为页面级通知，详见下方限制。
 
 ## 多标签页
 
+2.3.2 让无 callId 的 legacy（默认/PTC/`timeout:-1`）与有 callId 的请求共享 receipt、leader 和投递路径；身份仍按来源区分：
+
+1. Host 在无 callId 的 `user-questions/request` 放行前附加 `hostEpoch`/`requestId`（协议 4）并登记一次；有 `wait.callId` 时沿持久 callId 身份。不同调用不按正文猜测。
+2. 每个收到请求的页面先同步 `next()`，让原生卡片照常处理；已知真实 owner 时按完整 ID 写入带 `sessionId` 的 receipt。标记不含问题正文。
+3. 只有持有 Web Lock 的 leader 在 receipt 与 SSE 候选按 ID 会合后投递一条通知；其他页不重复弹。提前/延后到达的 receipt 和候选都按完整 ID 收敛。
+4. Host 真正结束（实际回答、取消、异常、审批 decided 或问题结束投影）才广播 withdraw；各页精确 close 自己持有的通知，物理关闭成功后才清理该 ID 的 receipt/dismiss。
+5. 完成通知由任意页的原生 `mainView` 读取 `completed`/`error`/`max-tokens` 后推进按会话的 max 并广播；所有页关闭该会话已完成通知。进入主视图时读取已存在的完成事件，主视图内追加或 prepend 的新完成事件也会被读取；离开后的新回合不受旧 max 影响。
+
 支持 Service Worker 的浏览器使用持久通知：关闭 DSH 页面保留已弹出的通知；点击时 Worker 先关闭通知，再聚焦已有 DSH 页面，或打开新页面并切换到对应会话。新页面不会因首次同步立即重弹刚点击的同一条通知。问题已回答、审批已决定时，仍由在线页面根据 Host 状态撤回通知。
 
-Worker 使用独立的 `api/notify-web/` scope，不接管应用页面或拦截请求，不缓存会话内容，也不在后台连接 SSE。所有页面关闭后不会收到新的通知；已弹通知仍可点击。通知自身携带目标会话 ID 和通知 ID，用于点击跳转。安装新版本后需要重启宿主并刷新页面；旧版页面级通知无法迁移到 Worker，需手动关闭。
+Worker 使用独立的 `api/notify-web/` scope，不接管应用页面或拦截请求，不缓存会话内容，也不在后台连接 SSE。所有页面关闭后不会收到新的通知；已弹通知仍可点击。通知自身携带目标会话 ID 和通知 ID，用于点击跳转。安装或升级后需要重启宿主并刷新全部 DSH 页面；通知协议 4 与 `notify-web:v4` 命名空间隔离旧页面，旧协议客户端被 426/options 拦截，不能与旧页面混用。
 
-2.3.1 将通知链接的会话跳转移到通知初始化完成之后，并隔离跳转异常；冷启动时目标会话暂时不能打开，也不阻止后续通知。`window.__NOTIFY_WEB__.navigationError` 单独表示跳转失败，不包含会话内容，不与通知连接错误混用。
+冷启动通知点击现在等待 public `sessions.list` 进入 ready 且目标 Session 出现后才调用原生 `uiWorkspace.openSession`；等待期间不占用完成确认，也不使用固定延时或轮询。query 目标保留到本次真实导航成功后才清理；失败保留供刷新诊断，并记录 `window.__NOTIFY_WEB__.navigationError`。页面兜底点击复用同一路径。
 
-支持 Notification 且权限已授予的页面通过 **Web Locks** 竞争一个按通知协议版本与应用 base 路径命名的锁；持锁页负责 SSE 通知，其他页在持锁页离开后接管。带 callId 的提问收讫标记通过 localStorage/BroadcastChannel 传给持锁页；标记只保存 ID，不保存问题正文。无 callId 的阻塞请求由 Host waterfall 交给一个 Client 回答器，该页面独立管理其通知，不猜测它属于哪条工具调用。
+支持 Notification 且权限已授予的页面通过 **Web Locks** 竞争一个按通知协议版本与应用 base 路径命名的锁；持锁页负责 SSE 通知，其他页在持锁页离开后接管。收讫和确认通过 `localStorage`/BroadcastChannel 同步；两类确认分别是每会话完成的 max 和每请求的 dismiss/receipt。
 
-- 游标和带过期时间的已处理通知 id 集合存放在同源 `localStorage`，不保存通知正文。
-- 没有 Web Locks 或存储不可用时，每个标签页独立消费，靠稳定 tag 和页内去重降低重复，不保证跨标签页只提示一次。
+- 游标、带过期时间的已处理通知 id 集合，以及完成/请求确认存放在同源 `localStorage`，不保存通知正文。
+- 正常 Web Locks 可用是本轮的跨页单点支持边界；缺失锁兼容暂缓，不保证跨标签页只提示一次。存储不可用时只保证本页可用确认与尽力广播，不宣称刷新后持久。
 - 浏览器冻结持锁页时仍可能延迟通知；本插件不增加后台抢锁协议。
-- 首次升级或清空浏览器存储后，没有“已收到请求”记录的旧提问不会仅凭工具日志补弹；需宿主重新发送请求或发起新提问。已记录收讫的带 callId 请求仍可在重连/接管时恢复。
+- 首次升级或清空浏览器存储后，没有共享身份的旧匿名通知/请求不会仅凭工具日志补弹，也不能可靠迁移；旧匿名 ID 保留诊断，不猜测批量清理。已记录收讫的协议 4 请求仍可在重连/接管时恢复。
+- 问题只隐藏/收起且仍可回答时保留通知；查看问题面板、刷新、主视图 retain 或状态圆点变化都不自动当作回答或请求结束。
 
 ## 配置
 
@@ -121,14 +134,18 @@ dsh --profile macos-web --patch "$HOME/.dsh/profiles/macos-web/mbda9091/cordis.p
 
 ## 实现
 
-- `src/questions.ts`：Web 专用提问源和 Host-only 会话投影，从已提交事件恢复提问状态，不接管提问回答流程。
-- `src/index.ts`：Web Host。建立共享通知源，并通过 DSH Connection 的认证 Fetch 路由 `GET /api/notify-web/events` 提供 SSE。
-- `src/client/question-requests.ts`：第一启动阶段观察 Remote 提问请求，原样传递回答与错误。
-- `src/client/index.ts`：浏览器入口。按请求收讫放行提问通知，消费 SSE、按当前 locale 格式化、请求权限、显示/撤回通知、处理点击和多标签页。
-- `@mbda9091/notify-host`：Host 触发逻辑（根会话过滤、审批延迟、`turn/end`、`agent/disposed` 清理）。
-- `@mbda9091/notify-core`：共用的文案与 locale。
-- 两个 `@mbda9091/*` 共享库都由 esbuild 在构建期内联，profile 不需要安装。
-- `build.json` 声明 Host（ESM）和 Client（IIFE classic script）两个 bundle 入口。Client 只注入 `locale` 与 `uiWorkspace`，不再读取当前 Session 或逐 Session 事件流。
+- [questions.ts](src/questions.ts)：Web 专用提问源和 Host-only 会话投影，从已提交事件恢复提问状态，不接管提问回答流程。
+- [legacy-questions.ts](src/legacy-questions.ts)：Host 为无 callId 的 `user-questions/request` 生成共享 `hostEpoch`/`requestId`，登记 pending，并在 waterfall 真正返回/抛错后发 withdraw；答案与异常原样传递。
+- [index.ts](src/index.ts)：Web Host。汇合持久来源与 legacy 来源，通过 DSH Connection 的认证 Fetch 路由 `GET /api/notify-web/events` 提供 SSE 和 Worker 脚本。
+- [protocol.ts](src/protocol.ts)：协议 4 的扁平帧、canonical 通知 ID、输入校验和 PeerMessage 解码；不把外层 deliverySeq 与持久 sourceSeq 混用。
+- [client/question-requests.ts](src/client/question-requests.ts)：第一启动阶段观察 Remote 提问请求，先同步放行，原样传递回答与错误。
+- [client/notification-state.ts](src/client/notification-state.ts)：每会话完成 max、每请求 dismiss 和 receipt；完成写入用应用级短 Web Lock，读取共享存储后取 max，并通过 `localStorage`/BroadcastChannel 广播。不保存正文，不调用通知 API。
+- [client/ui-observer.ts](src/client/ui-observer.ts)：只借用公开的 `ISessions.list`/`binding` 与原生 `mainView` retain 计数、事件窗口，读取 completed/error/max-tokens；另提供 notification 点击使用的一次性 public catalog readiness 监听。不 retain/open 会话，不读 DOM、焦点或可见性。
+- [client/index.ts](src/client/index.ts)：浏览器入口。按完整 ID 会合候选与 receipt，串行投递、最后时刻守护、精确关闭、恢复对账、点击消费和多标签页选主。
+- [client/persistent-notifications.ts](src/client/persistent-notifications.ts) / [worker.ts](src/worker.ts)：持久通知队列、关闭/枚举和 Worker 点击跳转；通知仍只携带 `{id, sessionId}`。
+- [@mbda9091/notify-host](../common/notify-host/src/index.ts)：Host 触发逻辑（根会话过滤、审批延迟、`turn/end`、`agent/disposed` 清理）；[@mbda9091/notify-core](../common/notify-core/src/index.ts)：共用文案与 locale。两个共享库由 esbuild 在构建期内联，profile 不需要安装。
+- [package.json](package.json) 的 `@deepseek-ai/dsh-api-session-controller` 只作为 devDependency 提供 public 类型（`import type`）；Client 不 runtime `require` SDK，不新增运行时依赖。
+- [build.json](build.json) 声明 Host（ESM）和 Client（IIFE classic script）两个 bundle 入口。Client 第一启动阶段只注入 `remote`，UI 就绪后再注入 `uiWorkspace`、`locale`、`sessions`。
 
 ## 构建
 
@@ -149,22 +166,25 @@ Web GUI 左侧 **Plugins（插件）** 页 → 安装 → 填本目录的绝对�
 
 安装后刷新页面，插件会立即尝试申请通知权限；允许浏览器通知即可。若未显示授权提示，可点击页面触发一次补充请求。
 
-日常 Web 由用户自行启动，仓库已移除 `web` / `daily-launcher`；安装与显式加载命名空间配置见[安装指南](../../docs/profile-install.md)。开发调试使用 `dev-install` 与 `dev-web`，数据在 `.local/dsh-dev/home`，参数放在 `.local/dsh-dev/cordis.patch.yml`；不复制日常凭据或会话。升级到 2.2.0 后需重启对应宿主并刷新所有 DSH 标签页（或关闭后重开）。旧页面可能接管提问却没有收讫观察器，不能只刷新通知持锁页。新版 Client 显式协商 v3 通知协议，通知锁、游标及收讫记录按协议隔离；Host 对未协商或不支持的客户端返回 426，旧页面需刷新后才能继续通知。新版 Client 遇到未知协议或 426 会停止消费并在诊断中提示刷新。Host 配置修改后同样需重启对应环境，再刷新浏览器。详见 [Web 配置与启动说明](../../profiles/web/README.md)。
+日常 Web 由用户自行启动，仓库已移除 `web` / `daily-launcher`；安装与显式加载命名空间配置见[安装指南](../../docs/profile-install.md)。开发调试使用 `dev-install` 与 `dev-web`，数据在 `.local/dsh-dev/home`，参数放在 `.local/dsh-dev/cordis.patch.yml`；不复制日常凭据或会话。升级必须同时满足 **Host 重启 + 所有 DSH 页面刷新**；只刷新通知持锁页不够。旧 v3 通知锁、游标、收讫记录与 v4 命名空间隔离，旧页面不能继续消费。旧匿名通知/收讫没有共享身份，不能可靠迁移，可能需要手动关闭。新版 Client 遇到未知协议或 426 会停止消费并在诊断中提示刷新；Host 配置修改后同样需重启对应环境，再刷新浏览器。详见 [Web 配置与启动说明](../../profiles/web/README.md)。
 
 ## 限制
 
-### 已知问题（暂不修复）
+### 历史 CR 与当前状态
 
-2026-11-16 CR，核对基线为 `34bea9eb476694cfdbfd4b68ff4660e32c5ce25c`（插件 2.3.1）。以下三项均为 P2，已用隔离夹具复现；不代表真实系统通知中心的逐项复测，也未读取日常会话数据。用户明确决定先记录、暂不修复；本次仅更新文档，不修改实现，不将问题标为已解决。
+2026-11-16 CR 以插件 2.3.1 记录了三项 P2。2.3.2 的对应状态如下；隔离夹具不能代替真实系统通知中心的实机核验。
 
-1. **投递尚未成功就记录“已通知”，关页可能漏提醒。** [Client 投递逻辑](src/client/index.ts) 在异步 `persistent.show()` 完成前写入 `seen`。如果 Worker 注册或投递仍在等待时关闭页面，新页面会根据该记录跳过同一条待处理通知。隔离复现中，`seen` 已存在，但实际展示次数为 0。后续修复需区分待投递与已投递，协调成功确认、去重记录和游标推进。
-2. **其他标签页的同步可能误关仍待回答的无 callId 提问通知。** [持久通知清理](src/client/persistent-notifications.ts) 遍历共享 Worker 注册下的通知，但 Client 传入的 `legacyQuestions` 仅属于当前页面。A 页接收的无 callId 请求不在 B 页的本地集合及 Host pending 中，B 页同步时会将它误判为失效并关闭。隔离复现中，提问尚未回答，通知已关闭。后续修复需区分 Host 管理与接收页面独立管理的通知，避免用局部状态清理其他页面的有效请求。
-3. **会话跳转失败仍回报成功，且没有恢复入口。** [Client 点击处理](src/client/index.ts) 捕获 `openSession()` 异常后仍回复 `opened`，[Worker](src/worker.ts) 因而不执行备用导航；冷启动路径还会在跳转前删除 URL 参数，失败后没有重试入口。隔离复现中，未打开会话却收到 `opened` 确认。后续修复需返回真实跳转结果，并保留失败后的恢复机制，同时继续隔离导航与通知初始化。
+1. **已修正：投递尚未成功就记录“已通知”。** [持久投递](src/client/persistent-notifications.ts) 只在 `show()` 返回 shown/existing、且最后时刻守卫通过后才由 [Client](src/client/index.ts) 写 `seen`；skipped、API 失败或投递期间关闭页面不写 `seen`，候选保留给既有重连/恢复路径，不会出现“seen 已存在但实际展示 0 次”就永久跳过。L3 覆盖 API 失败后不标 seen、重试和延迟投递边界。
+2. **已修正：其他标签页的同步误关仍待回答询问。** 无 callId 的 legacy 请求不再由接收页各自保存、各自 show；它现在有 Host 共享身份、receipt 和单 leader，有 `wait.callId` 的请求沿持久 callId 身份，两者共享同一 receipt/leader/投递路径，恢复时按完整 ID 与真实 owner 判定，不再用本页局部集合清共享 Worker 通知。真实隐藏后跨页回答仍保留通知的证据见 L5 `question-hide-cross-page`；单页 settle 保留见 L3。
+3. **已修正：会话跳转失败仍回报成功，且没有恢复入口。** [点击处理](src/client/index.ts) 现在先完成该通知自己的 ACK，再等待 public catalog ready＋目标出现，之后才调用 `openSession`；返回真实成功 boolean。[Worker](src/worker.ts) 消息只在成功后回原字符串 `opened`，失败不假 ack，沿原 1500 ms fallback。冷启动 query 保留到成功才清理，失败留诊断/刷新恢复；本页已收到多个待导航意图时，新意图取消旧的 readiness 等待。等待是 `sessions.list` 一次性订阅，不是固定延时、轮询、DOM 假选中或额外 retain。L3 覆盖 pending→ready、缺 target/open 抛错、ACK 顺序、dispose/本页多消息和 query 清理；L5 `notification-reopen-continues` 断言冷页真实选中原目标，而不是只查 ACK。真实连续点击仍由原 Worker 按 `notificationclick` 串行顺序逐个处理：前一 click 完成后才处理下一 click，最终停在最后一次点击；前一 click 的既有 1500 ms fallback 也先按原行为导航，再继续后一 click，最终仍为最后点击。Client 只仲裁已经抵达本页的待导航意图，不对 Worker 尚未到达的 click 作全局 latest 承诺，也不新增 ack 协议。
 
 ### 环境与能力边界
 
 - 接收新通知需要至少一个 DSH 标签页保持打开；已发出的持久通知不随页面关闭而清理。
+- 所有页面关闭后没有在线 SSE；重开/接管时按有效 sync 对账，不承诺后台实时撤回。
 - 不支持 Service Worker 的环境回退为页面级通知，不能保证关页后点击；Worker 注册/投递失败会记录诊断错误，不静默回退到会遗留通知的路径。
-- 浏览器权限被拒绝、页面被冻结或 Web Locks/存储不可用时，投递能力和跨标签页去重会退化。
-- SSE 恢复窗口默认只有 2 分钟；超出窗口按重置处理，只同步当前待审批和待回答问题，不补齐丢失的完成/错误。
-- 真实操作系统提示与点击聚焦仍需在浏览器里人工验收；模拟 `Notification` 不能代替。
+- 正常 Web Locks 可用是本轮跨标签页单点的支持边界；缺锁时回退为每页独立消费，只靠稳定 tag/页内去重降低重复，不保证单通知，也不作为验收目标。
+- 存储不可用时会诊断并保留本页可用确认、继续尽力广播/关闭，但不宣称刷新后仍持久。
+- 浏览器权限被拒绝或页面被冻结时，投递能力会退化；操作系统暂停/冻结页面造成的延迟不由插件轮询补偿。
+- SSE 恢复窗口默认只有 2 分钟；超出窗口按重置处理，只同步当前待审批和待回答问题，不补齐丢失的完成/错误。已点击确认的完成/请求仍按共享记录阻止同 ID 重播。
+- 真实操作系统提示与点击聚焦、通知是否只出现一次、阅读/回答/取消/决定后是否消失，仍需在最终包版本的浏览器/OS 人工验收；模拟 `Notification` 不能代替。

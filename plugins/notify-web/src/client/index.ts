@@ -45,7 +45,7 @@ import type {
   WebNotificationUpdate as NotificationUpdate,
 } from '../protocol.js'
 import { createNotificationState } from './notification-state.js'
-import { observeMainViews } from './ui-observer.js'
+import { observeMainViews, watchSessionKnown } from './ui-observer.js'
 import type { MainViewObserver } from './ui-observer.js'
 import { observeQuestions } from './question-requests.js'
 import { persistentNotifications } from './persistent-notifications.js'
@@ -509,6 +509,25 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   add(() => mainView.dispose())
 
   /**
+   * One pending navigation intent for clicks already delivered to this page.
+   * A newer intent received here cancels the older readiness wait; disposal
+   * also cancels it. The Worker still serializes real notification clicks.
+   */
+  let navigationIntent: {
+    readonly generation: number
+    readonly id: string
+    readonly sessionId: string
+    readonly query: boolean
+    cancel(): void
+  } | undefined
+  let navigationGeneration = 0
+  add(() => {
+    navigationGeneration += 1
+    navigationIntent?.cancel()
+    navigationIntent = undefined
+  })
+
+  /**
    * The one delivery guard: the generation still owns its started work, and
    * the item is neither confirmed nor a request the Host already ended.
    */
@@ -712,14 +731,52 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     })
   }
 
+  /** Remove only this click's own Worker query, never a newer navigation target. */
+  const clearNotificationQuery = (id: string, sessionId: string): void => {
+    const target = new URL(window.location.href)
+    if (target.searchParams.get('notify-web-id') !== id
+      || target.searchParams.get('notify-web-session') !== sessionId) return
+    target.searchParams.delete('notify-web-session')
+    target.searchParams.delete('notify-web-id')
+    window.history.replaceState(window.history.state, '', target.href)
+  }
+
   /**
    * Consume one notification click before the original navigation: completion
    * clicks advance the per-Session max, request clicks dismiss exactly that id.
-   * Unknown legacy ids keep the old navigation but are never guessed.
+   * The return value is the actual navigation result, not the confirmation
+   * result. A missing ready catalog target keeps the query for refresh
+   * recovery and reports false.
    */
-  const consumeClick = async (id: string, sessionId: string): Promise<void> => {
-    if (disposed) return
+  const consumeClick = async (id: string, sessionId: string, query = false): Promise<boolean> => {
+    if (disposed) return false
     remember(id)
+    const generation = ++navigationGeneration
+    const previous = navigationIntent
+    previous?.cancel()
+    if (previous?.query === true) clearNotificationQuery(previous.id, previous.sessionId)
+    let resolveReady!: (known: boolean) => void
+    const ready = new Promise<boolean>(resolve => { resolveReady = resolve })
+    const catalog = sessions?.list
+    const cancelWatcher = catalog === undefined
+      ? () => { resolveReady(true) }
+      : watchSessionKnown({ list: catalog }, sessionId, result => { resolveReady(result === 'known') })
+    if (catalog === undefined) resolveReady(true)
+    const intent = {
+      generation,
+      id,
+      sessionId,
+      query,
+      cancel: (): void => {
+        cancelWatcher()
+        resolveReady(false)
+      },
+    }
+    navigationIntent = intent
+    const release = (): void => {
+      cancelWatcher()
+      if (navigationIntent?.generation === generation) navigationIntent = undefined
+    }
     const family = notificationIdKind(id)
     if (family === 'turn-end') {
       const parsed = parseCompletionId(id)
@@ -746,13 +803,40 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     } else {
       console.warn('[notify-web] unrecognized clicked notification id; keeping its records for diagnosis')
     }
+    if (disposed || navigationIntent?.generation !== generation) {
+      release()
+      return false
+    }
+    let known: boolean
+    try {
+      known = await ready
+    } catch (error) {
+      console.warn('[notify-web] clicked session readiness failed:', error)
+      release()
+      return false
+    }
+    if (disposed || navigationIntent?.generation !== generation) {
+      release()
+      return false
+    }
+    if (!known) {
+      setDebug({ navigationError: 'session navigation failed' })
+      console.warn('[notify-web] clicked session is not in the ready catalog; keeping the query for refresh recovery')
+      release()
+      return false
+    }
     try {
       uiWorkspace.openSession(sessionId)
-      setDebug({ navigationError: undefined })
-    } catch {
+    } catch (error) {
       setDebug({ navigationError: 'session navigation failed' })
-      console.warn('[notify-web] cannot open the clicked session; notifications remain active')
+      console.warn('[notify-web] cannot open the clicked session; notifications remain active', error)
+      release()
+      return false
     }
+    release()
+    setDebug({ navigationError: undefined })
+    if (query) clearNotificationQuery(id, sessionId)
+    return true
   }
 
   const installNotificationNavigation = (): void => {
@@ -762,10 +846,16 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
         const worker = event.source as ServiceWorker | null
         if (worker?.scriptURL !== source || event.data?.type !== 'notify-web:open') return
         if (typeof event.data.id !== 'string' || typeof event.data.sessionId !== 'string') return
-        void consumeClick(event.data.id, event.data.sessionId)
-        // Acknowledge immediately so the worker does not navigate the tab away
-        // from this page while the durable confirmation is being written.
-        event.ports[0]?.postMessage('opened')
+        void consumeClick(event.data.id, event.data.sessionId).then(opened => {
+          if (!opened) return
+          // Acknowledge the existing Worker message only after real navigation;
+          // a failed navigation must reach the Worker's existing fallback.
+          try {
+            event.ports[0]?.postMessage('opened')
+          } catch {
+            // The Worker's existing 1500ms fallback may already own the tab.
+          }
+        })
       }
       navigator.serviceWorker.addEventListener('message', onNotificationClick)
       add(() => navigator.serviceWorker.removeEventListener('message', onNotificationClick))
@@ -774,12 +864,9 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     const sessionId = target.searchParams.get('notify-web-session')
     const id = target.searchParams.get('notify-web-id')
     if (sessionId && id) {
-      target.searchParams.delete('notify-web-session')
-      target.searchParams.delete('notify-web-id')
-      window.history.replaceState(window.history.state, '', target.href)
-      // Consume the openWindow query parameters before a leader can replay and
-      // resurrect the notification the user just clicked.
-      void consumeClick(id, sessionId)
+      // Keep the query until this click actually navigates. A failed cold
+      // navigation therefore stays diagnosable and refresh can retry it.
+      void consumeClick(id, sessionId, true)
     }
   }
 

@@ -23,7 +23,8 @@
     "src/common/harness/isolation-paths.ts",
     "src/common/harness/artifact-install.ts",
     "src/plugins/*/l4/**/*.ts",
-    "src/plugins/*/l5/results.ts"
+    "src/plugins/*/l5/results.ts",
+    "src/plugins/notify-web/acceptance/**/*.ts"
   ],
   "exclude": [
     "src/**/*.test.ts"

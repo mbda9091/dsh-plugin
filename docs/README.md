@@ -36,7 +36,7 @@
 
 ## 当前独立调整
 
-- [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 实施中，D0–D2 已提交 `bdf2e4d`／`08769fb`／`79ba54e`，D3 五项返修、复审及三方验证通过，待提交对账；未安装日常。legacy 与 timed 均必需；隐藏仍可答则保留通知，不改宿主 UI。按 DeepSeek 实现／GPT 独立审查与复审逐里程碑提交；缺锁兼容暂缓。
+- [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7，D0–D3 已提交；D4 含冷启动导航 N1 已实现、同 GPT 复审与 A1–A12 约定验收通过，待主最后检查及提交。Windows 11／Edge 158.0.4370.45 实机确认单通知、精确撤回、隐藏保留、修后冷点击及刷新不复活；新旧包证据复用边界见正文。未安装日常／推送，不改宿主 UI，缺锁兼容暂缓。
 
 - [L4–L6 测试结构重构与功能隔离](archive/l5-feature-isolation-plan.md)：测试实现统一归入 test/，测试命令保留薄入口；L5 明确选功能，L6 同环境安装兼容插件并验证交互，无 --all；含迁移、编译、CI／固定包与报告方案；M0–M3 已完成、审查验收并提交（0b28865、dccecf7、95a3e07、ae7ff01），Linux Web 固定 L4／三个显式 L5／L6 与 v2 回读通过。
 

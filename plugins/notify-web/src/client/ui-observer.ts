@@ -42,6 +42,53 @@ export interface MainViewSessions {
   binding(id: Parameters<ISessions['binding']>[0]): SessionBinding | undefined
 }
 
+/** Catalog-only face used by notification navigation readiness. */
+export interface SessionCatalog {
+  readonly list: ISessions['list']
+}
+
+/** Outcome of waiting for one Session to enter the public catalog. */
+export type SessionKnownResult = 'known' | 'missing'
+
+/**
+ * Invoke once when the public Session catalog is ready and either contains the
+ * target or has completed without it. This is a one-shot public state
+ * subscription, not polling or a timer.
+ *
+ * @param catalog - borrowed public Sessions list.
+ * @param sessionId - target Session id.
+ * @param callback - known/missing outcome; called at most once.
+ * @returns a disposer that prevents a pending callback.
+ */
+export function watchSessionKnown(
+  catalog: SessionCatalog,
+  sessionId: string,
+  callback: (result: SessionKnownResult) => void,
+): () => void {
+  let active = true
+  let unsubscribe: (() => void) | undefined
+  const finish = (result: SessionKnownResult): void => {
+    if (!active) return
+    active = false
+    unsubscribe?.()
+    callback(result)
+  }
+  const inspect = (): void => {
+    if (!active) return
+    const state: SessionListState = catalog.list.getSnapshot()
+    if (state.phase !== 'ready') return
+    finish(state.byId[sessionId as keyof typeof state.byId] === undefined ? 'missing' : 'known')
+  }
+  unsubscribe = catalog.list.subscribe(inspect)
+  if (active) inspect()
+  else unsubscribe?.()
+  return () => {
+    if (!active) return
+    active = false
+    unsubscribe?.()
+  }
+}
+
 /** Everything the observer needs from the notification layer. */
 export interface MainViewPorts {
   readonly sessions: MainViewSessions

@@ -112,9 +112,16 @@ try {
     assert.equal(await quota.count(), 1)
     await chooseModel(page, 'ui-fixture', 'synthetic')
     await quota.waitFor({ state: 'detached' })
-    const index = await notification('complete')
+    // D3 semantics: a completion in its Session's native main view is read and
+    // must not produce a notification. Move to another Session first so this
+    // check still proves a real background completion notification.
+    const completionSession = activeSession
+    await setupSession(join(workspace, 'completion-background'))
+    const index = await notification('complete', completionSession)
     assert.match((await page.evaluate(i => window.__L6_NOTIFICATIONS__.calls[i].title, index)), /Turn completed/)
-    return { sessionId: activeSession, quotaText, approvalTag, completionTag: await page.evaluate(i => window.__L6_NOTIFICATIONS__.calls[i].tag, index), quotaHidden: await quota.count() === 0 }
+    // Report the original shared Session as the I1/I2 identity; the new tab
+    // Session only moved the completion out of the native main view.
+    return { sessionId: completionSession, viewSessionId: activeSession, quotaText, approvalTag, completionTag: await page.evaluate(i => window.__L6_NOTIFICATIONS__.calls[i].tag, index), quotaHidden: await quota.count() === 0 }
   })
   await scenario('I3', async () => {
     await showQuota()

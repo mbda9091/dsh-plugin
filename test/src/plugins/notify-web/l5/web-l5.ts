@@ -21,6 +21,7 @@ declare global {
       interactionsAtRequest: number[]
       calls: Array<{ title: string; body: string; tag: string; closed: boolean; data?: { id: string; sessionId: string } }>
     }
+    __NOTIFY_WEB__?: { leader?: boolean; connected?: boolean; lastError?: string; navigationError?: string }
   }
 }
 
@@ -108,6 +109,13 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
       && location === new URL(`/open-in-app/icon/${missingHostIcon}`, url).href
       && message.text() === 'Failed to load resource: the server responded with a status of 404 (Not Found)') {
       knownHostErrors.push(`${location}: ${message.text()}`)
+    } else if (location.includes('@deepseek-ai/dsh-client-ui-sidebar-right/client.js')
+      && /^Sidebar Session opening failed: Error: Session reference "[^"]+" is released/u.test(message.text())) {
+      // rc.5 sidebar-right teardown race: a startup-restored view can be
+      // released before its own history opening settles. The notification
+      // click still selects the correct Session (asserted by the case); this
+      // SDK-side diagnostic is not a plugin slot crash.
+      knownHostErrors.push(`${location}: ${message.text().split('\n')[0]}`)
     } else errors.push(`console: ${message.text()} (${location})`)
     })
   }
@@ -211,10 +219,10 @@ async function notify(page: Page, action: FixtureAction, sessionId?: string, ext
   return status
 }
 
-async function answerQuestion(page: Page): Promise<void> {
+async function answerQuestion(page: Page, sessionId?: string): Promise<void> {
   await page.getByRole('radio', { name: 'A', exact: true }).click()
   await page.getByRole('button', { name: /^(Submit|提交)$/ }).click()
-  await notify(page, 'answer')
+  await notify(page, 'answer', sessionId)
 }
 
 /** Select one existing Session through the real UI navigation service. */
@@ -225,6 +233,18 @@ async function openSession(page: Page, sessionId: string): Promise<void> {
     state.openSession(id)
   }, sessionId)
   await page.waitForFunction(id => window.__DSH_WEB_HELLO__?.sessionId === id, sessionId)
+}
+
+/**
+ * Open another tab in the same browser context (shared origin storage and
+ * BroadcastChannel) and, when given, select the existing Session through the
+ * real native navigation service.
+ */
+async function openFollower(context: BrowserContext, sessionId?: string): Promise<Page> {
+  const follower = await context.newPage()
+  await open(follower, false)
+  if (sessionId !== undefined) await openSession(follower, sessionId)
+  return follower
 }
 
 try {
@@ -251,6 +271,8 @@ try {
       // A completion in a background Session is a real notification; opening a
       // second fixture Session keeps the first out of the main view.
       await prepareFixture(page, 'persistent-foreground', true)
+      const foreground = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      writeFileSync(join(artifacts!, 'notification-reopen-continues', 'sessions.json'), JSON.stringify({ background, foreground }, null, 2))
       await notify(page, 'complete', background)
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 1)
       const data = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[0]!.data!)
@@ -281,14 +303,35 @@ try {
         }, null, 2))
         throw error
       }
-      await prepareFixture(reopened, 'persistent-after-close', true)
+      // A cold click must select the clicked Session itself, not merely write
+      // its completion ACK and then restore the previous foreground Session.
+      try {
+        await reopened.waitForFunction(sessionId =>
+          document.querySelector(`[data-row-key="session:${sessionId}"][aria-selected="true"]`) !== null,
+        background, { timeout: 10_000 })
+      } catch (error) {
+        writeFileSync(join(artifacts!, 'notification-reopen-continues', 'reopen-navigation-debug.json'), JSON.stringify({
+          data, background, completionSeq,
+          href: reopened.url(),
+          debug: await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
+          selected: await reopened.evaluate(() => [...document.querySelectorAll('[data-row-key^="session:"][aria-selected="true"]')]
+            .map(row => row.getAttribute('data-row-key'))),
+          current: await reopened.evaluate(() => localStorage.getItem('dsh.sessions.current')),
+        }, null, 2))
+        throw error
+      }
+      assert.equal(await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: { navigationError?: string } }).__NOTIFY_WEB__?.navigationError), undefined,
+        'a cold Worker click must navigate to its own Session without a navigation error')
+      // Continue in the clicked Session. Creating a new fixture Session here
+      // would add a second rapid navigation and hide the cold-click result.
+      await reopened.getByTestId('web-hello').waitFor({ state: 'visible' })
       await reopened.waitForTimeout(300)
       assert.equal(await reopened.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed').length), 0,
         'an acknowledged completion must not be re-shown by a fresh page')
-      await notify(reopened, 'question')
-      await notify(reopened, 'question-release')
+      await notify(reopened, 'question', background)
+      await notify(reopened, 'question-release', background)
       await reopened.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.some(call => call.title === 'Reply needed'))
-      await answerQuestion(reopened)
+      await answerQuestion(reopened, background)
     }, false, true)
     await check('slot-interaction-theme-locale-reload', async (page, _context, directory) => {
       await prepareFixture(page, 'matrix')
@@ -480,7 +523,7 @@ try {
       })
     }
 
-    await check('mainview-completion-retract', async (page, _context, directory) => {
+    await check('mainview-completion-retract', async (page, context, directory) => {
       await prepareFixture(page, 'mainview-read-foreground')
       await switchLocale(page, 'en')
       const background = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
@@ -488,6 +531,8 @@ try {
       const secondary = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
       assert.notEqual(background, secondary)
       await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
+      // The first tab owns the notification leader lock for this whole case.
+      await page.waitForFunction(() => window.__NOTIFY_WEB__?.leader === true)
       await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
 
       // A completion for the background Session is a real notification.
@@ -500,36 +545,79 @@ try {
       assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed), false,
         'a background completion must stay pending until the Session is read')
 
-      // Entering the native main view retracts exactly that completion.
-      await openSession(page, background)
-      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed === true)
+      // A genuinely non-leader tab reads the Session through real native
+      // navigation; its mainView confirmation must retract the leader's
+      // notification without the leader ever opening that Session.
+      const follower = await openFollower(context)
+      assert.equal(await follower.evaluate(() => window.__NOTIFY_WEB__?.leader), false,
+        'the tab opened after the leader must be a notification follower')
+      try {
+        await openSession(follower, background)
+        await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed === true)
+      } catch (error) {
+        writeFileSync(join(directory, 'mainview-debug.json'), JSON.stringify({
+          background, secondary,
+          leader: await page.evaluate(() => window.__NOTIFY_WEB__),
+          leaderCalls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+          follower: await follower.evaluate(() => window.__NOTIFY_WEB__),
+          followerCalls: await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+          completion: await page.evaluate(id => localStorage.getItem(`notify-web:v4:/:completion:${id}`), background),
+        }, null, 2))
+        throw error
+      }
+      assert.equal(await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed').length), 0,
+        'the non-leader reader must not display a completion itself')
 
-      // A completion observed while already in the main view is read, not shown.
+      // A completion appended while the follower already reads that Session is
+      // confirmed through the native event window; it must not stay pending on
+      // the leader. No focus, visibility or stay requirement is added.
+      const maxBefore = await page.evaluate(id => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)), background)
       await notify(page, 'complete', background)
-      await page.waitForTimeout(500)
-      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), 1,
-        'a completion inside the main view must not create a notification')
+      await page.waitForFunction(({ id, previous }) => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)) > previous,
+        { id: background, previous: maxBefore })
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed' && !call.closed).length === 0,
+        undefined, { timeout: 15_000 })
+      const maxInView = await page.evaluate(id => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)), background)
 
-      // A genuinely new turn after leaving is still notified and can be read.
-      await openSession(page, secondary)
+      // Leaving the native main view makes a later turn a fresh notification;
+      // re-entering on the follower retracts exactly that future completion.
+      await openSession(follower, secondary)
       await page.waitForTimeout(200)
       await notify(page, 'complete', background)
-      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 2)
-      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[1]!.closed), false)
-      await openSession(page, background)
-      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[1]!.closed === true)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed' && !call.closed).length === 1)
+      const pending = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed' && !call.closed)[0]!)
+      const pendingSeq = Number(pending.tag.slice(pending.tag.lastIndexOf(':') + 1))
+      assert.ok(pendingSeq > maxInView, 'a future turn must not be blocked by a previous read')
+      await page.waitForTimeout(200)
+      assert.equal(await page.evaluate(tag => window.__L5_NOTIFICATIONS__.calls.find(call => call.tag === tag)!.closed, pending.tag), false,
+        'leaving the Session must not mark its new completion as read')
+      await openSession(follower, background)
+      await page.waitForFunction(tag => window.__L5_NOTIFICATIONS__.calls.find(call => call.tag === tag)?.closed === true, pending.tag)
       writeFileSync(join(directory, 'mainview-completion.json'), JSON.stringify({
-        background, secondary,
-        calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+        background, secondary, maxInView, pendingSeq,
+        leaderCalls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+        followerCalls: await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+        followerLeader: await follower.evaluate(() => window.__NOTIFY_WEB__?.leader),
       }, null, 2))
     })
 
-    await check('approval-live-service', async (page, _context, directory) => {
+    await check('approval-live-service', async (page, context, directory) => {
       await prepareFixture(page, 'approval-live')
       await switchLocale(page, 'en')
       const sessionId = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
       await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
-      await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
+      // The first tab owns the notification leader lock; the other two are
+      // ordinary same-origin pages that share storage and BroadcastChannel.
+      await page.waitForFunction(() => window.__NOTIFY_WEB__?.leader === true)
+      const followerAllow = await openFollower(context, sessionId)
+      const followerReject = await openFollower(context, sessionId)
+      assert.equal(await followerAllow.evaluate(() => window.__NOTIFY_WEB__?.leader), false,
+        'the first extra tab must be a notification follower')
+      assert.equal(await followerReject.evaluate(() => window.__NOTIFY_WEB__?.leader), false,
+        'the second extra tab must be a notification follower')
+      for (const target of [page, followerAllow, followerReject]) {
+        await target.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
+      }
 
       const started = JSON.parse((await notify(page, 'approval-live', sessionId, { count: 2 })).body) as {
         ok: true; count: number; asked: Array<{ type: 'asked'; id: string; seq: number; toolName: string }>
@@ -547,26 +635,41 @@ try {
         writeFileSync(join(directory, 'approval-live-debug.json'), JSON.stringify({
           started,
           calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__),
-          debug: await page.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
+          debug: await page.evaluate(() => window.__NOTIFY_WEB__ ?? null),
           state: JSON.parse(state.body),
           keys: await page.evaluate(() => Object.keys(localStorage)),
         }, null, 2))
         throw error
       }
-      const calls = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required'))
-      assert.equal(calls.length, 2)
-      assert.deepEqual(calls.map(call => call.tag).sort(),
+      const leaderCalls = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required'))
+      assert.equal(leaderCalls.length, 2)
+      assert.deepEqual(leaderCalls.map(call => call.tag).sort(),
         askedIds.map(id => `dsh-approval:${sessionId}:approval:${id}`).sort(), 'notification ids must derive from the real audit events')
+      for (const follower of [followerAllow, followerReject]) {
+        assert.equal(await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required').length), 0,
+          'a non-leader tab must not duplicate an approval API show')
+      }
 
-      // Decide the two live requests through the native buttons. Handling one
-      // must close only its own notification.
-      await page.getByRole('button', { name: /^(Allow once|允许一次)$/ }).click()
+      // Decide both live requests through the native cards on the two
+      // non-leader tabs. Handling one must close only its own notification.
+      await followerAllow.getByRole('button', { name: /^(Allow once|允许一次)$/ }).waitFor({ state: 'visible' })
+      await followerAllow.getByRole('button', { name: /^(Allow once|允许一次)$/ }).click()
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required' && call.closed).length === 1)
+      const afterFirst = JSON.parse((await notify(page, 'approval-live-state', sessionId)).body) as {
+        events: Array<{ type: string; id: string; outcome?: string }>
+      }
+      const firstDecided = afterFirst.events.filter(event => event.type === 'decided')
+      assert.equal(firstDecided.length, 1, 'one native decision must append exactly one decided event')
+      const closedTags = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls
+        .filter(call => call.title === 'Approval required' && call.closed).map(call => call.tag))
+      assert.deepEqual(closedTags, [`dsh-approval:${sessionId}:approval:${firstDecided[0]!.id}`],
+        'deciding one live approval must retract exactly that approval notification')
       assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required' && !call.closed).length), 1,
         'deciding one concurrent approval must not retract the other')
-      await page.waitForFunction(() => Array.from(document.querySelectorAll('button'))
+
+      await followerReject.waitForFunction(() => Array.from(document.querySelectorAll('button'))
         .some(button => !button.disabled && /^(Reject|拒绝)$/.test((button.textContent ?? '').trim())))
-      await page.getByRole('button', { name: /^(Reject|拒绝)$/ }).click()
+      await followerReject.getByRole('button', { name: /^(Reject|拒绝)$/ }).click()
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required').every(call => call.closed))
 
       const result = JSON.parse((await notify(page, 'approval-live-result', sessionId)).body) as {
@@ -580,7 +683,25 @@ try {
       assert.deepEqual([...asked].sort(), [...askedIds].sort(), 'Host asked ids must match the page-observed events')
       assert.deepEqual(decided.map(event => event.id).sort(), [...askedIds].sort())
       assert.deepEqual(decided.map(event => event.outcome).sort(), [...result.outcomes].sort())
-      writeFileSync(join(directory, 'approval-live.json'), JSON.stringify({ started, result, calls }, null, 2))
+
+      const pageStates = await Promise.all([page, followerAllow, followerReject].map(target => target.evaluate(() => ({
+        leader: window.__NOTIFY_WEB__?.leader ?? null,
+        calls: window.__L5_NOTIFICATIONS__.calls,
+      }))))
+      const approvalCalls = pageStates.flatMap(state => state.calls).filter(call => call.title === 'Approval required')
+      assert.equal(approvalCalls.length, 2, 'three same-origin tabs must aggregate exactly one API show per approval id')
+      for (const id of askedIds) {
+        assert.equal(approvalCalls.filter(call => call.tag === `dsh-approval:${sessionId}:approval:${id}`).length, 1,
+          `approval ${id} must be shown exactly once across all tabs`)
+      }
+      assert.ok(approvalCalls.every(call => call.closed), 'both native decisions must close their notifications')
+      assert.deepEqual(pageStates.map(state => state.leader), [true, false, false],
+        'the API shows belong to the leader; both deciders remain non-leaders')
+      assert.deepEqual(pageStates.slice(1).map(state => state.calls.filter(call => call.title === 'Approval required').length), [0, 0],
+        'non-leader tabs must not own an approval API show')
+      writeFileSync(join(directory, 'approval-live.json'), JSON.stringify({
+        started, result, askedIds, firstDecided, pageStates,
+      }, null, 2))
     })
 
     await check('question-hide-cross-page', async (page, context, directory) => {
@@ -613,6 +734,10 @@ try {
       await page.waitForTimeout(300)
       assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Reply needed')!.closed), false,
         'hiding an answerable question must keep its notification')
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed').length), 1,
+        'hiding an answerable question must not add a duplicate reminder')
+      assert.equal(await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed').length), 0,
+        'the non-leader answerer must not duplicate the question notification')
       assert.equal(await page.evaluate(key => localStorage.getItem(key), `notify-web:v4:/:dismiss:${id}`), null)
 
       // Answer on the other page; the Host terminal retracts the notification
@@ -622,6 +747,10 @@ try {
       await notify(page, 'answer')
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Reply needed')?.closed === true)
       await page.waitForFunction(key => localStorage.getItem(key) === null, `notify-web:v4:/:receipt:${id}`)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed').length), 1,
+        'answering the hidden question must not append another notification')
+      assert.equal(await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed').length), 0,
+        'the answering page must not add a second notification')
       assert.equal(await page.evaluate(key => localStorage.getItem(key), `notify-web:v4:/:dismiss:${id}`), null)
       writeFileSync(join(directory, 'question-hide.json'), JSON.stringify({
         sessionId, id, calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),

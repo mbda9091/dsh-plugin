@@ -152,8 +152,9 @@ function questionUpdate(id: string, sessionId = 's'): Record<string, unknown> {
   }
 }
 
-async function startedFixture(options: Parameters<typeof createFixture>[0] = {}): Promise<Fixture> {
+async function startedFixture(options: Parameters<typeof createFixture>[0] = {}, knownSessions?: readonly string[]): Promise<Fixture> {
   const fixture = createFixture(options)
+  if (knownSessions !== undefined) fixture.setSessionCatalog(knownSessions)
   fixture.apply()
   await waitFor(() => fixture.fetchUrls.length === 1)
   return fixture
@@ -189,6 +190,26 @@ describe('L3 notify-web client D3: main-view completion reads', () => {
     fixture.sendUpdate(turnEndUpdate(12, 'session-1'))
     await waitFor(() => fixture.notifications.length === 2)
     assert.equal(fixture.notifications[1]?.closed, false)
+  })
+
+  it('reads one Session without closing or acknowledging another Session completion', async t => {
+    const storage = new Map<string, string>()
+    const fixture = await startedFixture({ storage })
+    t.after(() => fixture.dispose())
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [], replay: [] })
+    fixture.sendUpdate(turnEndUpdate(5, 'session-1'))
+    fixture.sendUpdate(turnEndUpdate(7, 'session-2'))
+    await waitFor(() => fixture.notifications.length === 2)
+    const first = fixture.notifications.find(notification => notification.options.tag === 'dsh-turn-end:session-1:turn-end:5')
+    const second = fixture.notifications.find(notification => notification.options.tag === 'dsh-turn-end:session-2:turn-end:7')
+    assert.ok(first !== undefined && second !== undefined)
+    fixture.setMainView('session-1')
+    await waitFor(() => first.closed)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(second.closed, false, 'reading one Session must not close another Session completion')
+    assert.equal(storage.get('notify-web:v4:/:completion:session-1'), '5')
+    assert.equal(storage.get('notify-web:v4:/:completion:session-2'), undefined,
+      'reading one Session must not advance another Session max')
   })
 
   it('reads a completion already present in the public event window on entry, ignoring ordinary tails', async t => {
@@ -263,8 +284,10 @@ describe('L3 notify-web client D3: click consumption and records', () => {
     first.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [], replay: [] })
     first.sendUpdate(turnEndUpdate(5, 'session-1'))
     await waitFor(() => first.notifications.length === 1)
+    first.setSessionCatalog(['session-1'])
     first.notifications[0]?.onclick?.()
     await waitFor(() => first.notifications[0]?.closed === true)
+    await waitFor(() => first.opened.length === 1)
     assert.deepEqual(first.opened, ['session-1'])
     await waitFor(() => storage.get(COMPLETION_KEY) === '5')
     first.dispose()
@@ -372,7 +395,7 @@ describe('L3 notify-web client D3: click consumption and records', () => {
     const reopened = await startedFixture({
       serviceWorker: persistent.serviceWorker, storage,
       pageUrl: `http://127.0.0.1:10089/?notify-web-session=${data.sessionId}&notify-web-id=${encodeURIComponent(data.id)}`,
-    })
+    }, ['session-1'])
     t.after(() => reopened.dispose())
     await waitFor(() => storage.get(COMPLETION_KEY) === '5')
     await waitFor(() => persistent.items[0]?.closed === true)
@@ -383,12 +406,106 @@ describe('L3 notify-web client D3: click consumption and records', () => {
     const fixture = await startedFixture({
       storage,
       pageUrl: 'http://127.0.0.1:10089/?notify-web-session=session-1&notify-web-id=session-1:turn-end:5',
-    })
+    }, ['session-1'])
     t.after(() => fixture.dispose())
     await waitFor(() => storage.get(COMPLETION_KEY) === '5')
     fixture.sendSync({ version: 4, epoch: 'e', seq: 1, reset: false, pending: [], replay: [turnEndUpdate(5, 'session-1').update] })
     await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(fixture.notifications.length, 0)
+  })
+})
+
+
+describe('L3 notify-web client D3: click navigation readiness', () => {
+  it('records the completion ACK before opening a cold query target only once the public catalog is ready', async t => {
+    const storage = new Map<string, string>()
+    const fixture = createFixture({
+      storage,
+      pageUrl: 'http://127.0.0.1:10089/?notify-web-session=A&notify-web-id=A:turn-end:5',
+    })
+    fixture.setSessionCatalog([], 'pending')
+    t.after(() => fixture.dispose())
+    fixture.apply()
+    await waitFor(() => storage.get('notify-web:v4:/:completion:A') === '5')
+    assert.deepEqual(fixture.opened, [], 'catalog pending must not report an open')
+    assert.equal(new URL(fixture.href).searchParams.get('notify-web-session'), 'A',
+      'a failed/pending navigation must keep its query for refresh recovery')
+    fixture.setSessionCatalog(['A'])
+    await waitFor(() => fixture.opened.length === 1)
+    assert.deepEqual(fixture.opened, ['A'])
+    assert.equal(new URL(fixture.href).searchParams.get('notify-web-session'), null,
+      'the query is cleared only after that click actually navigates')
+    assert.equal((fixture.global.__NOTIFY_WEB__ as { navigationError?: string }).navigationError, undefined)
+  })
+
+  it('keeps the query and reports no opened when the ready catalog lacks the target or the open throws', async t => {
+    const missing = createFixture({
+      pageUrl: 'http://127.0.0.1:10089/?notify-web-session=A&notify-web-id=A:turn-end:5',
+    })
+    missing.setSessionCatalog([])
+    t.after(() => missing.dispose())
+    missing.apply()
+    await waitFor(() => missing.fetchUrls.length === 1)
+    await waitFor(() => (missing.global.__NOTIFY_WEB__ as { leader?: boolean }).leader === true)
+    await waitFor(() => (missing.global.__NOTIFY_WEB__ as { navigationError?: string }).navigationError === 'session navigation failed')
+    assert.deepEqual(missing.opened, [])
+    assert.equal(new URL(missing.href).searchParams.get('notify-web-session'), 'A')
+    missing.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [approval('session-1:approval:next', 'x', 'y')], replay: [] })
+    await waitFor(() => missing.notifications.length === 1)
+
+    const throwing = createFixture({
+      openSessionError: true,
+      pageUrl: 'http://127.0.0.1:10089/?notify-web-session=B&notify-web-id=B:turn-end:5',
+    })
+    throwing.setSessionCatalog(['B'])
+    t.after(() => throwing.dispose())
+    throwing.apply()
+    await waitFor(() => throwing.fetchUrls.length === 1)
+    await waitFor(() => (throwing.global.__NOTIFY_WEB__ as { leader?: boolean }).leader === true)
+    await waitFor(() => (throwing.global.__NOTIFY_WEB__ as { navigationError?: string }).navigationError === 'session navigation failed')
+    assert.deepEqual(throwing.opened, [])
+    assert.equal(new URL(throwing.href).searchParams.get('notify-web-session'), 'B')
+    throwing.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [approval('session-1:approval:later', 'x', 'y')], replay: [] })
+    await waitFor(() => throwing.notifications.length === 1)
+  })
+
+  it('acknowledges messages already received by this page only after navigation, with the newest pending intent winning', async t => {
+    const serviceWorker = { register: async () => ({ active: {}, getNotifications: async () => [], showNotification: async () => {} }), addEventListener() {}, removeEventListener() {} }
+    const fixture = createFixture({ serviceWorker })
+    fixture.setSessionCatalog([], 'pending')
+    t.after(() => fixture.dispose())
+    fixture.apply()
+    await waitFor(() => fixture.fetchUrls.length === 1)
+    const messagesA: string[] = []
+    const messagesB: string[] = []
+    const ack = (messages: string[]) => ({ postMessage: (value: string) => { messages.push(value) } })
+    // Synthetic page-local case: both messages are already delivered here.
+    // Real Worker clicks remain serialized and are not arbitrated globally.
+    fixture.emitServiceWorkerMessage({ type: 'notify-web:open', id: 'A:turn-end:1', sessionId: 'A' }, ack(messagesA))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(messagesA, [], 'a pending navigation already received by this page must not acknowledge the Worker')
+    fixture.emitServiceWorkerMessage({ type: 'notify-web:open', id: 'B:turn-end:1', sessionId: 'B' }, ack(messagesB))
+    fixture.setSessionCatalog(['A', 'B'])
+    await waitFor(() => fixture.opened.length === 1)
+    assert.deepEqual(fixture.opened, ['B'], 'the newest pending intent received by this page wins')
+    await waitFor(() => messagesB.length === 1)
+    assert.deepEqual(messagesB, ['opened'])
+    assert.deepEqual(messagesA, [], 'an older intent already received by this page must not acknowledge')
+
+    fixture.setSessionCatalog([])
+    const messagesD: string[] = []
+    fixture.emitServiceWorkerMessage({ type: 'notify-web:open', id: 'D:turn-end:1', sessionId: 'D' }, ack(messagesD))
+    await waitFor(() => (fixture.global.__NOTIFY_WEB__ as { navigationError?: string }).navigationError === 'session navigation failed')
+    assert.deepEqual(messagesD, [], 'a failed navigation for a message already received by this page must not acknowledge it')
+    assert.deepEqual(fixture.opened, ['B'])
+
+    const messagesC: string[] = []
+    fixture.emitServiceWorkerMessage({ type: 'notify-web:open', id: 'C:turn-end:1', sessionId: 'C' }, ack(messagesC))
+    fixture.dispose()
+    fixture.setSessionCatalog(['A', 'B', 'C'])
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(messagesC, [], 'dispose must cancel a pending navigation already received by this page and its listener')
+    assert.deepEqual(fixture.opened, ['B'])
   })
 })
 
