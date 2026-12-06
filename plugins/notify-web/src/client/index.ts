@@ -583,7 +583,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
       return
     }
     if (update.kind === 'approval') showApproval(update)
-    else if (update.kind === 'question') showQuestion(update)
+    else if (update.kind === 'question' && 'seq' in update) showQuestion(update)
     else if (update.kind === 'turn-end') showTurnEnd(update)
   }
 
@@ -610,7 +610,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
       if (typeof update.id !== 'string' || typeof update.sessionId !== 'string') continue
       pending.set(update.id, update)
       if (update.kind === 'approval') showApproval(update, restorePending)
-      else if (update.kind === 'question') showQuestion(update, restorePending)
+      else if (update.kind === 'question' && 'seq' in update) showQuestion(update, restorePending)
     }
     setDebug({
       epoch: payload.epoch,
