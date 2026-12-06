@@ -66,12 +66,29 @@ class Store<T> implements Observable<T> {
   }
 }
 
+class Readability {
+  private value = true
+  private readonly listeners = new Set<() => void>()
+  readonly isPageReadable = (): boolean => this.value
+  get subscriptions(): number { return this.listeners.size }
+  readonly subscribePageReadability = (listener: () => void): (() => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  set(next: boolean): void {
+    if (this.value === next) return
+    this.value = next
+    for (const listener of [...this.listeners]) listener()
+  }
+}
+
 interface ObserverModule {
   observeMainViews(ports: {
     sessions: {
       list: Observable<ListState>
       binding(id: string): { readonly eventSource: Observable<WindowState> } | undefined
     }
+    pageReadability: Readability
     candidateSourceSeq(sessionId: string): number | undefined
     confirm(sessionId: string, sourceSeq: number): Promise<number>
     closeUpTo(sessionId: string, sourceSeq: number): void
@@ -148,13 +165,14 @@ function transient(seq: number): Transient {
   return { type: 'transient', event: { type: 'assistant/live-chunk', seq, data: {} } }
 }
 
-function observe(origin: Origin): ReturnType<ObserverModule['observeMainViews']> {
+function observe(origin: Origin, readability = new Readability()): ReturnType<ObserverModule['observeMainViews']> {
   const module = bundled as unknown as ObserverModule
   return module.observeMainViews({
     sessions: {
       list: origin.list,
       binding: sessionId => bindingFor(origin, sessionId),
     },
+    pageReadability: readability,
     candidateSourceSeq: sessionId => origin.candidate.get(sessionId),
     confirm(sessionId, sourceSeq) {
       origin.confirmCalls.push({ sessionId, sourceSeq })
@@ -367,6 +385,109 @@ describe('L3 notify-web ui observer: native main view', () => {
     } finally {
       observer.dispose()
     }
+  })
+
+  it('requires page readability for the initial window, append, and prepend and rescans after restore', async () => {
+    const origin = createOrigin()
+    const readability = new Readability()
+    readability.set(false)
+    setMain(origin, 's', 1)
+    push(origin, 's', turnEnd(2), 'replace')
+    origin.candidate.set('s', 5)
+    origin.native.set('s', Promise.resolve(6))
+    const observer = observe(origin, readability)
+    try {
+      await Promise.resolve()
+      await Promise.resolve()
+      assert.equal(origin.confirmCalls.length, 0, 'unreadable pages must not confirm initial, candidate, or inventory data')
+      push(origin, 's', turnEnd(3), 'append')
+      push(origin, 's', turnEnd(7), 'prepend')
+      await Promise.resolve()
+      assert.equal(origin.confirmCalls.length, 0)
+      readability.set(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      assert.deepEqual(origin.confirmCalls.map(entry => entry.sourceSeq), [7])
+      assert.deepEqual(origin.closeCalls.map(entry => entry.sourceSeq), [7])
+    } finally {
+      observer.dispose()
+    }
+  })
+
+  it('rejects a candidate while unreadable and confirms candidate plus inventory after focus', async () => {
+    const origin = createOrigin()
+    const readability = new Readability()
+    readability.set(false)
+    setMain(origin, 's', 1)
+    origin.candidate.set('s', 5)
+    origin.native.set('s', Promise.resolve(6))
+    const observer = observe(origin, readability)
+    try {
+      assert.equal(observer.observeCandidate('s', 5), false)
+      await Promise.resolve()
+      assert.equal(origin.confirmCalls.length, 0)
+      readability.set(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      assert.deepEqual(origin.confirmCalls.map(entry => entry.sourceSeq), [5, 6])
+    } finally {
+      observer.dispose()
+    }
+  })
+
+  it('ignores a late native inventory result after blur and retries it on focus', async () => {
+    const origin = createOrigin()
+    const readability = new Readability()
+    let resolve!: (value: number | undefined) => void
+    origin.native.set('s', new Promise(resolvePromise => { resolve = resolvePromise }))
+    setMain(origin, 's', 1)
+    const observer = observe(origin, readability)
+    try {
+      readability.set(false)
+      resolve(9)
+      await Promise.resolve()
+      await Promise.resolve()
+      assert.equal(origin.confirmCalls.length, 0, 'a late inventory result must not confirm a blurred page')
+      readability.set(true)
+      await Promise.resolve()
+      await Promise.resolve()
+      assert.deepEqual(origin.confirmCalls.map(entry => entry.sourceSeq), [9])
+    } finally {
+      observer.dispose()
+    }
+  })
+
+  it('does not confirm a completion appended while blurred and reads it after focus', async () => {
+    const origin = createOrigin()
+    const readability = new Readability()
+    setMain(origin, 's', 1)
+    const observer = observe(origin, readability)
+    try {
+      readability.set(false)
+      push(origin, 's', turnEnd(4), 'append')
+      await Promise.resolve()
+      assert.equal(origin.confirmCalls.length, 0)
+      assert.equal(observer.observeCandidate('s', 8), false)
+      assert.equal(origin.confirmCalls.length, 0)
+      readability.set(true)
+      await Promise.resolve()
+      assert.deepEqual(origin.confirmCalls.map(entry => entry.sourceSeq), [4])
+    } finally {
+      observer.dispose()
+    }
+  })
+  it('removes page-readability subscriptions on dispose', async () => {
+    const origin = createOrigin()
+    const readability = new Readability()
+    setMain(origin, 's', 1)
+    const observer = observe(origin, readability)
+    assert.equal(readability.subscriptions, 1)
+    observer.dispose()
+    assert.equal(readability.subscriptions, 0)
+    readability.set(true)
+    push(origin, 's', turnEnd(5))
+    await Promise.resolve()
+    assert.equal(origin.confirmCalls.length, 0)
   })
 
   it('stops list and window subscriptions on dispose', async () => {

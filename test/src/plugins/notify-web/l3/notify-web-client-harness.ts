@@ -174,6 +174,8 @@ export interface Fixture {
   setSessionCatalog(sessionIds: readonly string[], phase?: 'pending' | 'ready'): void
   /** Deliver one Worker notificationclick message to this page. */
   emitServiceWorkerMessage(data: { type: 'notify-web:open'; id: string; sessionId: string }, port?: { postMessage(value: string): void }): void
+  /** Set the VM document visibility/focus facts and emit the matching events. */
+  setPageReadability(visible: boolean, focused: boolean): void
   readonly focusCount: number
   readonly fetchUrls: string[]
   readonly retryDelays: number[]
@@ -253,6 +255,9 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
   if (options.permission !== undefined) notification.permission = options.permission
 
   const windowListeners = new Map<string, Set<() => void>>()
+  const documentListeners = new Map<string, Set<() => void>>()
+  let documentVisible = true
+  let documentFocused = true
   let focusCount = 0
   let currentHref = options.pageUrl ?? 'http://127.0.0.1:10089/'
   const windowObject = {
@@ -440,7 +445,20 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
     window: Object.assign(windowObject, {
       __ModuleLoader__: { load: (entry: ClientEntry) => { loaded = entry } },
     }),
-    document: { baseURI: 'http://127.0.0.1:10089/' },
+    document: {
+      baseURI: 'http://127.0.0.1:10089/',
+      get visibilityState(): 'visible' | 'hidden' { return documentVisible ? 'visible' : 'hidden' },
+      get hidden(): boolean { return !documentVisible },
+      hasFocus: (): boolean => documentFocused,
+      addEventListener(type: string, handler: () => void): void {
+        let handlers = documentListeners.get(type)
+        if (handlers === undefined) { handlers = new Set(); documentListeners.set(type, handlers) }
+        handlers.add(handler)
+      },
+      removeEventListener(type: string, handler: () => void): void {
+        documentListeners.get(type)?.delete(handler)
+      },
+    },
     navigator: { locks: options.locks, serviceWorker },
     Notification: notification,
     localStorage,
@@ -523,6 +541,18 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
       const scriptURL = new URL('api/notify-web/worker.js', 'http://127.0.0.1:10089/').href
       for (const handler of [...serviceWorkerMessages]) {
         handler({ data, source: { scriptURL }, ports: [port] } as unknown as MessageEvent)
+      }
+    },
+    setPageReadability(visible, focused) {
+      const visibilityChanged = documentVisible !== visible
+      const focusChanged = documentFocused !== focused
+      documentVisible = visible
+      documentFocused = focused
+      if (visibilityChanged) {
+        for (const handler of [...(documentListeners.get('visibilitychange') ?? [])]) handler()
+      }
+      if (focusChanged) {
+        for (const handler of [...(windowListeners.get(focused ? 'focus' : 'blur') ?? [])]) handler()
       }
     },
     get focusCount() {

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, firefox } from 'playwright-core'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
+import { ConsoleDiagnosticQueue, classifySidebarConsole } from '../console-diagnostics.js'
 import { checkLegacyQuestionIdentity } from './legacy-question-identity.js'
 import type { LegacyIdentityRecord } from './legacy-question-identity.js'
 
@@ -88,35 +89,46 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
   const directory = join(artifacts!, name)
   mkdirSync(directory, { recursive: true })
   const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
-  const errors: string[] = []
-  const knownHostErrors: string[] = []
+  const diagnostics = new ConsoleDiagnosticQueue()
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
   await stubNotifications(context, denied, persistent)
   const page = await context.newPage()
   page.setDefaultTimeout(15_000)
   page.setDefaultNavigationTimeout(30_000)
   const monitor = (page: Page): void => {
-    page.on('pageerror', error => errors.push(`pageerror: ${error.message}`))
+    page.on('pageerror', error => diagnostics.errors.push(`pageerror: ${error.message}`))
     page.on('console', message => {
-    if (message.type() !== 'error') return
-    const location = message.location().url
-    // DSH 0.2.1-rc.2 falls back to a generic glyph when native icon extraction
-    // fails: Explorer on Windows, or Windows VS Code exposed in WSL without a
-    // Linux desktop entry. Retain these exact 404s in diagnostics, not all 404s.
-    const missingHostIcon = process.platform === 'win32' ? 'explorer'
-      : process.platform === 'linux' ? 'vscode' : undefined
-    if (missingHostIcon !== undefined
-      && location === new URL(`/open-in-app/icon/${missingHostIcon}`, url).href
-      && message.text() === 'Failed to load resource: the server responded with a status of 404 (Not Found)') {
-      knownHostErrors.push(`${location}: ${message.text()}`)
-    } else if (location.includes('@deepseek-ai/dsh-client-ui-sidebar-right/client.js')
-      && /^Sidebar Session opening failed: Error: Session reference "[^"]+" is released/u.test(message.text())) {
-      // rc.5 sidebar-right teardown race: a startup-restored view can be
-      // released before its own history opening settles. The notification
-      // click still selects the correct Session (asserted by the case); this
-      // SDK-side diagnostic is not a plugin slot crash.
-      knownHostErrors.push(`${location}: ${message.text().split('\n')[0]}`)
-    } else errors.push(`console: ${message.text()} (${location})`)
+      if (message.type() !== 'error') return
+      const location = message.location().url
+      // DSH 0.2.1-rc.2 falls back to a generic glyph when native icon extraction
+      // fails: Explorer on Windows, or Windows VS Code exposed in WSL without a
+      // Linux desktop entry. Retain these exact 404s in diagnostics, not all 404s.
+      const missingHostIcon = process.platform === 'win32' ? 'explorer'
+        : process.platform === 'linux' ? 'vscode' : undefined
+      if (missingHostIcon !== undefined
+        && location === new URL(`/open-in-app/icon/${missingHostIcon}`, url).href
+        && message.text() === 'Failed to load resource: the server responded with a status of 404 (Not Found)') {
+        diagnostics.known.push(`${location}: ${message.text()}`)
+        return
+      }
+      diagnostics.collect(classifySidebarConsole({
+        location,
+        text: message.text(),
+        firefox: useFirefox,
+        errorDetail: async () => {
+          const args = message.args()
+          const errorArg = args[1]
+          if (errorArg === undefined) throw new Error('console error detail argument missing')
+          return errorArg.evaluate((value: unknown) => {
+            if (typeof value !== 'object' || value === null) return { message: String(value) }
+            const error = value as { message?: unknown; stack?: unknown }
+            return {
+              message: typeof error.message === 'string' ? error.message : String(value),
+              ...(typeof error.stack === 'string' ? { stack: error.stack } : {}),
+            }
+          })
+        },
+      }))
     })
   }
   monitor(page)
@@ -127,6 +139,9 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     results.push({ name, ok: false, error: String(error) })
     throw error
   } finally {
+    // Console classification reads live console handles; drain before close,
+    // then drain teardown events before writing and running the final gate.
+    await diagnostics.drain()
     // Diagnose the original failure even if the page itself has crashed.
     const evidencePage = page.isClosed() ? context.pages().at(-1) ?? page : page
     writeFileSync(join(directory, 'aria.txt'), await evidencePage.locator('body').ariaSnapshot().catch(() => 'page unavailable'))
@@ -134,12 +149,13 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     await evidencePage.screenshot({ path: join(directory, 'page.png') }).catch(() => {})
     await context.tracing.stop({ path: join(directory, 'trace.zip') }).catch(() => {})
     await context.close()
-    writeFileSync(join(directory, 'errors.json'), JSON.stringify(errors, null, 2))
-    writeFileSync(join(directory, 'known-host-errors.json'), JSON.stringify(knownHostErrors, null, 2))
+    await diagnostics.drain()
+    writeFileSync(join(directory, 'errors.json'), JSON.stringify(diagnostics.errors, null, 2))
+    writeFileSync(join(directory, 'known-host-errors.json'), JSON.stringify(diagnostics.known, null, 2))
   }
   // Include errors arriving during screenshot/trace capture and context teardown.
   try {
-    assert.deepEqual(errors, [], 'unexpected console/page errors (including slot crashes)')
+    assert.deepEqual(diagnostics.errors, [], 'unexpected console/page errors (including slot crashes)')
   } catch (error) {
     results.push({ name, ok: false, error: String(error) })
     throw error
@@ -245,6 +261,123 @@ async function openFollower(context: BrowserContext, sessionId?: string): Promis
   await open(follower, false)
   if (sessionId !== undefined) await openSession(follower, sessionId)
   return follower
+}
+
+/**
+ * Full Chromium new-headless focus/visibility assertions. Headless-shell keeps
+ * all pages focused, so this subcase launches the full Chromium channel when
+ * Playwright's bundled Chromium is selected; an explicit system Chrome path is
+ * used as configured. Firefox never enters this helper.
+ */
+async function runActiveViewFocus(): Promise<Record<string, unknown>> {
+  const focusBrowser = await chromium.launch({
+    headless: true,
+    ...(downloaded ? { channel: 'chromium' } : { executablePath }),
+  })
+  try {
+    const context = await focusBrowser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
+    await stubNotifications(context)
+    const page = await context.newPage()
+    page.setDefaultTimeout(15_000)
+    page.setDefaultNavigationTimeout(30_000)
+    const diagnostics = new ConsoleDiagnosticQueue()
+    page.on('pageerror', error => diagnostics.errors.push(`pageerror: ${error.message}`))
+    page.on('console', message => {
+      if (message.type() !== 'error') return
+      diagnostics.collect(classifySidebarConsole({
+        location: message.location().url,
+        text: message.text(),
+        firefox: false,
+      }))
+    })
+    let evidence: Record<string, unknown> | undefined
+    try {
+      await prepareFixture(page, 'mainview-focus-A')
+      const a = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      await prepareFixture(page, 'mainview-focus-B', true)
+      const b = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      assert.notEqual(a, b)
+      await openSession(page, a)
+      await page.waitForFunction(() => window.__NOTIFY_WEB__?.leader === true)
+      const focusedBefore = await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState }))
+      assert.deepEqual(focusedBefore, { focus: true, visibility: 'visible' })
+      const callsBeforeFocused = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length)
+      await notify(page, 'complete', a)
+      const keyA = `notify-web:v4:/:completion:${a}`
+      await page.waitForFunction(k => localStorage.getItem(k) !== null, keyA)
+      await page.waitForTimeout(100)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), callsBeforeFocused,
+        'focused mainView must read the completion without a notification')
+      const focusedAck = await page.evaluate(k => localStorage.getItem(k), keyA)
+
+      await openSession(page, b)
+      const blank = await context.newPage()
+      await blank.goto('about:blank')
+      const cdpPage = await context.newCDPSession(page)
+      const cdpBlank = await context.newCDPSession(blank)
+      await cdpPage.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+      await cdpBlank.send('Emulation.setFocusEmulationEnabled', { enabled: false })
+      await page.bringToFront()
+      await page.waitForFunction(() => document.hasFocus())
+      await blank.bringToFront()
+      await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus() === false)
+      const before = await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState }))
+      await notify(page, 'complete', b)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.some(call => call.title === 'Turn completed'))
+      const keyB = `notify-web:v4:/:completion:${b}`
+      const beforeAck = await page.evaluate(k => localStorage.getItem(k), keyB)
+      const call = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Turn completed')!)
+      assert.equal(beforeAck, null, 'blurred mainView must not be auto-read')
+      assert.equal(call.closed, false)
+      await page.bringToFront()
+      await page.waitForFunction(() => document.hasFocus())
+      await page.waitForFunction(k => localStorage.getItem(k) !== null, keyB)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Turn completed')?.closed === true)
+      await blank.bringToFront()
+      await page.waitForFunction(() => document.hasFocus() === false)
+      await page.bringToFront()
+      await page.waitForFunction(() => document.hasFocus())
+      await page.waitForTimeout(100)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed').length), 1,
+        'repeated focus must not duplicate the completion')
+      evidence = {
+        status: 'passed',
+        mode: 'full-chromium-new-headless',
+        browser: 'chromium',
+        version: focusBrowser.version(),
+        a,
+        b,
+        focusedBefore,
+        focusedAck,
+        before,
+        beforeAck,
+        call,
+        afterAck: await page.evaluate(k => localStorage.getItem(k), keyB),
+        focusAfter: await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState })),
+        calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+        scenarios: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
+      }
+    } finally {
+      // Drain live handles before close; then drain diagnostics emitted by
+      // teardown. The final gate below sees both late known evidence and any
+      // late unknown error, so a close-time failure cannot return passed.
+      await diagnostics.drain()
+      try {
+        await context.close()
+      } finally {
+        await diagnostics.drain()
+      }
+    }
+    if (evidence === undefined) throw new Error('active-view focus produced no evidence')
+    assert.deepEqual(diagnostics.errors, [])
+    return {
+      ...evidence,
+      errors: diagnostics.errors,
+      knownHostErrors: diagnostics.known,
+    }
+  } finally {
+    await focusBrowser.close()
+  }
 }
 
 try {
@@ -599,6 +732,17 @@ try {
         followerCalls: await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
         followerLeader: await follower.evaluate(() => window.__NOTIFY_WEB__?.leader),
       }, null, 2))
+      const focusEvidence = useFirefox
+        ? {
+          status: 'not-executed',
+          reason: 'Playwright Firefox headless cannot produce native visible-but-blurred; Chromium full new headless owns this focus subcase',
+          browser: 'firefox',
+          version: browser?.version(),
+          scenarios: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
+          notExecuted: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
+        }
+        : await runActiveViewFocus()
+      writeFileSync(join(directory, 'active-view-focus.json'), JSON.stringify(focusEvidence, null, 2))
     })
 
     await check('approval-live-service', async (page, context, directory) => {

@@ -46,7 +46,7 @@ import type {
 } from '../protocol.js'
 import { createNotificationState } from './notification-state.js'
 import { observeMainViews, watchSessionKnown } from './ui-observer.js'
-import type { MainViewObserver } from './ui-observer.js'
+import type { MainViewObserver, PageReadabilityPorts } from './ui-observer.js'
 import { observeQuestions } from './question-requests.js'
 import { persistentNotifications } from './persistent-notifications.js'
 import type { PersistentNotification } from './persistent-notifications.js'
@@ -245,6 +245,31 @@ function sleep(delay: number, signal: AbortSignal): Promise<void> {
  */
 function jitter(base: number): number {
   return base + Math.floor(Math.random() * base * 0.25)
+}
+
+/** Local browser readability: visible document and focused window. */
+function pageReadability(): PageReadabilityPorts {
+  const available = (): boolean => typeof document !== 'undefined' && typeof window !== 'undefined'
+  return {
+    isPageReadable: () => available()
+      && document.visibilityState === 'visible'
+      && typeof document.hasFocus === 'function'
+      && document.hasFocus(),
+    subscribePageReadability(listener: () => void): () => void {
+      if (!available()) return () => {}
+      const onFocus = (): void => listener()
+      const onBlur = (): void => listener()
+      const onVisibility = (): void => listener()
+      window.addEventListener('focus', onFocus)
+      window.addEventListener('blur', onBlur)
+      document.addEventListener('visibilitychange', onVisibility)
+      return () => {
+        window.removeEventListener('focus', onFocus)
+        window.removeEventListener('blur', onBlur)
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    },
+  }
 }
 
 /**
@@ -496,6 +521,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   const mainView: MainViewObserver = sessions?.list !== undefined && typeof sessions.binding === 'function'
     ? observeMainViews({
       sessions: { list: sessions.list, binding: id => sessions.binding?.(id) },
+      pageReadability: pageReadability(),
       candidateSourceSeq: sessionId => completionCandidates.get(sessionId),
       confirm: (sessionId, sourceSeq) => state.confirmCompletion(sessionId, sourceSeq),
       closeUpTo: (sessionId, sourceSeq) => { closeCompletions(sessionId, sourceSeq) },

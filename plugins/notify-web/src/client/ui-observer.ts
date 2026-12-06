@@ -1,11 +1,12 @@
 /**
  * Main-view completion observation for `notify-web` v4.
  *
- * The native conversation UI owns "read": a Session is being read while the
- * application retains it with the public `mainView` source. This module only
- * borrows that already-retained binding and reads its public event window; it
- * never retains or opens a Session, never reads the private Session face, and
- * never inspects the DOM, focus, visibility, scroll position, or status dots.
+ * The native conversation UI owns the Session selection; this plugin adds one
+ * local readability condition on top of the public `mainView` retention. The
+ * module only borrows that already-retained binding and reads its public event
+ * window; it never retains or opens a Session, never reads the private Session
+ * face, and never inspects the DOM, scroll position, or status dots. Focus and
+ * visibility are supplied by the Client-owned local port, not guessed here.
  *
  * Entering the main view reads the completion-class `turn/end` entries already
  * in the window and then follows the window's incremental changes. A completion
@@ -40,6 +41,12 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 export interface MainViewSessions {
   readonly list: ISessions['list']
   binding(id: Parameters<ISessions['binding']>[0]): SessionBinding | undefined
+}
+
+/** Local page facts supplied by the Client; unavailable means not readable. */
+export interface PageReadabilityPorts {
+  isPageReadable(): boolean
+  subscribePageReadability(listener: () => void): () => void
 }
 
 /** Catalog-only face used by notification navigation readiness. */
@@ -92,6 +99,8 @@ export function watchSessionKnown(
 /** Everything the observer needs from the notification layer. */
 export interface MainViewPorts {
   readonly sessions: MainViewSessions
+  /** Page visibility/focus facts and their local change notifications. */
+  readonly pageReadability: PageReadabilityPorts
   /** Largest Host completion candidate source seq this page already knows. */
   candidateSourceSeq(sessionId: string): number | undefined
   /** Merge one completion max into the shared record and broadcast it. */
@@ -100,7 +109,7 @@ export interface MainViewPorts {
   closeUpTo(sessionId: string, sourceSeq: number): void
   /**
    * Largest completion seq in already-present persistent notifications.
-   * The result is applied only while the Session is still the main view.
+   * The result is applied only while the Session is still the main view and this page is readable.
    */
   nativeSourceSeq?(sessionId: string): Promise<number | undefined> | undefined
 }
@@ -114,7 +123,7 @@ export interface MainViewObserver {
    *
    * @param sessionId - Session that completed.
    * @param sourceSeq - the Host completion's persisted source seq.
-   * @returns whether this Session was the main view at the call.
+   * @returns whether this Session was an eligible readable main view at the call.
    */
   observeCandidate(sessionId: string, sourceSeq: number): boolean
   /** Stop following the main view and its event windows. */
@@ -180,8 +189,10 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
     return false
   }
 
+  const isReadable = (sessionId: string): boolean => isMain(sessionId) && ports.pageReadability.isPageReadable()
+
   const apply = (sessionId: string, sourceSeq: number): void => {
-    if (disposed) return
+    if (disposed || !isReadable(sessionId)) return
     const known = confirmed.get(sessionId)
     if (known !== undefined && sourceSeq <= known) return
     confirmed.set(sessionId, sourceSeq)
@@ -200,6 +211,7 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
    * once, the already-present persistent notification inventory.
    */
   const read = (sessionId: string, source: SessionEventSource, entry: boolean): void => {
+    if (!isReadable(sessionId)) return
     const window: SessionEventWindow = source.getSnapshot()
     const observed = completionMax(window.entries)
     if (observed !== undefined) apply(sessionId, observed)
@@ -210,7 +222,7 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
     // A late inventory result must not confirm a completion the user never
     // observed after leaving this main view.
     void Promise.resolve(ports.nativeSourceSeq(sessionId)).then(native => {
-      if (disposed || native === undefined || !isMain(sessionId)) return
+      if (disposed || native === undefined || !isReadable(sessionId)) return
       apply(sessionId, native)
     }).catch(error => {
       console.warn('[notify-web] main-view notification inventory failed:', error)
@@ -218,7 +230,7 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
   }
 
   const onChange = (sessionId: string, source: SessionEventSource): void => {
-    if (disposed) return
+    if (disposed || !isReadable(sessionId)) return
     const window: SessionEventWindow = source.getSnapshot()
     const change = window.change
     // A replace is the initial history publication, append a live tail, and
@@ -256,19 +268,30 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
     }
   }
 
+  /** Re-read every currently viewed window/candidate/inventory on a readable event. */
+  const rescan = (): void => {
+    if (disposed || !ports.pageReadability.isPageReadable()) return
+    sync()
+    for (const [sessionId, current] of active) read(sessionId, current.source, true)
+  }
+
+  const unsubscribeReadability = ports.pageReadability.subscribePageReadability(() => {
+    if (!disposed && ports.pageReadability.isPageReadable()) rescan()
+  })
   const unsubscribeList = ports.sessions.list.subscribe(sync)
   sync()
 
   return {
     isMain,
     observeCandidate(sessionId, sourceSeq) {
-      if (disposed || !isMain(sessionId)) return false
+      if (disposed || !isReadable(sessionId)) return false
       apply(sessionId, sourceSeq)
       return true
     },
     dispose() {
       if (disposed) return
       disposed = true
+      unsubscribeReadability()
       unsubscribeList()
       for (const current of active.values()) current.unsubscribe()
       active.clear()
