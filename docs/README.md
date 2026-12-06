@@ -36,6 +36,8 @@
 
 ## 当前独立调整
 
+- [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 实施中，D0 真实三页身份传输／回答取消已验证并独立审查通过，待提交对账。后续 legacy 与 timed 均必需；只隐藏仍可回答时保留通知，不改宿主 UI。按 DeepSeek 实现／GPT 独立审查与复审逐里程碑提交；缺锁兼容暂缓。
+
 - [L4–L6 测试结构重构与功能隔离](archive/l5-feature-isolation-plan.md)：测试实现统一归入 test/，测试命令保留薄入口；L5 明确选功能，L6 同环境安装兼容插件并验证交互，无 --all；含迁移、编译、CI／固定包与报告方案；M0–M3 已完成、审查验收并提交（0b28865、dccecf7、95a3e07、ae7ff01），Linux Web 固定 L4／三个显式 L5／L6 与 v2 回读通过。
 
 - [插件与测试目录整理](repository-layout-plan.md)：活跃插件统一 plugins，共享库放 plugins/common，停更插件放 archive-plugins；测试区分 common 与各插件，再保留 L1–L5 层级。插件/测试目录迁移的完整 CI 已通过；追加共享库移动的冻结安装、类型、L1–L3、fast、L5 和打包对比通过；已提交 `6341f2c`，原工作区安全登记已正常刷新。

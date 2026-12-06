@@ -58,6 +58,7 @@
       "question-real-tool-sse",
       "question-ptc-received-sse",
       "question-leader-handover",
+      "legacy-question-identity-three-tabs",
       "completion-goal",
       "completion-subagents",
       "notification-en",

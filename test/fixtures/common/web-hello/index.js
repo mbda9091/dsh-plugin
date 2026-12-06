@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { PtcExecutor } from '@deepseek-ai/dsh-tool-executor-ptc'
 import { apply as applyAskUser } from '@deepseek-ai/dsh-tool-ask-user'
 import { registerCompletionFixture } from './completion.js'
+import { attachQuestionIdentity, createQuestionIdentity, summarizeError, summarizeToolBatch } from './identity.js'
 
 export const name = 'web-hello'
 export const inject = ['connection', 'sessions', 'agents', 'llm', 'goals', 'subagents']
@@ -11,10 +12,16 @@ export function apply(ctx) {
   registerCompletionFixture(ctx)
   const seeded = new Set()
   const questions = new Map()
+  // One activation epoch for every fixture-minted legacy question identity.
+  const hostEpoch = randomUUID()
   // Hold forwarding at the Host boundary, then delegate to the real Client card.
   ctx.on('user-questions/request', async (request, next) => {
     const pending = questions.get(request.agent?.session.id)
     if (!pending) return next()
+    // D0 probe: attach only to a deliberate legacy question call, before next().
+    if (pending.identity !== undefined) {
+      pending.attached = attachQuestionIdentity(request, pending.identity)
+    }
     pending.started()
     const abort = () => pending.release()
     request.signal?.addEventListener('abort', abort, { once: true })
@@ -49,6 +56,7 @@ export function apply(ctx) {
       const { sessionId, action } = await request.json()
       const session = seeded.has(sessionId) ? ctx.sessions.get(sessionId) : undefined
       if (!session) return new Response('fixture session required', { status: 404 })
+      let payload = { ok: true }
       if (action === 'question' || action === 'question-ptc' || action === 'question-timed') {
         if (questions.has(sessionId)) return new Response('question already running', { status: 409 })
         const agent = ctx.agents.list().find(agent => agent.session === session && ctx.subagents.rootOf(agent) === agent)
@@ -57,7 +65,8 @@ export function apply(ctx) {
         let release, started
         const gate = new Promise(resolve => { release = resolve })
         const ready = new Promise(resolve => { started = resolve })
-        const pending = { gate, release, started, controller }
+        const identity = action === 'question' ? createQuestionIdentity(hostEpoch) : undefined
+        const pending = { gate, release, started, controller, identity, attached: undefined }
         questions.set(sessionId, pending)
         // The executor commits tool/call and tool/result; no synthetic notification intent.
         try {
@@ -73,6 +82,7 @@ export function apply(ctx) {
                 : args) }],
           })
           await Promise.race([ready, pending.execution.then(result => { throw new Error(`ask tool did not reach the answerer: ${JSON.stringify(result)}`) })])
+          if (identity !== undefined) payload = { ok: true, request: pending.attached ?? identity }
         } catch (error) {
           questions.delete(sessionId)
           return Response.json({ error: String(error) }, { status: 500 })
@@ -81,6 +91,13 @@ export function apply(ctx) {
         const pending = questions.get(sessionId)
         if (!pending) return new Response('question missing', { status: 404 })
         pending.release()
+      } else if (action === 'question-result') {
+        const pending = questions.get(sessionId)
+        if (!pending) return new Response('question missing', { status: 404 })
+        let outcome
+        try { outcome = summarizeToolBatch(await pending.execution) } catch (error) { outcome = { isError: true, rejected: true, error: summarizeError(error) } }
+        questions.delete(sessionId)
+        return Response.json({ ok: true, outcome })
       } else if (action === 'answer') {
         const pending = questions.get(sessionId)
         if (!pending) return new Response('question missing', { status: 404 })
@@ -94,7 +111,7 @@ export function apply(ctx) {
       } else if (action === 'withdraw') {
         session.append('approval/decided', { id: 'l5-approval', outcome: 'rejected' })
       } else return new Response('invalid action', { status: 400 })
-      return Response.json({ ok: true })
+      return Response.json(payload)
     },
   }))
   let count = 0

@@ -3,13 +3,18 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, firefox } from 'playwright-core'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
+import { checkLegacyQuestionIdentity } from './legacy-question-identity.js'
+import type { LegacyIdentityRecord } from './legacy-question-identity.js'
 
 declare global {
   interface Window {
     __DSH_WEB_HELLO__?: {
       factory: boolean; applied: boolean; registered: boolean; error: string | null; slot: string | null
       sessionId?: string
+      earlyObserver: boolean
+      questionRequests: LegacyIdentityRecord[]
       openWorkspace(path: string): Promise<void>
+      openSession(sessionId: string): void
     }
     __L5_NOTIFICATIONS__: {
       requests: number
@@ -192,7 +197,7 @@ async function prepareFixture(page: Page, name: string, alreadyOpen = false): Pr
   assert.equal(state.slot, 'conversation.composer.dock')
 }
 
-async function notify(page: Page, action: 'approval' | 'complete' | 'max-tokens' | 'withdraw' | 'question' | 'question-ptc' | 'question-timed' | 'question-release' | 'answer'): Promise<void> {
+async function notify(page: Page, action: 'approval' | 'complete' | 'max-tokens' | 'withdraw' | 'question' | 'question-ptc' | 'question-timed' | 'question-release' | 'question-result' | 'answer'): Promise<{ status: number; body: string }> {
   const status = await page.evaluate(async action => {
     const response = await fetch(new URL('api/web-hello/notify', document.baseURI), {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -201,6 +206,7 @@ async function notify(page: Page, action: 'approval' | 'complete' | 'max-tokens'
     return { status: response.status, body: await response.text() }
   }, action)
   assert.equal(status.status, 200, `Host fixture ${action} failed: ${status.body}`)
+  return status
 }
 
 async function answerQuestion(page: Page): Promise<void> {
@@ -370,6 +376,10 @@ try {
       await answerQuestion(page)
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed').every(call => call.closed))
       await follower.close()
+    })
+
+    await check('legacy-question-identity-three-tabs', async (page, context, directory) => {
+      await checkLegacyQuestionIdentity({ page, context, directory, open, prepareFixture, notify })
     })
 
     for (const withGoal of [true, false]) {

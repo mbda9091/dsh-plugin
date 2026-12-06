@@ -1,0 +1,361 @@
+# notify-web 跨标签页单通知与状态对齐撤回方案（v0.7）
+
+> 完成：否。状态：实施中；D0 共享身份传输验证已启动。隐藏仍可回答时保留通知，无需原生 hide 接入。
+> 更新日期：2026-12-06（Asia/Shanghai）。完成日期：—。归档：未归档。
+> 实现 commit：D0 审查和验收通过，待正式提交对账；生产插件尚未修改。
+> 调研基线：`cdaebe1b54b66d5571df43b692355ed8d94a9881`；notify-web 2.3.1、DSH 0.2.2-rc.5。
+> 验收基线：已有机制观察／可控复现见第 8 节；新功能全部未验收。
+
+## 1. 最新结论
+
+**复用原链路，只补共享请求身份、单点投递、精确撤回。** 不建设通用通知协调框架。
+
+- 同一提问／审批跨页只提醒一次；**默认 legacy 与 timed 均必需覆盖**，不是可选旧版本兼容。
+- 阅读完成会话，或问题实际回答／取消／结束、审批作出决定后，撤回对应通知。**只隐藏且仍可回答，按未回答保留通知。**
+- 复用 Host 业务终态与原生 `mainView`，不监听面板 hide，不同步各页圆点、不另定义阅读标准。
+- 消息保持现有平铺结构；拟升协议 4 只用于隔离不兼容旧页，不整体重写消息模型。
+
+## 2. 范围与简化原则
+
+| 项目 | 本轮规则 |
+|---|---|
+| 完成／错误／上限 | 对应会话成为主视图，或主视图内观察到对应完成时确认；不加焦点、可见性、停留或滚动门槛 |
+| 提问模式 | legacy 默认阻塞模式与 timed 模式均为必要范围；去重、撤回和恢复都须覆盖，不能为简化设计删掉 legacy |
+| 问题 | 只隐藏／收起且仍可回答：保持待处理，保留通知；实际回答、取消或请求结束才撤回。默认 legacy 关卡若使请求取消，属于真实结束 |
+| 审批 | 允许／拒绝后撤回，查看不等于决定 |
+| 精确性 | 不跨会话、请求或未来回合误清；两次独立调用分别提醒，同一次调用内的题目不另拆通知 |
+| 恢复 | 刷新、重连、接管、重放不得复活已确认通知；待答问题隐藏／重开不追加一条相同通知 |
+| 不改项 | 完成 gate、文案／开关、点击选页规则、DSH 圆点、本体及日常 profile |
+
+确认仅在同浏览器同源应用内同步，不新增 Host 阅读 RPC、session event 或跨设备已读产品。“保留”指插件不因面板隐藏主动关闭通知，不新增定时重弹或常驻守护，也不改变原通知点击消费与跳转。
+
+**支持边界：Web Locks 正常可用。** 缺锁兼容按用户决定暂缓，不新增 Worker 仲裁／抢锁方案。所有页关闭后没有在线 SSE，恢复时补对账，不承诺后台实时撤回。
+
+**只在三个边界守护：** 输入入口统一校验；实际 show 的异步边界处理撤回竞态；恢复入口用权威 sync 对账。内部使用已校验类型，不层层重复判断。不得为尚无需求的异常对象、历史版本或资源配额扩展通用框架。
+
+## 3. 现状与依据
+
+| 事实 | 结论／源码 |
+|---|---|
+| rc.5 提问工具省略 mode 时默认 legacy；显式 timed 才切换定义 | 已核对安装版工具配置与调用代码；这是标准现行路径，未据此断言日常预设实值 |
+| Host 发运行、请求和业务终态；圆点由各页派生 | `dsh-api-session-controller/src/index.ts:237–239`；`dsh-client-ui-session/src/client/index.ts:486–542` |
+| 问题卡片可仅在本页 hide；pending 也可能因遮挡而切换 | 无点／key 消失不是明确操作，不能据此撤回 |
+| 完成、审批、带 callId 提问已有稳定 ID 和 leader 路径 | 复用[共享来源](<../plugins/common/notify-host/src/index.ts#L176-L235>)和[提问投影](<../plugins/notify-web/src/questions.ts>) |
+| 无 callId 提问由每页随机命名后直接 show | 缺口位于[early observer](<../plugins/notify-web/src/client/question-requests.ts#L27-L44>)与[Client 分支](<../plugins/notify-web/src/client/index.ts#L554-L563>) |
+| 已有持久通知串行队列、枚举和精确关闭 | 扩充[持久适配器](<../plugins/notify-web/src/client/persistent-notifications.ts>)，不另造投递层 |
+
+## 4. 最小落地设计（拟实现）
+
+以下新增接口和文件均为草案，不是当前已存在的 DSH API。
+
+### 4.1 模块边界
+
+| 模块 | 开发动作 |
+|---|---|
+| [notify-host](<../plugins/common/notify-host/src/index.ts>)／[questions.ts](<../plugins/notify-web/src/questions.ts>) | 保留完成 gate、审批终态和问题投影，不重做业务状态机 |
+| `src/legacy-questions.ts`（新增） | Host 为无 callId 的一次 waterfall 调用生成共享身份；提供候选、pending 快照与真正结束撤回 |
+| [Host index](<../plugins/notify-web/src/index.ts>)／[protocol](<../plugins/notify-web/src/protocol.ts>) | 汇合 legacy 来源，定义新增字段及纯 ID 构造／解析；保持 SSE 主体结构 |
+| [Client index](<../plugins/notify-web/src/client/index.ts>)／[question-requests.ts](<../plugins/notify-web/src/client/question-requests.ts>) | 复用选主、候选／receipt 和 seen；删除 legacy 直接 show，集中投递判断与恢复，不新增 coordinator 框架 |
+| `src/client/notification-state.ts`（新增） | 只负责确认记录、本地消息和短临界区写入，不保存正文或投递证明 |
+| `src/client/ui-observer.ts`（新增） | 仅观察公共主视图以确认完成通知，不接管问题卡或监听 hide |
+| [持久适配器](<../plugins/notify-web/src/client/persistent-notifications.ts>)／[Worker](<../plugins/notify-web/src/worker.ts>) | 在现有队列内集中异步守护；保留 `{id,sessionId}` 和 Worker 点击选页，不引入新消息封套 |
+
+仅新增上述三个包内模块；共享库继续构建内联，不新增运行时依赖。内部函数按真实职责拆分，不为每个状态再建服务。
+
+### 4.2 身份与 Host／Client 协议
+
+| 来源 | ID |
+|---|---|
+| 完成／错误／上限 | `${sessionId}:turn-end:${sourceSeq}` |
+| 审批 | `${sessionId}:approval:${approvalId}` |
+| 带 callId 提问 | `${sessionId}:question:${callId}` |
+| 无 callId 提问 | `${sessionId}:question-request:${hostEpoch}:${requestId}` |
+
+legacy 使用独立前缀，避免和真实 callId 混淆。所有构造／解析集中在 protocol；不按正文或 session 猜测同一次请求。
+
+沿用现有 `ApprovalShowUpdate`、`TurnEndShowUpdate`、`QuestionShowUpdate` 及其 withdraw 类型，只增加 legacy 分支：
+
+```ts
+// 拟新增；无持久源事件，不伪造 seq 或 callId。
+interface LegacyQuestionShowUpdate {
+  type: 'show'; kind: 'question';
+  id: string; sessionId: string; at: number; question: string;
+  hostEpoch: string; requestId: string;
+}
+type LegacyQuestionWithdrawUpdate =
+  Omit<LegacyQuestionShowUpdate, 'type' | 'question'> & { type: 'withdraw' };
+
+// 拟附加在原生请求上的插件元数据，需 M0-A 实证。
+interface NotifyWebRequestMeta {
+  protocol: 4; hostEpoch: string; requestId: string;
+}
+interface LegacyRequestExtension { __notifyWeb?: NotifyWebRequestMeta }
+```
+
+Host 在 next 前附加身份并登记 pending；调用 next 后可发候选，不等答案。仅 Host waterfall 真正结束才撤回，保留原返回值／异常和原根会话、开关、approval-intent 过滤。
+
+有 `wait.callId` 时只确认该 callId 候选，否则只确认 legacy 身份。其他未收讫工具候选可以保留但不显示；不通过顶层 schema 或 `wait.timed` 删除候选，覆盖 PTC、直接调用和 `timeout:-1`。前台等待超时／单页 abort 不是业务结束。
+
+**传输只做增量扩充：**
+
+- 保留认证 `GET /api/notify-web/events?protocol=4[&epoch=...&seq=...]`、options 和 worker 路由；旧协议返回 426，错误游标返回 400。
+- sync 继续包含 `version/epoch/seq/reset/pending/replay`；update 继续包含 `version/seq/update`，不新增重放下界或逐项投递位置。
+- pending 增加 live legacy 项；replay 仍是原更新数组，不包装为新结构。完成不补发首次连接前的历史通知。
+- 外层 seq 是 SSE 游标，现有内层 seq 是持久源事件序号；内部变量明确命名 deliverySeq／sourceSeq，不混用。
+- options 仅按需补充已有 `replayWindowMs`，供 seen 保留窗口不少于 Host 重放窗口；不新增用户配置。
+
+协议 4 是通知插件的兼容号，不是 DSH API 代际。保留旧页拒绝／刷新机制即可，不维护多代协议实现。
+
+### 4.3 只保存两类确认记录
+
+```ts
+// 完成通知：每会话一条；只由原生主视图确认或通知点击推进。
+interface CompletionAck { sessionId: string; sourceSeq: number }
+// 提问／审批通知：保留原通知点击确认，按 ID 记录；面板隐藏不写入。
+interface DismissedRequest {
+  id: string; sessionId: string; kind: 'question' | 'approval';
+}
+type PeerMessage =
+  | { type: 'question-received'; id: string }
+  | ({ type: 'completion-confirmed' } & CompletionAck)
+  | ({ type: 'request-dismissed' | 'request-withdrawn' } & DismissedRequest);
+```
+
+- **完成确认压缩**：同会话只保存已确认完成事件的最大 sourceSeq，跳过不大于它的完成候选；更大的新回合不受影响。只是压缩已撤回的同类通知 ID，不增加阅读标准，也不成为 Host 通用已读状态。
+- **并发写入**：完成值用一把应用级短 Web Lock 包住“读旧值／取 max／写回”，广播写回后的 max，回调不等待网络。它不选主、不等待长期投递锁；防止两页写入倒序使确认值倒退。
+- **请求通知确认**：仅保留既有通知点击消费行为，按 ID 单独存键并幂等写入；普通查看／隐藏卡片不写确认、不关通知，也不清 receipt。请求仍 pending 时保留已有点击确认，不按短 TTL 清理；权威结束后先完成物理关闭，再清该 ID 记录。
+- **不做额外 GC**：不为完成事件逐条积累 tombstone，不引入重放证明、跨页回收屏障、预算协商或自定数量阈值。完成记录按会话按需读取；请求记录随现有 pending 生命周期清理。
+- **复用通信**：沿用 BroadcastChannel／storage。统一 `ns=notify-web:v4:${basePath}`；通道为 `${ns}:events`，短写锁为 `${ns}:confirm`，与长期投递锁不同。数据分别用 completion＋sessionId、dismiss＋ID、receipt＋ID 存键，ID 编码由 state 模块统一处理。消息不重复携带 sender、base、时间和 epoch。
+- **动作顺序**：写确认 → 广播 → 关闭，即使不是 leader 也执行。存储失败只在这一入口诊断，仍尝试当前关闭；不能宣称重开防复活通过。广播缺失时读取共享确认仍应生效。
+
+进入主视图时同时处理该会话已知候选和实际存在的完成通知；主视图内收到候选则确认其 sourceSeq。先阅读、候选后到时，用已观察的持久完成事件推进同一记录。不得以数据 retain、无点或任意最后事件序号推进。
+
+### 4.4 守护集中在三个边界
+
+| 边界 | 必要判断 | 不再重复做 |
+|---|---|---|
+| 输入 | 网络／本地存储／广播入口统一解码；检查版本、必要字段、ID 归属、源 seq 安全整数 | 内部函数不再次校验整份对象，不自创身份长度／配额限制 |
+| 实际投递 | 现有串行队列中，最后一个准备 await 后、调用通知 API 前检查：仍持锁、receipt 齐备、未确认、请求仍有效；已有同 tag 则幂等跳过 | 不在收候选、入队、适配器和 Worker 各复制一套判定 |
+| 异步完成／恢复 | show 完成后只检查期间是否确认／结束；恢复先有效 sync、关闭失效项，再放行候选 | 不因初始空 pending 清全部通知，不加重放证据协议 |
+
+show 成功后才记 seen，失败不吞掉候选，沿现有重连／pageshow 路径重试。正常释放 leader 锁前排空已启动的显示队列；连接回调由同一 generation／AbortController 管理，不在每层携带一套代次。
+
+**单纯失去 leader 或关页不关闭仍有效的持久通知。** 只有确认／业务结束才关闭；关闭不存在的 ID 是幂等操作。所有页可关闭，但只有当前 leader 可发起 show。
+
+### 4.5 运行时执行流程图
+
+```mermaid
+flowchart TD
+  I["入口统一解码"]
+  Q["leader 收集候选和 receipt"]
+  P["队列内完成注册／同 tag 查询"]
+  G{"唯一显示检查通过？"}
+  N["暂存或跳过，不显示"]
+  S["显示一条通知"]
+  R{"显示期间已确认或业务结束？"}
+  C["精确关闭该通知"]
+  K["保留持久通知，成功后记 seen"]
+  I --> Q
+  Q --> P
+  P --> G
+  G -->|否| N
+  G -->|是| S
+  S --> R
+  R -->|是| C
+  R -->|否| K
+```
+
+receipt 到达或恢复完成后可重新尝试暂存候选；API 失败由现有错误／重连路径处理，不新增后台重试系统。
+
+### 4.6 模块协作时序
+
+#### 同一 legacy 提问只显示一次
+
+```mermaid
+sequenceDiagram
+  participant H as legacy 源
+  participant G as Remote
+  participant A as 页 A
+  participant B as leader B
+  participant P as 通知适配器
+  H->>H: 登记共享 ID
+  H->>G: next，不等答案
+  G-->>A: 请求＋元数据
+  A->>A: 立即 next
+  A-->>B: receipt(ID)
+  G-->>B: 请求＋元数据
+  B->>B: next，记 receipt
+  H-->>B: SSE show(ID)
+  Note over G,B: 请求与 SSE 可反序到达
+  B->>P: 入现有队列
+  P->>P: 唯一显示检查
+  P-->>B: 已显示／已存在
+```
+
+#### 任意页阅读完成会话
+
+```mermaid
+sequenceDiagram
+  participant UI as 原生 UI
+  participant O as UI 观察器
+  participant S as 本地状态
+  participant B as 其他页
+  participant P as 通知适配器
+  UI-->>O: mainView 阅读完成会话
+  O->>S: 完成 max sourceSeq
+  S-->>B: 广播确认
+  O->>P: 精确关闭，不要求持锁
+  B->>B: 后续 show 读取确认
+  B->>P: 关闭本页句柄
+```
+
+本图仅确认完成通知，不把进入会话、查看／隐藏问题等同回答。提问／审批按 Host 真正结束撤回；原有通知点击行为不变。
+
+#### Host 业务真正结束
+
+```mermaid
+sequenceDiagram
+  participant H as 业务来源
+  participant B as leader
+  participant P as 通知适配器
+  participant S as 本地状态／各页
+  H-->>B: withdraw(ID)
+  B->>B: 从有效请求移除
+  B->>P: 排队 close(ID)
+  P-->>B: 关闭完成
+  B->>S: 广播结束，清该 ID 记录
+  Note over H,S: 前台超时／单页断线不是终态
+```
+
+来源为现有审批决定／问题结束投影，或 legacy Host waterfall finally；不另建持久终态日志。
+
+#### leader 接管与恢复
+
+```mermaid
+sequenceDiagram
+  participant O as 旧 leader
+  participant N as 新 leader
+  participant H as Host SSE
+  participant S as 本地状态
+  participant P as 通知适配器
+  O->>O: 停止消费／排空队列
+  O-->>N: 释放／接管 Web Lock
+  N->>H: 既有游标重连
+  H-->>N: sync，pending＋replay
+  N->>S: 读取相关确认
+  N->>P: 先关闭确认／失效项
+  N->>N: 再尝试有效候选
+```
+
+### 4.7 升级与点击
+
+Host 重启并刷新全部标签页；旧页被 426／options.version 拦住。不承诺混用旧页、旧匿名回调尚未退出时的单通知保证。
+
+持久通知仍使用 `{id,sessionId}`，不重排为 ref／detail；Worker 选页和消息参数保持不变。接收页或新页解析现有点击参数后，先记录对应完成／请求确认，再恢复投递与跳转。通信回执不是阅读或跳转成功证明。无法可靠识别的旧匿名 ID 保留并诊断，不猜测批量清理。
+
+## 5. 开发拆分与执行顺序
+
+| 任务 | 开发动作及出口 | 状态 |
+|---|---|---|
+| D0 接入验证 | 三页验证标准 legacy 身份传输／回答取消；确认不改变原生处理与返回 | 审查及三方验证通过，待正式提交对账 |
+| D1 最小协议 | 保留旧字段，新增 legacy 分支；集中 ID／输入解码；约定两类确认和短写锁 | 待实施 |
+| D2 单通知 | 接入 Host legacy 来源、receipt 和现有 leader；删除直接 show，覆盖 PTC／无限等待 | 待实施 |
+| D3 精确撤回 | 实现 state、UI observer、显示前后判断和有效 sync 对账；复用原适配器队列 | 待实施 |
+| D4 验收 | L1–L3、固定包 L4/L5、三页真实 UI 和 OS 通知；实现 commit 回写本文 | 待执行 |
+
+隐藏仍可回答时保持通知，不再需要 hide 接入分支；不改宿主、不替换提问 UI。拟新增文件仅为第 4.1 节三项，其余修改已有入口。
+
+### 5.1 每个里程碑的协作与提交约定
+
+主 Agent 固定目标、基线、字段和验收 → `deepseek-official/deepseek-flash`／max 实现验证 → `openai-codex/gpt-6.1-sol`／high 独立按 code-review-and-quality 审查并给修复方案 → DeepSeek 修复验证 → GPT 复审 → 主 Agent 核对最终差异与必要测试 → commit。无问题不强行制造修复轮次，不因可选风格意见阻塞。
+
+修复方案写清触发／错误路径、改后流程、步骤和回归用例；协议变化逐字段写类型、必选性、语义／来源、读写方和兼容影响。实现与审查串行，主 Agent 不代写实现；相关记录只回写本文。仅提交本里程碑相关改动，不混入已有 CI 文档，不自动 push、安装到日常 profile 或重启日常 DSH。
+
+### 5.2 D0 落地任务与验收对象
+
+- **基线**：`cdaebe1b54b66d5571df43b692355ed8d94a9881` 加本文已确认需求；工作区原有 CI 文档改动保留，不纳入候选。D0 只扩充测试，不修改生产通知协议或直接实现后续功能。
+- **路径**：沿现有通知 L5 和 web-hello fixture，执行真实 SDK 默认 legacy 工具 → Host prepend waterfall 附加元数据 → 原生 Remote → 三页 early observer 原样记录并立即 next → 原生 UI 回答／取消 → Host 得到真实结果。不得伪造 Remote 或绕过原生回答器。
+- **字段**：原生请求测试附加 `__notifyWeb={protocol:4,hostEpoch,requestId}`；hostEpoch 是本次 fixture 激活 UUID，requestId 是每次调用新 UUID。三页记录实际收到的元数据及 `wait.callId`（legacy 应缺失），不把 Host 预期值写成页面收讫值。不保存正文或真实用户数据。
+- **检查**：同调用三页同身份、连续不同调用不同身份；标准请求可附加且字段跨传输保留；真实答案正确返回；原生取消真实结束，错误／返回值不因观察器改变。只展示传输能力，不能计为 A1 单通知或 A11 原生弹窗已通过。
+- **实现范围**：[Host fixture](<../test/fixtures/common/web-hello/index.js>)、[Client fixture](<../test/fixtures/common/web-hello/client.js>)、新增包内 fixture 辅助文件及必要打包清单；[L5 入口](<../test/src/plugins/notify-web/l5/web-l5.ts>)以小改动调用独立用例辅助模块；同步[受信清单](<../test/contracts/l5-suites.v2.json>)。不新增测试运行器，不改 CI 编排，不弱化原有检查。
+- **验证**：`node scripts/dev.mjs build --check`、`node scripts/dev.mjs test`、`node scripts/dev.mjs l5 --suite notify-web --test-browser chromium`。使用受管独立 profile／合成会话；通知 API 桩只用于隔离，不视为系统实机通知。实际命令、报告和候选差异由实现者返回，主 Agent 及 reviewer 按职责复核。
+- **失败出口**：元数据未穿透则停止推进 D1／D2，报告真实断点和替代方案；不改本体、不改工具模式、不退回各页随机 ID 弹窗。当前未获得本阶段通过结论。
+
+### 开发执行流程图
+
+```mermaid
+flowchart TD
+  A["获得实施授权"]
+  I["D0：legacy 标准路径实证"]
+  P["D1：最小协议与状态"]
+  S["D2：接入单点投递"]
+  R["D3：阅读与业务撤回"]
+  V["D4：自动化、固定包与 OS 验收"]
+  F["全部必要项与实现提交对账后完成"]
+  A --> I
+  I --> P
+  P --> S
+  S --> R
+  R --> V
+  V --> F
+```
+
+## 6. 接入门槛与未决事项
+
+**M0-A：D0 真实 SDK 实证已通过。** 标准 rc.5 默认 legacy 路径在 next 前附加的命名空间字段原样送到三页；同调用同 ID、两次调用不同 ID／同 epoch，答案和取消错误保持原语义。见第 8 节作者、独立审查及主复核证据；生产适配仍属 D1／D2。正式入口只处理字段冲突或不可附加失败，保留原生 next 并诊断，不为任意外部冻结／复用对象设计通用修复；不能退回各页随机 ID 直接 show。
+
+**隐藏规则已闭合。** 2026-12-06 用户明确确认“只隐藏、仍可回答”按未回答处理，并选择保留系统通知；以此替代此前“隐藏也撤通知”的规则。本轮不开发原生隐藏事件、不改 DSH 本体或替换问题 UI。
+
+默认 legacy 关卡若取消 Host waterfall，就按真实结束撤回。带 callId 问题只隐藏或前台超时后仍可回答，都保留通知。单页断线／abort 不能自行当作全局结束，仍以 Host 真正结束为准，也不得因本页收尾删除共享 receipt。
+
+## 7. 验收要求
+
+本轮必要验收 **全部未执行**；不把已有机制调研计为新功能通过。
+
+| 项 | 可观察预期 | 验证方式 |
+|---|---|---|
+| A1 同一问题 | 三页同调用一条通知，带／无 callId、PTC、timeout:-1 均覆盖 | L3；真实 DSH L5 |
+| A2 同一审批 | 三页仅一条，允许／拒绝后撤回，重连不重复 | L3；L5 审批服务 |
+| A3 不同请求 | 同会话两次独立调用／审批分别提醒，处理其一只撤其一 | L3 并发；L5 |
+| A4 主视图确认 | 不点通知进入目标会话即撤回；先阅读后候选／已经在主视图也有效，不加焦点门槛 | L3；L5 真导航 |
+| A5 隐藏仍待答 | 只隐藏／收起且仍可回答就保留通知；无点、刷新、遮挡、retain 也不冒充回答或请求结束 | L3；L5 原生卡片隐藏／重开 |
+| A6 非 leader | 任意页阅读完成、实际回答／取消或决定均生效；只隐藏不清通知，并发确认值不倒退 | L3 交错；L5 多页 |
+| A7 精确性 | 不跨会话／请求／未来回合误清；隐藏后继续回答同一问题，不追加通知，实际结束才撤 | L3 身份；L5 新回合／隐藏后回答 |
+| A8 异步收敛 | 准备／show 期间撤回、先终态后展示、API 失败均收敛；单纯退出 leader 不误关有效持久通知 | L3 Promise；L5 |
+| A9 恢复 | 关页、接管、刷新／重连／epoch reset／seen 过期不复活；active 请求确认保留，结束后关闭再清理 | L3 状态／时钟；L5 |
+| A10 接入升级 | M0-A 真实成立；不改宿主或提问 UI，原回答取消不变；非法输入入口拒绝，旧页拦截／旧 Worker 可点击 | 类型；L3–L5；固定包 |
+| A11 系统通知 | 真正只提示一次；读完成、实际回答／取消／决定后对应通知消失；仅隐藏仍待答时通知保留 | OS／浏览器／包版本实机记录 |
+| A12 无回归 | 完成 gate、点击选页、文案／开关、持久化及其他会话保持原行为 | L1–L3；L5；固定包 |
+
+```sh
+node scripts/dev.mjs build --check
+node scripts/dev.mjs test
+node scripts/dev.mjs l4
+node scripts/dev.mjs l5 --suite notify-web --test-browser chromium
+```
+
+扩展[通知 L3](<../test/src/plugins/notify-web/l3/notify-web-client.test.ts>)、[通知 L5](<../test/src/plugins/notify-web/l5/web-l5.ts>)并同步[受信清单](<../test/contracts/l5-suites.v2.json>)。只用合成会话／独立 profile；API 桩不替代 A11，缺锁兼容不在本轮。
+
+## 8. 已有调研与本轮结果
+
+| 调研 | 可复用结论 | 证据 |
+|---|---|---|
+| DSH rc.5 隔离 Chromium 观察 | 阅读／问题 hide 可只改变本页圆点；实际回答后双页收敛，多审批按身份分别撤回 | [运行报告](<../.tmp/status-dot-probe-20261206/runs/run-mXh7sU/report.json>)、[状态与 SSE](<../.tmp/status-dot-probe-20261206/runs/run-mXh7sU/artifacts/results.json>) |
+| 当前 Client 可控复现 | 唯一 leader 下三页无 ID 提问 3 条，带 ID 提问／完成各 1 条 | [复现结果](<../.tmp/notify-multitab-diagnosis/results.json>) |
+
+这些仅证明旧机制与缺口，不是日常请求抓包或新功能／原生通知验收。临时证据失效不能据此新增通过结论。实施保持最小设计：不整体重排消息，不引入投递证明／复杂回收或重复守护；核心需求及全部必要业务验收保留。
+
+### 当前实施记录
+
+2026-12-06 D0（代码尚未正式提交）：
+
+- 主 Agent 冻结基线与既有 CI 文档改动，细化第 5.2 节；Flash／max 已实现测试专用身份和三页真实 SDK 用例。生产插件未改、SSE 仍为 3，测试标记 4 不是协议上线。
+- 作者 `build --check`、L1–L3 和通知 L5 最终通过；[作者 L5 报告](<../.tmp/l5/run-UKUhv8/report.json>)及[三页身份／回答／取消证据](<../.tmp/l5/run-UKUhv8/suites/notify-web/run-zWDZYo/artifacts/fixture/legacy-question-identity-three-tabs/legacy-question-identity.json>)证明：同调用三页同 ID、两次调用不同 ID／同 epoch、legacy 无 wait，真实答案与 ASK_CANCELLED 原样返回。
+- 合约一致性要求同时追加[旧受信策略](<../test/contracts/verification-policy.v1.json>)及[报告 L3 样本](<../test/src/common/l3/verification-reports.test.ts>)中的检查名。作者首次 L3 因样本未同步失败，修正仅追加列表后 396 项中 395 通过、1 既有 skip，未放宽验证器。
+- GPT-6.1 Sol／high 已独立按五轴审查，Approve／零必修。对象为[隔离候选指纹](<../.tmp/notify-d0-review-ZC39DE/.tmp/candidate-manifest.json>)所载 `f3b1201b5973e0b4ec6b0e3c470abc3d8c258ae7`；该 ref 只在临时审查克隆，不是本仓库实现提交。[干净候选 L5](<../.tmp/notify-d0-review-ZC39DE/.tmp/l5/run-qQksq6/report.json>)通过；反转 Client metadataPresent 判断后，前五个旧检查通过、新增用例在 assertReceipt:96 准确失败，见[变异结果](<../.tmp/notify-d0-review-ZC39DE/.tmp/l5/run-zcjwCI/suites/notify-web/run-SvseSJ/artifacts/fixture/results.json>)。变异已恢复，[标准 L5 复绿](<../.tmp/notify-d0-review-ZC39DE/.tmp/l5/run-DeQiWx/report.json>)，候选源码干净。
+- 主 Agent `build --check` 通过；最终 `test` 与通知 L5 均退出 0：396 项中 395 通过／1 既有 skip，L5 baseline 与 11 个 fixture 检查全过，见[主复核报告](<../.tmp/l5/run-Lmj0fi/report.json>)。审查副本与主复跑都曾在测试启动前遇到 Corepack 入口发现错误；已核对离线探针和已准备的 pnpm 11.28.5，使用受支持的 `--pnpm-script <已核验入口>` 复跑；未改工具链或断言。
+- D0 不代表 A1 单通知或 A11 OS 实机验收；D1+ 未实施。D2 接入生产来源时，fixture 应转为只读观察生产身份，避免试验与生产两处写入命名空间。
+
+## 9. 下一步
+
+2026-12-06 用户已授权开始，按 D0–D4 与第 5.1 节分工推进；当前先实施 D0。hide 不再是接入依赖，不改宿主或原生问题 UI。当前尚无实现提交，未安装到日常 profile、未重启或推送；每个里程碑审查及必要验证通过后才提交并回写真实 SHA，整轮全过才标完成。
