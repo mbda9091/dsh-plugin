@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { PtcExecutor } from '@deepseek-ai/dsh-tool-executor-ptc'
 import { apply as applyAskUser } from '@deepseek-ai/dsh-tool-ask-user'
 import { registerCompletionFixture } from './completion.js'
-import { attachQuestionIdentity, createQuestionIdentity, summarizeError, summarizeToolBatch } from './identity.js'
+import { detachQuestionMetadata, summarizeError, summarizeToolBatch } from './identity.js'
 
 export const name = 'web-hello'
 export const inject = ['connection', 'sessions', 'agents', 'llm', 'goals', 'subagents']
@@ -12,16 +12,13 @@ export function apply(ctx) {
   registerCompletionFixture(ctx)
   const seeded = new Set()
   const questions = new Map()
-  // One activation epoch for every fixture-minted legacy question identity.
-  const hostEpoch = randomUUID()
   // Hold forwarding at the Host boundary, then delegate to the real Client card.
+  // The production notify-web hook owns the shared identity; this fixture only
+  // retains the real request object so question-result can report what it saw.
   ctx.on('user-questions/request', async (request, next) => {
     const pending = questions.get(request.agent?.session.id)
     if (!pending) return next()
-    // D0 probe: attach only to a deliberate legacy question call, before next().
-    if (pending.identity !== undefined) {
-      pending.attached = attachQuestionIdentity(request, pending.identity)
-    }
+    pending.request = request
     pending.started()
     const abort = () => pending.release()
     request.signal?.addEventListener('abort', abort, { once: true })
@@ -65,8 +62,7 @@ export function apply(ctx) {
         let release, started
         const gate = new Promise(resolve => { release = resolve })
         const ready = new Promise(resolve => { started = resolve })
-        const identity = action === 'question' ? createQuestionIdentity(hostEpoch) : undefined
-        const pending = { gate, release, started, controller, identity, attached: undefined }
+        const pending = { gate, release, started, controller, request: undefined }
         questions.set(sessionId, pending)
         // The executor commits tool/call and tool/result; no synthetic notification intent.
         try {
@@ -82,7 +78,6 @@ export function apply(ctx) {
                 : args) }],
           })
           await Promise.race([ready, pending.execution.then(result => { throw new Error(`ask tool did not reach the answerer: ${JSON.stringify(result)}`) })])
-          if (identity !== undefined) payload = { ok: true, request: pending.attached ?? identity }
         } catch (error) {
           questions.delete(sessionId)
           return Response.json({ error: String(error) }, { status: 500 })
@@ -96,8 +91,11 @@ export function apply(ctx) {
         if (!pending) return new Response('question missing', { status: 404 })
         let outcome
         try { outcome = summarizeToolBatch(await pending.execution) } catch (error) { outcome = { isError: true, rejected: true, error: summarizeError(error) } }
+        // Report the metadata the real production hook attached to this
+        // request; never mint or forward an expected identity from the fixture.
+        const request = detachQuestionMetadata(pending.request)
         questions.delete(sessionId)
-        return Response.json({ ok: true, outcome })
+        return Response.json({ ok: true, outcome, request })
       } else if (action === 'answer') {
         const pending = questions.get(sessionId)
         if (!pending) return new Response('question missing', { status: 404 })

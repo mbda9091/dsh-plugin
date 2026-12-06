@@ -1,8 +1,8 @@
 # notify-web 跨标签页单通知与状态对齐撤回方案（v0.7）
 
-> 完成：否。状态：实施中；D0 已提交，进入 D1 最小协议与确认状态。隐藏仍可回答时保留通知，无需原生 hide 接入。
+> 完成：否。状态：实施中；D0／D1 已提交，进入 D2 共享请求单点投递。隐藏仍可回答时保留通知，无需原生 hide 接入。
 > 更新日期：2026-12-06（Asia/Shanghai）。完成日期：—。归档：未归档。
-> 实现 commit：D0 `bdf2e4d6d6bfd46d2e175a7ebe359d8562d48458`；D1 未提交，生产投递链尚未改接。
+> 实现 commit：D0 `bdf2e4d6d6bfd46d2e175a7ebe359d8562d48458`；D1 `08769fb435e22ea87409845482fa0703aeb5df19`；D2 未提交。
 > 调研基线：`cdaebe1b54b66d5571df43b692355ed8d94a9881`；notify-web 2.3.1、DSH 0.2.2-rc.5。
 > 验收基线：D0 接入／D1 模块局部证据见第 8 节；A1–A12 完整功能验收尚未完成。
 
@@ -258,8 +258,8 @@ Host 重启并刷新全部标签页；旧页被 426／options.version 拦住。�
 | 任务 | 开发动作及出口 | 状态 |
 |---|---|---|
 | D0 接入验证 | 三页验证标准 legacy 身份传输／回答取消；确认不改变原生处理与返回 | 通过并提交 `bdf2e4d` |
-| D1 最小协议 | 保留旧字段，新增 legacy 分支；集中 ID／输入解码；约定两类确认和短写锁 | 复审及三方验证通过，待正式提交对账 |
-| D2 单通知 | 接入 Host legacy 来源、receipt 和现有 leader；删除直接 show，覆盖 PTC／无限等待 | 待实施 |
+| D1 最小协议 | 保留旧字段，新增 legacy 分支；集中 ID／输入解码；约定两类确认和短写锁 | 通过并提交 `08769fb` |
+| D2 单通知 | 接入 Host legacy 来源、receipt 和现有 leader；删除直接 show，覆盖 PTC／无限等待 | 独立审查及三方验证通过，待正式提交对账 |
 | D3 精确撤回 | 实现 state、UI observer、显示前后判断和有效 sync 对账；复用原适配器队列 | 待实施 |
 | D4 验收 | L1–L3、固定包 L4/L5、三页真实 UI 和 OS 通知；实现 commit 回写本文 | 待执行 |
 
@@ -293,6 +293,16 @@ Host 重启并刷新全部标签页；旧页被 426／options.version 拦住。�
 - **验证**：独立 L3 验证 canonical ID／malformed 帧和消息、无 seq legacy、每会话 max 及两页反序写入、只读一个会话不误清其他、点击确认独立于 receipt、记录保留直到显式结束清理、广播／storage 与失败诊断。测试直接运行模块真实代码；如需打包浏览器 helper，复用 `resolveEsbuild` 和原生 esbuild CLI 在临时目录构建，不加生产测试后门或新运行器，不为测试扩大 Host DOM 类型环境。
 - **检查命令**：`node scripts/dev.mjs build --check`、`node scripts/dev.mjs test`、通知 L5 回归；若 Corepack 再出现已记录问题，可用已核验系统 pnpm 11.28.5 的支持参数。结果仍经独立 GPT 审查／必要变异验证，再由主 Agent 最终核对和提交；不把独立 state 测试计为 UI 撤回／OS 验收通过。
 
+### 5.4 D2 落地任务与阶段出口
+
+- **基线／边界**：`08769fb435e22ea87409845482fa0703aeb5df19`。新增包内 `src/legacy-questions.ts`；连接 Host／Client／protocol 及必要测试与 fixture。不开 UI observer，不改共享完成 gate、原生问题 UI 或日常 profile；统一最终异步守护、完整确认／close 后清理和恢复对账仍在 D3，不提前宣称通过。
+- **Host 来源**：使用真实 `user-questions/request` global prepend waterfall，按现行根 Agent、开关与题目 `intent.kind === 'approval'` 过滤。有 `wait.callId` 时仍走既有持久问题来源；否则每次调用新 UUID requestId，hostEpoch 复用本次 SSE 激活 epoch。入口附加可枚举 `__notifyWeb`，登记按完整 ID 的 pending，再同步 next；next 后可发候选，真正返回／抛错后发该 ID withdraw，答案与异常原样保留。不可按 sessionId 只留一个请求、按正文猜身份或伪造持久 seq。字段冲突／不可附加只在此处诊断并保留原 next，不另造异常对象修复层。
+- **汇合与协议**：legacy subscribe／snapshot 并入现有 broadcast／pending／replay，结构不重排。统一激活 protocol 4、v4 decoder、状态／选主 namespace；旧页协议 3 返回 426，错误游标 400。options 提供已有 replayWindowMs 供 seen 不早于 Host 窗口失效，不新增用户配置；保留首次连接不补历史完成。现有无 receipt 的工具候选可保留，不能按顶层 schema／wait.timed 猜删，否则会伤 PTC／timeout:-1。
+- **Client 收讫**：early observer 先同步原 next，不等权限、HTTP 或答案。保留真实 owner／request，删除每页随机通知身份。已知 scope sessionId 配上 wait.callId 或合法 metadata 生成唯一 ID，才通过 D1 state 记 receipt；不能收到请求就直接 show。单页 settle／abort／隐藏不撤全局请求、不清 receipt；没有合法共享身份不退回随机 show。开关走统一有效 options／Host 候选，不为每题再建直接投递分支。
+- **投递路径**：legacy 与 identified question 共用候选＋receipt＋现有 leader／seen。删除 legacy 绕过 leader 的支路及旧 receipt 数组／通道重复实现；沿用原通知文案、开关及点击选页。实际注册／getNotifications 后最后守护及跨页确认接线交 D3；本阶段至少证明正常三页同请求只有一次 API 投递，业务终态沿原 close 链路，不能在尚未物理关闭时提前 forget。
+- **fixture 身份单写**：删除 D0 fixture 的身份生成／注入，只捕获真实 Host 请求供完成后核对。早期 question 启动响应可仅 ok；question-result 在原 outcome 外附真实收到的 metadata。三页验证先各自记录原始 metadata、彼此比较，再与 Host 完成结果核对，不从 Host 期望填页面。这样无需新增调试路由，也不与生产 hook 争写命名空间。
+- **验证出口**：独立 L3 覆盖 Host 同一请求身份／真实终态、两个并存独立请求及异常不变；Client 先候选后 receipt／先 receipt 后候选、三页唯一投递、无随机旁路、PTC 与 timed timeout:-1。扩充原真实三页身份 L5 检查，累计 API show 数应为每调用 1、两调用 2；保持实际回答／取消保真。必要同步既有受信清单而不弱化断言。执行 build --check、test、L4 与 notify L5；系统层仍是 stub，A11 不预填。实现结果按第 5.1 节审查／返修／复审／主验证后提交。
+
 ### 开发执行流程图
 
 ```mermaid
@@ -319,6 +329,8 @@ flowchart TD
 **隐藏规则已闭合。** 2026-12-06 用户明确确认“只隐藏、仍可回答”按未回答处理，并选择保留系统通知；以此替代此前“隐藏也撤通知”的规则。本轮不开发原生隐藏事件、不改 DSH 本体或替换问题 UI。
 
 默认 legacy 关卡若取消 Host waterfall，就按真实结束撤回。带 callId 问题只隐藏或前台超时后仍可回答，都保留通知。单页断线／abort 不能自行当作全局结束，仍以 Host 真正结束为准，也不得因本页收尾删除共享 receipt。
+
+**A11 环境预检（不算实机验收）**：执行端为 Linux／WSL2＋WSLg，有显示与 session bus；只读 DBus 查询显示当前无 `org.freedesktop.Notifications` owner，activation 列表也无该服务。没有启动／安装桌面服务；此结果不能外推为用户 Windows 浏览器不支持通知。现有隔离 Chromium L5 仍使用 API stub，后续必须单独核验真实浏览器／系统通知的出现与撤回，必要时请用户参与观察，不以预检或 Mock 代替。
 
 ## 7. 验收要求
 
@@ -379,8 +391,12 @@ D1 第一轮独立审查：Request changes，2 Required／0 Critical，候选为
 
 D1 Flash 返修结果：两项 Required 已修改并完成作者验证，等待同一 GPT 复审。传输改为双路发送／接收、dispose 双路清理；新增 4 项混合／失败方向与 3 项 cold-cache／锁回调读取检查，未改 max 生产算法或字段。作者 `build --check`、`test`（429 项中 428 通过、1 既有 skip）及[通知 L5](<../.tmp/l5/run-HFma6p/report.json>)退出 0；反转 stored-max 条件被新增 3 项[准确杀死](<../.tmp/d1-fix-evidence/mutation-state-cold.log>)，已恢复。生产协议仍 3，候选未提交。
 
-D1 复审与主复核：GPT 对返修候选 `15982c2d43955a2cbedd0900bb58f5dbb9bb3350` Approve，原 2 Required 全关闭、无新意见。独立 [33 项模块检查复绿](<../.tmp/notify-d1-review-hyZGxx/.tmp/review-r2-restored-l3.log>)；恢复单路发送被正式混合用例[准确杀死](<../.tmp/notify-d1-review-hyZGxx/.tmp/review-r2-mutation-transport.log>)，反转 stored-max 被正式 3 项[准确杀死](<../.tmp/notify-d1-review-hyZGxx/.tmp/review-r2-mutation-max.log>)；变异均恢复。主 Agent 最终 `build --check`／`test`／通知 L5 均退出 0，429 项中 428 通过、1 既有 skip，baseline＋11 fixture 全过，见[主复核报告](<../.tmp/l5/run-cpDJkS/report.json>)；源码与复审指纹一致。等待正式提交，不把预备模块通过计为 D2／D3 或 OS 完成。
+D1 复审与主复核：GPT 对返修候选 `15982c2d43955a2cbedd0900bb58f5dbb9bb3350` Approve，原 2 Required 全关闭、无新意见。独立 [33 项模块检查复绿](<../.tmp/notify-d1-review-hyZGxx/.tmp/review-r2-restored-l3.log>)；恢复单路发送被正式混合用例[准确杀死](<../.tmp/notify-d1-review-hyZGxx/.tmp/review-r2-mutation-transport.log>)，反转 stored-max 被正式 3 项[准确杀死](<../.tmp/notify-d1-review-hyZGxx/.tmp/review-r2-mutation-max.log>)；变异均恢复。主 Agent 最终 `build --check`／`test`／通知 L5 均退出 0，429 项中 428 通过、1 既有 skip，baseline＋11 fixture 全过，见[主复核报告](<../.tmp/l5/run-cpDJkS/report.json>)；源码与复审指纹一致。正式提交 `08769fb435e22ea87409845482fa0703aeb5df19`，提交前安全扫描 8 文件零发现；不把预备模块通过计为 D2／D3 或 OS 完成。
+
+D2 作者结果（候选未提交，待独立审查）：已接通生产 legacy Host 来源、v4 codec／namespace、D1 receipt 与既有 leader，并移除各页随机身份／直接 show；fixture 改为只观察生产身份。作者 build --check、test（434 项中 433 通过、1 既有 skip）、[L4](<../.tmp/l4/run-3pyZnM/report.json>)及[通知 L5](<../.tmp/l5/run-qHhhTj/report.json>)退出 0。真实三页[原始收讫／投递账本](<../.tmp/l5/run-qHhhTj/suites/notify-web/run-sjESMF/artifacts/fixture/legacy-question-identity-three-tabs/legacy-question-identity.json>)记录同调用共享身份、两调用不同 ID，API show 计数 1→2、各只一页投递，真实答案／ASK_CANCELLED 后相应通知关闭。候选源码已启用协议 4，不代表已安装日常 profile；D3 的主视图／点击全局确认、最终异步守护、完整恢复与关闭后清理尚未实现，A11 仍未执行。
+
+D2 独立审查与主复核：GPT 对 `0a14db2e1b12477ce57d291f7c8a7207faeac72b` Approve，0 Critical／Required、1 条原因注释 Nit，不要求必修返工。独立 test 恢复后 434／433 通过／1 既有 skip，[L5](<../.tmp/notify-d2-review-NuYaQE/.tmp/l5/run-RDvL5s/report.json>) baseline＋11 全过；固定 requestId 被新增并存请求[准确杀死](<../.tmp/notify-d2-review-NuYaQE/.tmp/review-mutation-id.log>)，反转 receipt 被新增 join [准确杀死](<../.tmp/notify-d2-review-NuYaQE/.tmp/review-mutation-receipt.log>)。独立首次 test 遇既有 Corepack entry 问题，离线核实后以受支持 pnpm-script 重跑；未改工具链。主最终 build --check／test（434／433／1 skip）／[L4](<../.tmp/l4/run-U15G8E/report.json>)／[L5](<../.tmp/l5/run-216TbD/report.json>)均退出 0，源码匹配审查指纹，待正式提交。Nit 仅是 legacy 缺的是原生请求的 callId 对应关系，不是执行器未写 tool/call，后续相关模块修改顺手更正；不扩大阶段范围。
 
 ## 9. 下一步
 
-D0 已完成并提交；当前按第 5.3 节实施 D1，继续遵循第 5.1 节分工。hide 不再是接入依赖，不改宿主或原生问题 UI。未安装到日常 profile、未重启或推送；每个里程碑审查及必要验证通过后才提交并回写真实 SHA，整轮全过才标完成。
+D0／D1 已完成并提交；当前按第 5.4 节实施 D2，继续遵循第 5.1 节分工。hide 不再是接入依赖，不改宿主或原生问题 UI。未安装到日常 profile、未重启或推送；每个里程碑审查及必要验证通过后才提交并回写真实 SHA，整轮全过才标完成。

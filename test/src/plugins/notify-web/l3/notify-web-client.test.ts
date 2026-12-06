@@ -57,8 +57,15 @@ interface ApprovalShow {
   readonly reason?: string
 }
 
+interface FakeChannelPeer {
+  onmessage: ((event: { data: unknown }) => void) | null
+}
+
+type FakeChannelBus = Map<string, Set<FakeChannelPeer>>
+
 interface FixtureOptions {
   readonly serviceWorker?: object
+  readonly channels?: FakeChannelBus
   readonly pageUrl?: string
   readonly openSessionError?: boolean
   readonly notifyOnQuestion?: boolean
@@ -73,8 +80,13 @@ interface FixtureOptions {
   readonly locks?: { request(name: string, options: { mode: 'exclusive' }, callback: () => Promise<void>): Promise<void> }
 }
 
+interface QuestionReceiptOptions {
+  readonly callId?: string
+  readonly metadata?: Record<string, unknown>
+}
+
 interface Fixture {
-  receiveQuestion(sessionId: string, callId?: string): { answer(): void; fail(error: Error): void; result: Promise<{ answers: [] }> }
+  receiveQuestion(sessionId: string, options?: QuestionReceiptOptions): { answer(): void; fail(error: Error): void; result: Promise<{ answers: [] }> }
   readonly client: {
     readonly inject: readonly string[]
     apply(ctx: unknown): void
@@ -216,7 +228,9 @@ function createFixture(options: FixtureOptions = {}): Fixture {
 
   const disposers: Array<() => void> = []
   type QuestionListener = (this: { sessionId: string }, request: {
-    questions: Array<{ id: string; question: string }>; wait?: { callId: string }
+    questions: Array<{ id: string; question: string }>
+    wait?: { callId: string }
+    __notifyWeb?: Record<string, unknown>
   }, next: () => Promise<{ answers: [] }>) => Promise<{ answers: [] }>
   let questionListener: QuestionListener | undefined
   const ctx = {
@@ -256,7 +270,12 @@ function createFixture(options: FixtureOptions = {}): Fixture {
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined
   const fetchImpl = async (input: URL | string, init: { signal: AbortSignal }): Promise<unknown> => {
     if (new URL(input).pathname.endsWith('/options')) return {
-      ok: true, json: async () => ({ version: 3, notifyOnQuestion: options.notifyOnQuestion ?? true }),
+      ok: true,
+      json: async () => ({
+        version: 4,
+        notifyOnQuestion: options.notifyOnQuestion ?? true,
+        replayWindowMs: 120_000,
+      }),
     }
     fetchUrls.push(String(input))
     const body = new ReadableStream<Uint8Array>({
@@ -280,6 +299,28 @@ function createFixture(options: FixtureOptions = {}): Fixture {
     navigator: { locks: options.locks, serviceWorker: options.serviceWorker },
     Notification: notification,
     localStorage,
+    BroadcastChannel: options.channels === undefined ? undefined : class FakeBroadcastChannel implements FakeChannelPeer {
+      onmessage: ((event: { data: unknown }) => void) | null = null
+      private readonly peers: Set<FakeChannelPeer>
+
+      constructor(name: string) {
+        let peers = options.channels?.get(name)
+        if (peers === undefined) {
+          peers = new Set()
+          options.channels?.set(name, peers)
+        }
+        this.peers = peers
+        peers.add(this)
+      }
+
+      postMessage(data: unknown): void {
+        for (const peer of [...this.peers]) if (peer !== this) peer.onmessage?.({ data })
+      }
+
+      close(): void {
+        this.peers.delete(this)
+      }
+    },
     fetch: fetchImpl,
     URL,
     TextEncoder,
@@ -309,13 +350,15 @@ function createFixture(options: FixtureOptions = {}): Fixture {
 
   let applied = false
   return {
-    receiveQuestion(sessionId, callId) {
+    receiveQuestion(sessionId, receiptOptions = {}) {
       assert.ok(questionListener, 'early Remote listener must be registered')
       let answer!: () => void
       let fail!: (error: Error) => void
       const next = new Promise<{ answers: [] }>((resolve, reject) => { answer = () => resolve({ answers: [] }); fail = reject })
       const result = questionListener.call({ sessionId }, {
-        questions: [{ id: 'q', question: 'A or B?' }], ...(callId ? { wait: { callId } } : {}),
+        questions: [{ id: 'q', question: 'A or B?' }],
+        ...(receiptOptions.callId === undefined ? {} : { wait: { callId: receiptOptions.callId } }),
+        ...(receiptOptions.metadata === undefined ? {} : { __notifyWeb: receiptOptions.metadata }),
       }, () => next)
       return { answer, fail, result }
     },
@@ -364,6 +407,10 @@ function createFixture(options: FixtureOptions = {}): Fixture {
 
 function approval(id: string, toolName: string, reason: string): ApprovalShow {
   return { type: 'show', kind: 'approval', id, sessionId: 'session-1', seq: 1, at: Date.now(), toolName, reason }
+}
+
+function legacyShow(id: string, sessionId: string, hostEpoch: string, requestId: string): Record<string, unknown> {
+  return { type: 'show', kind: 'question', id, sessionId, at: Date.now(), question: 'A or B?', hostEpoch, requestId }
 }
 
 async function waitFor(condition: () => boolean): Promise<void> {
@@ -428,7 +475,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     t.after(() => fixture.dispose())
     assert.doesNotThrow(() => fixture.apply())
     await waitFor(() => fixture.fetchUrls.length === 1)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 0, reset: false, pending: [approval('new:approval:1', 'test', 'test')], replay: [] })
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [approval('session-1:approval:1', 'test', 'test')], replay: [] })
     await waitFor(() => calls.length === 1)
   })
   it('keeps worker notifications on page exit, dedupes reopen and withdraws across owners', async t => {
@@ -447,7 +494,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     first.apply()
     await waitFor(() => first.fetchUrls.length === 1)
     const id = 'session-1:approval:keep'
-    const sync = { version: 3, epoch: 'e', seq: 0, reset: true, pending: [approval(id, 'test', 'test')], replay: [] }
+    const sync = { version: 4, epoch: 'e', seq: 0, reset: true, pending: [approval(id, 'test', 'test')], replay: [] }
     first.sendSync(sync)
     await waitFor(() => notifications.length === 1)
     first.emitWindow('pagehide')
@@ -459,7 +506,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     second.sendSync(sync)
     await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(notifications.length, 1, 'reopening must not show the same notification again')
-    second.sendUpdate({ seq: 1, update: { type: 'withdraw', kind: 'approval', id } })
+    second.sendUpdate({ version: 4, seq: 1, update: { type: 'withdraw', kind: 'approval', id, sessionId: 'session-1', seq: 1, at: Date.now() } })
     await waitFor(() => notifications[0]!.closed)
     assert.equal(second.notifications.length, 0, 'persistent path must not create page notifications')
     second.dispose()
@@ -474,54 +521,105 @@ describe('L3 notify-web client: SSE notifications', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(notifications.length, 1, 'click receipt survives reset even when old seen records expired')
   })
-  it('preserves a card rejection and withdraws its legacy notification', async t => {
-    const fixture = createFixture(); t.after(() => fixture.dispose())
-    fixture.apply()
-    const request = fixture.receiveQuestion('s')
-    await waitFor(() => fixture.notifications.length === 1)
-    const error = new Error('card cancelled')
-    request.fail(error)
-    await assert.rejects(request.result, value => value === error)
-    assert.equal(fixture.notifications[0]!.closed, true)
-  })
-  it('notifies a legacy request on receipt, passes the answer through, and closes on settlement', async t => {
+  it('joins a legacy candidate with its shared receipt and closes only on Host withdrawal', async t => {
     const fixture = createFixture(); t.after(() => fixture.dispose())
     fixture.apply()
     await waitFor(() => fixture.fetchUrls.length === 1)
-    const request = fixture.receiveQuestion('s')
-    await waitFor(() => fixture.notifications.length === 1)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 0, reset: true, pending: [], replay: [] })
+    const metadata = { protocol: 4, hostEpoch: 'legacy-epoch', requestId: 'legacy-request' }
+    const id = 's:question-request:legacy-epoch:legacy-request'
+    const request = fixture.receiveQuestion('s', { metadata })
     await new Promise(resolve => setImmediate(resolve))
-    assert.equal(fixture.notifications[0]!.closed, false, 'SSE cannot close a live request without a call ID')
-    fixture.emitWindow('pagehide')
-    assert.equal(fixture.notifications[0]!.closed, true)
-    fixture.emitWindow('pageshow')
-    await waitFor(() => fixture.notifications.length === 2)
-    request.answer()
-    assert.deepEqual(await request.result, { answers: [] })
-    assert.equal(fixture.notifications[1]!.closed, true)
+    assert.equal(fixture.notifications.length, 0, 'a Remote receipt alone must not show a notification')
+    fixture.sendSync({
+      version: 4, epoch: 'e', seq: 1, reset: false,
+      pending: [legacyShow(id, 's', 'legacy-epoch', 'legacy-request')], replay: [],
+    })
+    await waitFor(() => fixture.notifications.length === 1)
+    assert.equal(fixture.notifications[0]!.options.tag, `dsh-question:${id}`)
+    assert.equal(fixture.notifications[0]!.options.body, 'A or B?')
+    const error = new Error('card cancelled')
+    request.fail(error)
+    await assert.rejects(request.result, value => value === error)
+    assert.equal(fixture.notifications[0]!.closed, false, 'a single page settling is not a global terminal')
+    fixture.sendUpdate({
+      version: 4, seq: 2,
+      update: { type: 'withdraw', kind: 'question', id, sessionId: 's', at: Date.now(),
+        hostEpoch: 'legacy-epoch', requestId: 'legacy-request' },
+    })
+    await waitFor(() => fixture.notifications[0]?.closed === true)
   })
 
-  it('does not notify when a request settles before options arrive or questions are disabled', async t => {
-    for (const disabled of [false, true]) {
-      const fixture = createFixture({ notifyOnQuestion: !disabled }); t.after(() => fixture.dispose())
-      fixture.apply()
-      const request = fixture.receiveQuestion('s')
-      if (!disabled) request.answer()
-      await new Promise(resolve => setImmediate(resolve))
-      assert.equal(fixture.notifications.length, 0)
-      request.answer()
-      assert.deepEqual(await request.result, { answers: [] })
-    }
+  it('stores a leader candidate until its shared receipt arrives', async t => {
+    const fixture = createFixture(); t.after(() => fixture.dispose())
+    fixture.apply()
+    await waitFor(() => fixture.fetchUrls.length === 1)
+    const id = 's:question-request:late-epoch:late-request'
+    fixture.sendSync({
+      version: 4, epoch: 'e', seq: 1, reset: false,
+      pending: [legacyShow(id, 's', 'late-epoch', 'late-request')], replay: [],
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fixture.notifications.length, 0, 'an SSE candidate alone must not show a notification')
+    const request = fixture.receiveQuestion('s', {
+      metadata: { protocol: 4, hostEpoch: 'late-epoch', requestId: 'late-request' },
+    })
+    await waitFor(() => fixture.notifications.length === 1)
+    assert.equal(fixture.notifications[0]!.options.tag, `dsh-question:${id}`)
+    request.answer()
+    assert.deepEqual(await request.result, { answers: [] })
+  })
+
+  it('shows once when the leader receives another page legacy request and answer still passes through', async t => {
+    const storage = new Map<string, string>()
+    const channels: FakeChannelBus = new Map()
+    const follower = createFixture({ storage, channels, locks: { request: () => new Promise<void>(() => {}) } })
+    const leader = createFixture({ storage, channels })
+    t.after(() => follower.dispose())
+    t.after(() => leader.dispose())
+    follower.apply()
+    leader.apply()
+    await waitFor(() => leader.fetchUrls.length === 1)
+    const id = 's:question-request:cross-epoch:cross-request'
+    leader.sendSync({
+      version: 4, epoch: 'e', seq: 1, reset: false,
+      pending: [legacyShow(id, 's', 'cross-epoch', 'cross-request')], replay: [],
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(leader.notifications.length, 0)
+    const request = follower.receiveQuestion('s', {
+      metadata: { protocol: 4, hostEpoch: 'cross-epoch', requestId: 'cross-request' },
+    })
+    await waitFor(() => leader.notifications.length === 1)
+    assert.equal(leader.notifications[0]!.options.tag, `dsh-question:${id}`)
+    assert.equal(follower.notifications.length, 0, 'the non-leader page must not deliver')
+    request.answer()
+    assert.deepEqual(await request.result, { answers: [] })
+  })
+
+  it('does not notify from a request without a shared identity and preserves the answer', async t => {
+    const fixture = createFixture(); t.after(() => fixture.dispose())
+    fixture.apply()
+    const plain = fixture.receiveQuestion('s')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fixture.notifications.length, 0)
+    plain.answer()
+    assert.deepEqual(await plain.result, { answers: [] })
+    const invalid = fixture.receiveQuestion('s2', {
+      metadata: { protocol: 3, hostEpoch: 'x', requestId: 'y' },
+    })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fixture.notifications.length, 0)
+    invalid.answer()
+    assert.deepEqual(await invalid.result, { answers: [] })
   })
 
   it('remembers receipt before the SSE candidate arrives without notifying from the tool alone', async t => {
     const fixture = createFixture(); t.after(() => fixture.dispose())
     fixture.apply()
-    fixture.receiveQuestion('s', 'c')
+    fixture.receiveQuestion('s', { callId: 'c' })
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(fixture.notifications.length, 0)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 1, pending: [{
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 1, reset: false, pending: [{
       type: 'show', kind: 'question', id: 's:question:c', sessionId: 's', seq: 1, at: 1, question: 'Ready?',
     }], replay: [] })
     await waitFor(() => fixture.notifications.length === 1)
@@ -534,11 +632,11 @@ describe('L3 notify-web client: SSE notifications', () => {
     await waitFor(() => fixture.fetchUrls.length === 1)
     const question = { type: 'show', kind: 'question', id: 's:question:c', sessionId: 's',
       seq: 1, at: Date.now(), question: ' Which\n option? ' }
-    const sync = { version: 3, epoch: 'e', seq: 1, pending: [question], replay: [question] }
+    const sync = { version: 4, epoch: 'e', seq: 1, reset: false, pending: [question], replay: [question] }
     fixture.sendSync(sync)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(fixture.notifications.length, 0, 'tool events alone must not notify')
-    fixture.receiveQuestion('s', 'c')
+    fixture.receiveQuestion('s', { callId: 'c' })
     await waitFor(() => fixture.notifications.length === 1)
     assert.equal(fixture.notifications[0]?.title, '需要你的回复')
     assert.equal(fixture.notifications[0]?.options.body, 'Which option?')
@@ -565,11 +663,11 @@ describe('L3 notify-web client: SSE notifications', () => {
     await waitFor(() => fixture.fetchUrls.length === 1)
     const first = { type: 'show', kind: 'question', id: 's:question:c1', sessionId: 's', seq: 1, at: 1, question: 'First?' }
     const second = { ...first, id: 's:question:c2', question: 'Second?' }
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 1, pending: [first, second], replay: [] })
-    fixture.receiveQuestion('s', 'c1')
-    fixture.receiveQuestion('s', 'c2')
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 1, reset: false, pending: [first, second], replay: [] })
+    fixture.receiveQuestion('s', { callId: 'c1' })
+    fixture.receiveQuestion('s', { callId: 'c2' })
     await waitFor(() => fixture.notifications.length === 2)
-    fixture.sendUpdate({ version: 3, seq: 2, update: { ...first, type: 'withdraw' } })
+    fixture.sendUpdate({ version: 4, seq: 2, update: { ...first, type: 'withdraw' } })
     await waitFor(() => fixture.notifications[0]?.closed === true)
     assert.equal(fixture.notifications[1]?.closed, false)
     fixture.dispose()
@@ -591,7 +689,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     fixture.apply()
     await waitFor(() => fixture.fetchUrls.length === 1)
     fixture.sendSync({
-      version: 3,
+      version: 4,
       epoch: 'epoch-1',
       seq: 0,
       reset: false,
@@ -615,15 +713,15 @@ describe('L3 notify-web client: SSE notifications', () => {
     const fixture = createFixture()
     fixture.apply()
     await waitFor(() => fixture.fetchUrls.length === 1)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 0, reset: false, pending: [], replay: [] })
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [], replay: [] })
     fixture.sendUpdate({
-      type: 'update',
+      version: 4,
       seq: 1,
       update: approval('session-1:approval:a1', 'pwsh', 'x'),
     })
     await waitFor(() => fixture.notifications.length === 1)
     fixture.sendUpdate({
-      type: 'update',
+      version: 4,
       seq: 2,
       update: { type: 'withdraw', kind: 'approval', id: 'session-1:approval:a1', sessionId: 'session-1', seq: 2, at: Date.now() },
     })
@@ -631,7 +729,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     assert.equal(fixture.notifications[0]?.closed, true)
 
     fixture.sendUpdate({
-      type: 'update',
+      version: 4,
       seq: 3,
       update: { type: 'show', kind: 'turn-end', id: 'session-1:turn-end:3', sessionId: 'session-1', seq: 3, at: Date.now(), reasonKind: 'error', errorMessage: 'boom' },
     })
@@ -644,9 +742,9 @@ describe('L3 notify-web client: SSE notifications', () => {
     const fixture = createFixture()
     fixture.apply()
     await waitFor(() => fixture.fetchUrls.length === 1)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 0, reset: false, pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] })
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] })
     await waitFor(() => fixture.notifications.length === 1)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 3, reset: true, pending: [], replay: [] })
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 3, reset: true, pending: [], replay: [] })
     await waitFor(() => fixture.notifications[0]?.closed === true)
     assert.equal(fixture.notifications[0]?.closed, true)
   })
@@ -656,7 +754,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     t.after(() => fixture.dispose())
     fixture.apply()
     await waitFor(() => fixture.fetchUrls.length === 1)
-    fixture.sendSync({ version: 3, epoch: 'epoch-1', seq: 5, reset: false, pending: [], replay: [] })
+    fixture.sendSync({ version: 4, epoch: 'epoch-1', seq: 5, reset: false, pending: [], replay: [] })
     fixture.closeStream()
     await waitFor(() => fixture.pendingRetries === 1)
     fixture.runRetry()
@@ -671,7 +769,7 @@ describe('L3 notify-web client: SSE notifications', () => {
     fixture.apply()
     await waitFor(() => fixture.fetchUrls.length === 1)
     fixture.sendSync({
-      version: 3,
+      version: 4,
       epoch: 'e',
       seq: 2,
       reset: false,
@@ -693,19 +791,19 @@ describe('L3 notify-web client: reconnect regressions', () => {
     let requested = ''
     const fixture = createFixture({ locks: { request: async (name, _options, callback) => {
       requested = name
-      if (name === 'notify-web:/') return // A legacy tab holds this lock indefinitely.
+      if (name === 'notify-web:v3:/') return // A legacy tab holds the old-version lock indefinitely.
       await callback()
     } } })
     t.after(() => fixture.dispose())
     fixture.apply()
     await waitFor(() => requested !== '')
-    assert.equal(requested, 'notify-web:v3:/')
+    assert.equal(requested, 'notify-web:v4:/')
     await waitFor(() => fixture.fetchUrls.length === 1)
-    assert.equal(new URL(fixture.fetchUrls[0]!).searchParams.get('protocol'), '3')
-    fixture.sendSync({ version: 3, epoch: 'new', seq: 1, pending: [{
+    assert.equal(new URL(fixture.fetchUrls[0]!).searchParams.get('protocol'), '4')
+    fixture.sendSync({ version: 4, epoch: 'new', seq: 1, reset: false, pending: [{
       type: 'show', kind: 'question', id: 'session-1:question:new', sessionId: 'session-1', seq: 1, at: 1000, question: 'A or B?',
     }], replay: [] })
-    fixture.receiveQuestion('session-1', 'new')
+    fixture.receiveQuestion('session-1', { callId: 'new' })
     await waitFor(() => fixture.notifications.length === 1)
     assert.equal(fixture.notifications[0]!.options.body, 'A or B?')
   })
@@ -726,7 +824,7 @@ describe('L3 notify-web client: reconnect regressions', () => {
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(debug.leader, true)
     assert.equal(debug.connected, true)
-    fixture.sendSync({ version: 3, epoch: 'e', seq: 1,
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 1, reset: false,
       pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] })
     await waitFor(() => fixture.notifications.length === 1)
   })
@@ -734,11 +832,11 @@ describe('L3 notify-web client: reconnect regressions', () => {
   for (const storageFailure of ['read-write', 'write'] as const) {
     it(`keeps the in-memory cursor when storage fails (${storageFailure})`, async (t) => {
       const fixture = createFixture({ manualTimers: true, storageFailure, storage: new Map([
-        ['notify-web:v3:cursor:/', JSON.stringify({ epoch: 'e', seq: 1 })],
+        ['notify-web:v4:cursor:/', JSON.stringify({ epoch: 'e', seq: 1 })],
       ]) })
       t.after(() => fixture.dispose())
       fixture.apply()
-      fixture.sendSync({ version: 3, epoch: 'e', seq: 5, pending: [], replay: [] })
+      fixture.sendSync({ version: 4, epoch: 'e', seq: 5, reset: false, pending: [], replay: [] })
       fixture.closeStream()
       await waitFor(() => fixture.pendingRetries === 1)
       fixture.runRetry()
@@ -746,7 +844,7 @@ describe('L3 notify-web client: reconnect regressions', () => {
       const url = new URL(fixture.fetchUrls[1] ?? '')
       assert.equal(url.searchParams.get('epoch'), 'e')
       assert.equal(url.searchParams.get('seq'), '5')
-      fixture.sendSync({ version: 3, epoch: 'e', seq: 6, pending: [], replay: [
+      fixture.sendSync({ version: 4, epoch: 'e', seq: 6, reset: false, pending: [], replay: [
         { type: 'show', kind: 'turn-end', id: 's:turn-end:6', sessionId: 's', seq: 6, at: 1, reasonKind: 'completed' },
       ] })
       await waitFor(() => fixture.notifications.length === 1)
@@ -761,7 +859,7 @@ describe('L3 notify-web client: reconnect regressions', () => {
     t.after(() => fixture.dispose())
     fixture.apply()
     assert.equal(fixture.fetchUrls.length, 0)
-    storage.set('notify-web:v3:cursor:/', JSON.stringify({ epoch: 'other-leader', seq: 9 }))
+    storage.set('notify-web:v4:cursor:/', JSON.stringify({ epoch: 'other-leader', seq: 9 }))
     assert.ok(acquire !== undefined)
     const running = acquire()
     await waitFor(() => fixture.fetchUrls.length === 1)
@@ -776,7 +874,7 @@ describe('L3 notify-web client: reconnect regressions', () => {
     const storage = new Map<string, string>()
     const fixture = createFixture({ storage, manualTimers: true })
     t.after(() => fixture.dispose())
-    const sync = { version: 3, epoch: 'e', seq: 1, reset: false, pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] }
+    const sync = { version: 4, epoch: 'e', seq: 1, reset: false, pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] }
     fixture.apply()
     fixture.sendSync(sync)
     await waitFor(() => fixture.notifications.length === 1)
@@ -798,22 +896,24 @@ describe('L3 notify-web client: reconnect regressions', () => {
     await waitFor(() => reloaded.notifications.length === 1)
   })
 
-  it('restores pending approvals after pagehide/pageshow and an epoch reset', async (t) => {
+  it('keeps valid notifications through pagehide and only re-shows after an epoch reset', async (t) => {
     const fixture = createFixture()
     t.after(() => fixture.dispose())
-    const sync = { version: 3, epoch: 'e', seq: 1, pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] }
+    const sync = { version: 4, epoch: 'e', seq: 1, reset: false, pending: [approval('session-1:approval:a1', 'pwsh', 'x')], replay: [] }
     fixture.apply()
     fixture.sendSync(sync)
     await waitFor(() => fixture.notifications.length === 1)
     fixture.emitWindow('pagehide')
-    assert.equal(fixture.notifications[0]?.closed, true)
+    assert.equal(fixture.notifications[0]?.closed, false, 'page exit is not a request terminal')
     fixture.emitWindow('pageshow')
     await waitFor(() => fixture.fetchUrls.length === 2)
     fixture.sendSync(sync)
-    await waitFor(() => fixture.notifications.length === 2)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(fixture.notifications.length, 1, 'a valid notification must not be re-shown')
     fixture.sendSync({ ...sync, epoch: 'new-epoch', reset: true })
-    await waitFor(() => fixture.notifications.length === 3)
-    assert.equal(fixture.notifications[1]?.closed, true)
+    await waitFor(() => fixture.notifications.length === 2)
+    assert.equal(fixture.notifications[0]?.closed, true)
+    assert.equal(fixture.notifications[1]?.closed, false)
   })
 
   it('backs off repeated EOF responses, caps delays, resets after stability, and cancels on disposal', async (t) => {

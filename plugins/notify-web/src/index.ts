@@ -14,6 +14,7 @@ import {
   createNotificationSource,
   type TriggerOptions,
 } from '@mbda9091/notify-host'
+import { createLegacyQuestionSource } from './legacy-questions.js'
 import { createQuestionSource } from './questions.js'
 import { PROTOCOL_VERSION } from './protocol.js'
 import type { PendingUpdate, WebNotificationUpdate as NotificationUpdate } from './protocol.js'
@@ -164,10 +165,14 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   const connection = ctx.get('connection') as ConnectionService | undefined
   if (connection === undefined) throw new Error('[notify-web] connection service is unavailable')
 
+  // One activation epoch is shared by the SSE source and every legacy request
+  // identity minted during this Host lifetime.
+  const epoch = randomUUID()
   const questions = options.notifyOnQuestion ? await createQuestionSource(ctx) : undefined
   if (questions !== undefined) ctx.effect(() => () => questions.dispose())
+  const legacyQuestions = options.notifyOnQuestion ? createLegacyQuestionSource(ctx, epoch) : undefined
+  if (legacyQuestions !== undefined) ctx.effect(() => () => legacyQuestions.dispose())
   const source = createNotificationSource(ctx, triggers, 'settled')
-  const epoch = randomUUID()
   const heartbeatMs = Number.isFinite(options.heartbeatMs)
     ? Math.max(1000, Math.floor(options.heartbeatMs))
     : DEFAULTS.heartbeatMs
@@ -258,7 +263,11 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     if (cursor === null) return new Response('invalid cursor', { status: 400 })
     // Expiry must also run during idle periods, when no broadcast prunes it.
     pruneCache()
-    const pending: PendingUpdate[] = [...source.snapshotPendingApprovals(), ...(questions?.snapshot() ?? [])]
+    const pending: PendingUpdate[] = [
+      ...source.snapshotPendingApprovals(),
+      ...(questions?.snapshot() ?? []),
+      ...(legacyQuestions?.snapshot() ?? []),
+    ]
     const pendingIds = new Set(pending.map((update) => update.id))
     const { reset, replay } = replayFor(cursor, pendingIds)
     const sync: SyncPayload = {
@@ -345,11 +354,15 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     })
     const disposeOptions = connection.fetch.register({
       path: '/api/notify-web/options', methods: ['GET'], requestBody: 'buffered',
-      fetch: async () => Response.json({ version: PROTOCOL_VERSION, notifyOnQuestion: options.notifyOnQuestion },
-        { headers: { 'cache-control': 'no-store' } }),
+      fetch: async () => Response.json({
+        version: PROTOCOL_VERSION,
+        notifyOnQuestion: options.notifyOnQuestion,
+        replayWindowMs,
+      }, { headers: { 'cache-control': 'no-store' } }),
     })
     const unsubscribe = source.subscribe(broadcast)
     const unsubscribeQuestions = questions?.subscribe(broadcast)
+    const unsubscribeLegacyQuestions = legacyQuestions?.subscribe(broadcast)
     const disposeRoute = connection.fetch.register({
       path: '/api/notify-web/events',
       methods: ['GET'],
@@ -359,6 +372,7 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     return () => {
       unsubscribe()
       unsubscribeQuestions?.()
+      unsubscribeLegacyQuestions?.()
       source.dispose()
       for (const client of [...clients]) client.close()
       void disposeRoute()

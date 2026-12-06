@@ -13,7 +13,7 @@
  * @module @mbda9091/notify-web/client/notification-state
  */
 import {
-  V4_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
   decodeDismissedRequest,
   decodePeerMessage,
   isSourceSeq,
@@ -53,7 +53,7 @@ export interface NotificationState {
  * @returns the state component; call {@link NotificationState.dispose} on unload.
  */
 export function createNotificationState(basePath: string): NotificationState {
-  const namespace = `notify-web:v${V4_PROTOCOL_VERSION}:${basePath}`
+  const namespace = `notify-web:v${PROTOCOL_VERSION}:${basePath}`
   const completionKey = (sessionId: string): string => `${namespace}:completion:${sessionId}`
   const dismissKey = (id: string): string => `${namespace}:dismiss:${id}`
   const receiptKey = (id: string): string => `${namespace}:receipt:${id}`

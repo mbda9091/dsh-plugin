@@ -47,8 +47,11 @@ function agents(): { get(id: string): FakeAgent | undefined; list(): FakeAgent[]
 function createHost(): {
   ctx: Context
   emit(event: string, ...args: unknown[]): void
+  ask(request: unknown, next: () => Promise<unknown>): Promise<unknown>
   route(path?: string): Route
   session: Session
+  rootAgent: FakeAgent
+  subAgent: FakeAgent
   dispose(): void
 } {
   const listeners: Array<{ event: string; handler: (...args: unknown[]) => unknown }> = []
@@ -88,8 +91,15 @@ function createHost(): {
   return {
     ctx: ctx as unknown as Context,
     session: agentRegistry.list()[0]!.session,
+    rootAgent: agentRegistry.list()[0]!,
+    subAgent: agentRegistry.list()[1]!,
     emit(event, ...args) {
       for (const listener of listeners.filter((item) => item.event === event)) listener.handler(...args)
+    },
+    ask(request, next) {
+      const listener = listeners.find(item => item.event === 'user-questions/request')
+      assert.ok(listener !== undefined, 'legacy user-questions hook must be registered')
+      return listener.handler.call({}, request, next) as Promise<unknown>
     },
     route(path = '/api/notify-web/events') {
       const route = routes.get(path)
@@ -157,7 +167,7 @@ class SseReader {
 
 function protocolRequest(input: string, init?: RequestInit): Request {
   const url = new URL(input)
-  url.searchParams.set('protocol', '3')
+  url.searchParams.set('protocol', '4')
   return new Request(url, init)
 }
 
@@ -199,13 +209,13 @@ describe('L3 notify-web host: SSE route', () => {
     const host = createHost(); t.after(() => host.dispose())
     await apply(host.ctx, { notifyOnQuestion: false })
     const response = await host.route('/api/notify-web/options').fetch(new Request('http://localhost/api/notify-web/options'))
-    assert.deepEqual(await response.json(), { version: 3, notifyOnQuestion: false })
+    assert.deepEqual(await response.json(), { version: 4, notifyOnQuestion: false, replayWindowMs: 120000 })
     assert.equal(response.headers.get('cache-control'), 'no-store')
   })
   it('rejects legacy clients before sending notifications they cannot understand', async t => {
     const host = createHost(); t.after(() => host.dispose())
     await apply(host.ctx)
-    for (const query of ['', '?protocol=1']) {
+    for (const query of ['', '?protocol=1', '?protocol=3']) {
       const response = await host.route().fetch(new Request(`http://localhost/api/notify-web/events${query}`))
       assert.equal(response.status, 426)
       await response.body?.cancel()
@@ -280,6 +290,196 @@ describe('L3 notify-web host: SSE route', () => {
     assert.deepEqual(expired.pending.map((update) => update.id), ['root:approval:pending'])
   })
 
+  it('attaches one legacy identity, streams the candidate, and withdraws after the real answer', async t => {
+    const host = createHost(); t.after(() => host.dispose())
+    await apply(host.ctx)
+    const reader = new SseReader(await host.route().fetch(protocolRequest('http://127.0.0.1/api/notify-web/events')))
+    const [initial] = await reader.next()
+    const initialSync = initial?.data as { version: number; epoch: string }
+    assert.equal(initialSync.version, 4)
+    const request: Record<string, unknown> = {
+      questions: [{ id: 'q', question: '  Which\n option?  ' }],
+      agent: host.rootAgent,
+      signal: new AbortController().signal,
+    }
+    let release!: (value: unknown) => void
+    const settled = new Promise(resolve => { release = resolve })
+    let nextCalls = 0
+    const pending = host.ask(request, () => {
+      nextCalls += 1
+      // The identity must be visible before the waterfall continues, so the
+      // Remote page receives it with the same request object.
+      const attached = request.__notifyWeb as { protocol: number; hostEpoch: string; requestId: string }
+      assert.equal(attached.protocol, 4)
+      assert.equal(typeof attached.hostEpoch, 'string')
+      assert.equal(typeof attached.requestId, 'string')
+      return settled
+    })
+    assert.equal(nextCalls, 1)
+    const metadata = request.__notifyWeb as { protocol: number; hostEpoch: string; requestId: string }
+    assert.deepEqual(Object.keys(metadata).sort(), ['hostEpoch', 'protocol', 'requestId'])
+    assert.equal(Object.getOwnPropertyDescriptor(request, '__notifyWeb')?.enumerable, true)
+    assert.equal(metadata.protocol, 4)
+    assert.match(metadata.hostEpoch, /^[0-9a-f-]{36}$/u)
+    assert.match(metadata.requestId, /^[0-9a-f-]{36}$/u)
+    const id = `root:question-request:${metadata.hostEpoch}:${metadata.requestId}`
+
+    const [showFrame] = await reader.next()
+    const show = showFrame?.data as { version: number; seq: number; update: Record<string, unknown> }
+    assert.equal(show.version, 4)
+    assert.equal(show.seq, 1)
+    assert.deepEqual(show.update, {
+      type: 'show', kind: 'question', id, sessionId: 'root', at: show.update['at'],
+      question: 'Which option?', hostEpoch: metadata.hostEpoch, requestId: metadata.requestId,
+    })
+    assert.equal('seq' in show.update, false, 'legacy shows must not fake a source seq')
+
+    const pendingReader = new SseReader(await host.route().fetch(protocolRequest(
+      `http://127.0.0.1/api/notify-web/events?epoch=${initialSync.epoch}&seq=0`)))
+    const [pendingSync] = await pendingReader.next()
+    const pendingData = pendingSync?.data as { pending: Array<{ id: string; seq?: number }>; replay: Array<{ id: string; type: string }> }
+    assert.deepEqual(pendingData.pending.map(item => item.id), [id])
+    assert.equal('seq' in pendingData.pending[0]!, false)
+    assert.deepEqual(pendingData.replay.map(item => [item.type, item.id]), [['show', id]])
+    await pendingReader.cancel()
+
+    const answer = { answers: [{ id: 'q', selected: ['A'] }] }
+    release(answer)
+    assert.deepEqual(await pending, answer, 'the original answer must pass through')
+    const [withdrawFrame] = await reader.next()
+    const withdraw = withdrawFrame?.data as { seq: number; update: Record<string, unknown> }
+    assert.equal(withdraw.seq, 2)
+    assert.deepEqual(withdraw.update, {
+      type: 'withdraw', kind: 'question', id, sessionId: 'root', at: withdraw.update['at'],
+      hostEpoch: metadata.hostEpoch, requestId: metadata.requestId,
+    })
+
+    const replayReader = new SseReader(await host.route().fetch(protocolRequest(
+      `http://127.0.0.1/api/notify-web/events?epoch=${initialSync.epoch}&seq=0`)))
+    const [replaySync] = await replayReader.next()
+    const replayData = replaySync?.data as { pending: unknown[]; replay: Array<{ type: string; id: string }> }
+    assert.deepEqual(replayData.pending, [])
+    assert.deepEqual(replayData.replay.map(item => [item.type, item.id]), [['withdraw', id]])
+    await replayReader.cancel()
+    await reader.cancel()
+  })
+
+  it('keeps two concurrent legacy questions independent in one Session', async t => {
+    const host = createHost(); t.after(() => host.dispose())
+    await apply(host.ctx)
+    const reader = new SseReader(await host.route().fetch(protocolRequest('http://127.0.0.1/api/notify-web/events')))
+    const [initial] = await reader.next()
+    const epoch = (initial?.data as { epoch: string }).epoch
+    const makeRequest = () => {
+      const request: Record<string, unknown> = {
+        questions: [{ id: 'q', question: 'Concurrent?' }],
+        agent: host.rootAgent,
+        signal: new AbortController().signal,
+      }
+      return request
+    }
+    let releaseFirst!: (value: unknown) => void
+    let releaseSecond!: (value: unknown) => void
+    const firstGate = new Promise(resolve => { releaseFirst = resolve })
+    const secondGate = new Promise(resolve => { releaseSecond = resolve })
+    const firstRequest = makeRequest()
+    const secondRequest = makeRequest()
+    const firstPending = host.ask(firstRequest, () => firstGate)
+    const secondPending = host.ask(secondRequest, () => secondGate)
+    const firstMeta = firstRequest.__notifyWeb as { hostEpoch: string; requestId: string }
+    const secondMeta = secondRequest.__notifyWeb as { hostEpoch: string; requestId: string }
+    assert.equal(firstMeta.hostEpoch, epoch)
+    assert.equal(secondMeta.hostEpoch, epoch)
+    assert.notEqual(firstMeta.requestId, secondMeta.requestId)
+    const firstId = `root:question-request:${firstMeta.hostEpoch}:${firstMeta.requestId}`
+    const secondId = `root:question-request:${secondMeta.hostEpoch}:${secondMeta.requestId}`
+
+    const [firstShow, secondShow] = await reader.next(2)
+    assert.deepEqual(
+      [firstShow?.data, secondShow?.data].map(frame => (frame as { update: { id: string } }).update.id),
+      [firstId, secondId],
+    )
+    const pendingReader = new SseReader(await host.route().fetch(protocolRequest(
+      `http://127.0.0.1/api/notify-web/events?epoch=${epoch}&seq=0`)))
+    const [pendingFrame] = await pendingReader.next()
+    assert.deepEqual(
+      (pendingFrame?.data as { pending: Array<{ id: string }> }).pending.map(item => item.id).sort(),
+      [firstId, secondId].sort(),
+    )
+    await pendingReader.cancel()
+
+    releaseFirst({ answers: [] })
+    assert.deepEqual(await firstPending, { answers: [] })
+    const [firstWithdraw] = await reader.next()
+    assert.equal((firstWithdraw?.data as { update: { id: string } }).update.id, firstId)
+    const stillPending = new SseReader(await host.route().fetch(protocolRequest(
+      `http://127.0.0.1/api/notify-web/events?epoch=${epoch}&seq=0`)))
+    const [stillPendingFrame] = await stillPending.next()
+    assert.deepEqual(
+      (stillPendingFrame?.data as { pending: Array<{ id: string }> }).pending.map(item => item.id),
+      [secondId],
+    )
+    await stillPending.cancel()
+
+    releaseSecond({ answers: [] })
+    assert.deepEqual(await secondPending, { answers: [] })
+    const [secondWithdraw] = await reader.next()
+    assert.equal((secondWithdraw?.data as { update: { id: string } }).update.id, secondId)
+    await reader.cancel()
+  })
+
+  it('filters legacy candidates by root, intent, wait, and attachability without changing next', async t => {
+    const host = createHost(); t.after(() => host.dispose())
+    await apply(host.ctx)
+    const reader = new SseReader(await host.route().fetch(protocolRequest('http://127.0.0.1/api/notify-web/events')))
+    const [initial] = await reader.next()
+    const epoch = (initial?.data as { epoch: string }).epoch
+    const next = async () => ({ answers: [] })
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['non-root', { questions: [{ id: 'q', question: 'Sub?' }], agent: host.subAgent }],
+      ['approval intent', { questions: [{ id: 'q', question: 'Approve?', intent: {
+        kind: 'approval', approve: 'A', reject: 'B', detail: 'scope',
+      } }], agent: host.rootAgent }],
+      ['foreground wait', { questions: [{ id: 'q', question: 'Timed?' }], agent: host.rootAgent,
+        wait: { callId: 'call-1', timed: true } }],
+      ['missing agent', { questions: [{ id: 'q', question: 'Ownerless?' }] }],
+    ]
+    for (const [name, request] of cases) {
+      let calls = 0
+      const result = await host.ask(request, () => { calls += 1; return next() })
+      assert.deepEqual(result, { answers: [] }, name)
+      assert.equal(calls, 1, name)
+      assert.equal('__notifyWeb' in request, false, `${name} must not be attached`)
+    }
+    const conflicting = { questions: [{ id: 'q', question: 'Conflict?' }], agent: host.rootAgent,
+      __notifyWeb: { protocol: 4, hostEpoch: 'foreign', requestId: 'foreign' } }
+    let conflictCalls = 0
+    assert.deepEqual(await host.ask(conflicting, () => { conflictCalls += 1; return next() }), { answers: [] })
+    assert.equal(conflictCalls, 1)
+    assert.deepEqual(conflicting.__notifyWeb, { protocol: 4, hostEpoch: 'foreign', requestId: 'foreign' },
+      'a foreign producer must not be overwritten')
+    const frozen = Object.preventExtensions({ questions: [{ id: 'q', question: 'Frozen?' }], agent: host.rootAgent })
+    assert.deepEqual(await host.ask(frozen, next), { answers: [] })
+    const pendingReader = new SseReader(await host.route().fetch(protocolRequest(
+      `http://127.0.0.1/api/notify-web/events?epoch=${epoch}&seq=0`)))
+    const [pendingFrame] = await pendingReader.next()
+    assert.deepEqual((pendingFrame?.data as { pending: unknown[] }).pending, [])
+    await pendingReader.cancel()
+    await reader.cancel()
+  })
+
+  it('preserves the original rejection and exposes the configured replay window', async t => {
+    const host = createHost(); t.after(() => host.dispose())
+    await apply(host.ctx, { replayWindowMs: 5000 })
+    const response = await host.route('/api/notify-web/options').fetch(
+      new Request('http://localhost/api/notify-web/options'))
+    assert.deepEqual(await response.json(), { version: 4, notifyOnQuestion: true, replayWindowMs: 5000 })
+    const request = { questions: [{ id: 'q', question: 'Reject?' }], agent: host.rootAgent }
+    const error = Object.assign(new Error('user cancelled'), { code: 'ASK_CANCELLED' })
+    const result = host.ask(request, () => Promise.reject(error))
+    await assert.rejects(result, value => value === error)
+  })
+
   it('registers the authenticated GET route and starts with an empty sync', async () => {
     const host = createHost()
     await apply(host.ctx, { approvalDelayMs: 0 })
@@ -296,7 +496,7 @@ describe('L3 notify-web host: SSE route', () => {
     const frames = await reader.next(1)
     assert.equal(frames[0]?.event, 'sync')
     assert.deepEqual(frames[0]?.data, {
-      version: 3,
+      version: 4,
       epoch: (frames[0]?.data as { epoch: string }).epoch,
       seq: 0,
       reset: false,

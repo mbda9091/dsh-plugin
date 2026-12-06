@@ -275,7 +275,7 @@ try {
         return registration.scope === new URL('api/notify-web/', document.baseURI).href
       }), true)
       // Real authenticated SSE must connect and persist its initial cursor.
-      await page.waitForFunction(() => localStorage.getItem('notify-web:v3:cursor:/') !== null)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
       assert.deepEqual(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls), [])
       let count = 0
       const colors: string[] = []
@@ -316,13 +316,13 @@ try {
       await legacy.route(legacyUrl, route => route.fulfill({ contentType: 'text/html', body: '<title>Legacy lock fixture</title>' }))
       await legacy.goto(legacyUrl)
       await legacy.evaluate(() => new Promise<void>(resolve => {
-        void navigator.locks.request('notify-web:/', async () => {
+        void navigator.locks.request('notify-web:v3:/', async () => {
           resolve()
           await new Promise(() => {})
         })
       }))
       await prepareFixture(page, 'question-real-tool')
-      await page.waitForFunction(() => localStorage.getItem('notify-web:v3:cursor:/') !== null)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
       await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
       await notify(page, 'question')
       assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), 0, 'tool call before Remote delivery must not notify')
@@ -338,7 +338,7 @@ try {
 
     await check('question-ptc-received-sse', async page => {
       await prepareFixture(page, 'question-ptc-start')
-      await page.waitForFunction(() => localStorage.getItem('notify-web:v3:cursor:/') !== null)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
       await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
       await notify(page, 'question-ptc')
       assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), 0, 'PTC start before Remote delivery must not notify')
@@ -347,14 +347,14 @@ try {
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.some(call => call.title === 'Reply needed'))
       const calls = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed'))
       assert.equal(calls.length, 1)
-      assert.match(calls[0]!.tag, /:question:request-/)
+      assert.match(calls[0]!.tag, /:question-request:/)
       await answerQuestion(page)
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Reply needed').every(call => call.closed))
     })
 
     await check('question-leader-handover', async (page, context) => {
       await prepareFixture(page, 'question-handover')
-      await page.waitForFunction(() => localStorage.getItem('notify-web:v3:cursor:/') !== null)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
       const sessionId = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId)
       assert.ok(sessionId)
       const follower = await context.newPage()
@@ -386,7 +386,7 @@ try {
       await check(withGoal ? 'completion-goal' : 'completion-subagents', async (page, _context, directory) => {
         await prepareFixture(page, withGoal ? 'completion-goal' : 'completion-subagents')
         await switchLocale(page, 'en')
-        await page.waitForFunction(() => localStorage.getItem('notify-web:v3:cursor:/') !== null)
+        await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
         await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
         interface State { sessionId: string; stage: string; status: string; goal: string | null; remaining: number; intermediateRounds: number }
         const evidence: State[] = []
@@ -457,7 +457,7 @@ try {
           await switchLocale(page, language === 'zh' ? 'zh' : 'en')
           await fixture.getByRole('button', { name: language === 'zh' ? '发送到主机' : 'Send to Host', exact: true }).waitFor({ state: 'visible' })
           if (language !== 'denied') {
-            await page.waitForFunction(() => localStorage.getItem('notify-web:v3:cursor:/') !== null)
+            await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
           }
           await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
           await notify(page, 'approval')

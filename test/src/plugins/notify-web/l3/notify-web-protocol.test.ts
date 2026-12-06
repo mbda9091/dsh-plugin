@@ -5,10 +5,10 @@ import { bundleNotifyWebSource } from './notify-web-bundle.js'
 import type { BundledNotifyWebModule } from './notify-web-bundle.js'
 
 /**
- * L3: notify-web canonical identities and the prepared flat v4 decoders.
+ * L3: notify-web canonical identities and the flat v4 decoders.
  *
- * The bundle is the real `protocol.ts`; the production Host/Client still speak
- * protocol 3, so these tests also assert that the live constant has not moved.
+ * The bundle is the real `protocol.ts`; the production Host/Client now speak
+ * protocol 4, and the same decoder rejects every older frame version.
  */
 
 interface NotificationUpdateLike {
@@ -75,7 +75,6 @@ interface PeerMessageLike {
 
 interface ProtocolModule {
   readonly PROTOCOL_VERSION: number
-  readonly V4_PROTOCOL_VERSION: number
   turnEndId(sessionId: string, sourceSeq: number): string
   approvalId(sessionId: string, approvalId: string): string
   questionId(sessionId: string, callId: string): string
@@ -146,9 +145,9 @@ before(async () => {
 after(() => { bundle?.dispose() })
 
 describe('L3 notify-web protocol: versions and identities', () => {
-  it('leaves the live wire at 3 and keeps the prepared decoder on 4', () => {
-    assert.equal(protocol.PROTOCOL_VERSION, 3)
-    assert.equal(protocol.V4_PROTOCOL_VERSION, 4)
+  it('serves and decodes one protocol generation', () => {
+    assert.equal(protocol.PROTOCOL_VERSION, 4)
+    assert.equal('V4_PROTOCOL_VERSION' in protocol, false)
   })
 
   it('builds each canonical family and extracts only the turn-end source seq', () => {

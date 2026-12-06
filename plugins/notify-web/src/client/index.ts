@@ -22,8 +22,25 @@ import {
 } from '@mbda9091/notify-core'
 import type { NotificationContent, Translate, TurnEndReason } from '@mbda9091/notify-core'
 import type { ApprovalShowUpdate } from '@mbda9091/notify-host'
-import { PROTOCOL_VERSION } from '../protocol.js'
-import type { PendingUpdate, QuestionShowUpdate, WebNotificationUpdate as NotificationUpdate } from '../protocol.js'
+import {
+  PROTOCOL_VERSION,
+  decodeNotifyWebRequestMeta,
+  decodeOptionsPayload,
+  decodeSyncPayload,
+  decodeUpdatePayload,
+  legacyQuestionId,
+  notificationIdKind,
+  questionId,
+} from '../protocol.js'
+import type {
+  LegacyQuestionShowUpdate,
+  PendingUpdate,
+  QuestionShowUpdate,
+  SyncPayload,
+  UpdatePayload,
+  WebNotificationUpdate as NotificationUpdate,
+} from '../protocol.js'
+import { createNotificationState } from './notification-state.js'
 import { observeQuestions } from './question-requests.js'
 import { persistentNotifications } from './persistent-notifications.js'
 import type { QuestionObserver, QuestionRemote, ReceivedQuestion } from './question-requests.js'
@@ -73,23 +90,6 @@ interface UiWorkspaceService {
 interface LocaleService {
   register(namespace: string, dictionaries: { zh: Record<string, string>; en: Record<string, string> }): () => void
   bind(namespace: string): (key: string, params?: Record<string, string>) => string
-}
-
-/** The `sync` payload sent by the Host. */
-interface SyncPayload {
-  readonly version?: number
-  readonly epoch?: string
-  readonly seq?: number
-  readonly reset?: boolean
-  readonly pending?: readonly PendingUpdate[]
-  readonly replay?: readonly NotificationUpdate[]
-}
-
-/** The `update` payload sent by the Host. */
-interface UpdatePayload {
-  readonly version?: number
-  readonly seq?: number
-  readonly update?: NotificationUpdate
 }
 
 /** A validated resume cursor. */
@@ -218,19 +218,6 @@ function jitter(base: number): number {
 }
 
 /**
- * Extract one notification id's family from its stable identity.
- *
- * @param id - notification id.
- * @returns the pending/turn-end family, or `undefined`.
- */
-function idKind(id: string): 'approval' | 'question' | 'turn-end' | undefined {
-  if (id.includes(':question:')) return 'question'
-  if (id.includes(':approval:')) return 'approval'
-  if (id.includes(':turn-end:')) return 'turn-end'
-  return undefined
-}
-
-/**
  * Register the SSE consumer, locale copy, permission flow, and notification UI.
  *
  * @param uiWorkspace - Workspace navigation used by notification clicks.
@@ -264,30 +251,20 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   const storageKey = `notify-web:v${PROTOCOL_VERSION}:cursor:${base.pathname}`
   const seenKey = `notify-web:v${PROTOCOL_VERSION}:seen:${base.pathname}`
   const lockName = `notify-web:v${PROTOCOL_VERSION}:${base.pathname}`
-  const receiptKey = `notify-web:v${PROTOCOL_VERSION}:question-received:${base.pathname}`
-  const candidates = new Map<string, QuestionShowUpdate>()
-  const legacyQuestions = new Set<string>()
-  const loadReceipts = (): string[] => {
-    try {
-      const value: unknown = JSON.parse(localStorage.getItem(receiptKey) ?? '[]')
-      return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(-SEEN_LIMIT) : []
-    } catch { return [] }
-  }
-  const received = new Set(loadReceipts())
-  const saveReceipt = (id: string, remove = false): void => {
-    const ids = new Set([...loadReceipts(), ...received])
-    if (remove) { ids.delete(id); received.delete(id) }
-    else { ids.add(id); received.add(id) }
-    try { localStorage.setItem(receiptKey, JSON.stringify([...ids].slice(-SEEN_LIMIT))) } catch { /* BroadcastChannel still covers live peers. */ }
-  }
-  const receipts = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(receiptKey)
-  add(() => receipts?.close())
+  /** Durable receipt/click/completion records owned by the shared v4 state. */
+  const state = createNotificationState(base.pathname)
+  add(() => state.dispose())
+  /** Host candidates keyed by their complete canonical id, regardless of family. */
+  const candidates = new Map<string, QuestionShowUpdate | LegacyQuestionShowUpdate>()
+  /** Retain seen ids at least as long as the Host replay window. */
+  let seenTtlMs = SEEN_TTL_MS
   console.info(`[notify-web] client installed at ${base.pathname} (${endpoint.href})`)
 
   /**
-   * Load the bounded, expiring set of notification ids another leader may have
-   * shown. Cursor replay already covers the normal path; this only narrows the
-   * crash window between `new Notification()` and saving the cursor.
+   * Load the bounded set of notification ids another leader may have shown.
+   * Cursor replay already covers the normal path; this only narrows the crash
+   * window between `new Notification()` and saving the cursor. Aging happens
+   * when the set is saved, after the Host options may have widened the window.
    */
   const loadSeen = (): Map<string, number> => {
     const result = new Map<string, number>()
@@ -296,12 +273,11 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
       if (raw === null) return result
       const parsed = JSON.parse(raw) as unknown
       if (!Array.isArray(parsed)) return result
-      const cutoff = Date.now() - SEEN_TTL_MS
       for (const entry of parsed) {
         if (typeof entry !== 'object' || entry === null) continue
         const id = (entry as { id?: unknown }).id
         const at = (entry as { at?: unknown }).at
-        if (typeof id !== 'string' || typeof at !== 'number' || at < cutoff) continue
+        if (typeof id !== 'string' || typeof at !== 'number') continue
         result.set(id, at)
       }
     } catch {
@@ -350,7 +326,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   explainPermission()
 
   const saveSeen = (): void => {
-    const cutoff = Date.now() - SEEN_TTL_MS
+    const cutoff = Date.now() - seenTtlMs
     for (const [id, at] of [...seen]) {
       if (at < cutoff) seen.delete(id)
     }
@@ -369,6 +345,33 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   const remember = (id: string): void => {
     seen.set(id, Date.now())
     saveSeen()
+  }
+
+  /** Host options are read once to size the seen window; they never gate a request. */
+  let optionsLoaded = false
+  const loadOptions = (): void => {
+    if (optionsLoaded || disposed) return
+    optionsLoaded = true
+    void (async () => {
+      const response = await fetch(new URL('api/notify-web/options', base), {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        signal: lifetime.signal,
+      })
+      if (!response.ok) throw new Error(`notification options: HTTP ${response.status}`)
+      const payload = decodeOptionsPayload(await response.json())
+      if (payload === undefined) {
+        console.warn('[notify-web] ignoring incompatible notification options')
+        return
+      }
+      if (payload.replayWindowMs !== undefined) {
+        // Keeping seen ids at least as long as the Host replay window prevents
+        // an already-shown request from reappearing after a short reconnect.
+        seenTtlMs = Math.max(seenTtlMs, payload.replayWindowMs)
+      }
+    })().catch(error => {
+      if (!disposed) console.warn('[notify-web] notification options failed:', error)
+    })
   }
 
   const installNotificationNavigation = (): void => {
@@ -439,8 +442,8 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     }
   }
 
-  const closeAll = (preserveLegacy = false): void => {
-    for (const id of [...shown.keys()]) if (!preserveLegacy || !legacyQuestions.has(id)) closeNotification(id)
+  const closeAll = (): void => {
+    for (const id of [...shown.keys()]) closeNotification(id)
     turnEndBySession.clear()
   }
 
@@ -509,58 +512,47 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     show(update.id, `dsh-approval:${update.id}`, content, update.sessionId, force)
   }
 
-  const showQuestion = (update: QuestionShowUpdate, force = false): void => {
-    candidates.set(update.id, update)
-    if (!received.has(update.id) && !loadReceipts().includes(update.id)) return
-    show(update.id, `dsh-question:${update.id}`, questionContent(update.question, t), update.sessionId, force)
+  /**
+   * Show one Host candidate only when this page is the leader and some page
+   * received the matching Remote request. Receipts and candidates may arrive in
+   * either order; both paths converge here by the complete canonical id.
+   */
+  const tryShowQuestion = (id: string, force = false): void => {
+    const candidate = candidates.get(id)
+    if (candidate === undefined || !debug.leader || !state.readReceipt(id)) return
+    show(candidate.id, `dsh-question:${candidate.id}`, questionContent(candidate.question, t), candidate.sessionId, force)
   }
 
-  const receive = (id: string): void => {
-    received.add(id)
-    while (received.size > SEEN_LIMIT) received.delete(received.values().next().value!)
-    const candidate = candidates.get(id)
-    if (candidate !== undefined && debug.leader) showQuestion(candidate)
+  const observeQuestionCandidate = (update: QuestionShowUpdate | LegacyQuestionShowUpdate, force = false): void => {
+    candidates.set(update.id, update)
+    tryShowQuestion(update.id, force)
   }
-  if (receipts !== undefined) receipts.onmessage = event => {
-    if (typeof event.data === 'string') receive(event.data)
-  }
-  const onReceiptStorage = (event: StorageEvent): void => {
-    if (event.key === receiptKey) for (const id of loadReceipts()) receive(id)
-  }
-  window.addEventListener('storage', onReceiptStorage)
-  add(() => window.removeEventListener('storage', onReceiptStorage))
-  const onQuestionReceived = (item: ReceivedQuestion, restore = false): void => {
+
+  add(state.subscribePeer(message => {
+    if (message.type === 'question-received') tryShowQuestion(message.id)
+  }))
+
+  const onQuestionReceived = (item: ReceivedQuestion): void => {
     // Approval cards already have their own notification channel.
     if (item.request.questions.some(question => question.intent?.kind === 'approval')) return
     const sessions = ctx.get('sessions') as { scopeOf(owner: Context): string | undefined } | undefined
     const sessionId = sessions?.scopeOf(item.owner)
-    if (sessionId === undefined) return
+    if (typeof sessionId !== 'string') return
     const callId = item.request.wait?.callId
-    const id = `${sessionId}:question:${callId ?? `request-${item.id}`}`
-    if (item.settled) {
-      // Legacy requests have no logged call identity: their own waterfall owns
-      // their lifetime. Identified questions use the durable SSE withdrawal.
-      if (callId === undefined) { closeNotification(id); legacyQuestions.delete(id) }
-      return
-    }
+    let id: string
     if (callId !== undefined) {
-      // The Host switch already gates these SSE candidates. Record receipt now,
-      // even when the foreground wait ends before a later network round trip.
-      saveReceipt(id)
-      receive(id)
-      receipts?.postMessage(id)
-      return
+      id = questionId(sessionId, callId)
+    } else {
+      const metadata = decodeNotifyWebRequestMeta(item.request.__notifyWeb)
+      // Without a real shared identity there is deliberately no per-page
+      // fallback notification. A single page settling is not a global end.
+      if (metadata === undefined) return
+      id = legacyQuestionId(sessionId, metadata.hostEpoch, metadata.requestId)
     }
-    void (async () => {
-      const response = await fetch(new URL('api/notify-web/options', base), { cache: 'no-store', credentials: 'same-origin', signal: lifetime.signal })
-      if (!response.ok) throw new Error(`notification options: HTTP ${response.status}`)
-      const options = await response.json() as { version?: number; notifyOnQuestion?: boolean }
-      if (disposed || item.settled || item.request.signal?.aborted || options.version !== PROTOCOL_VERSION || options.notifyOnQuestion !== true) return
-      // The Host forwards a blocking waterfall to one browser answerer.
-      // No guessed mapping from question text to a tool call is needed.
-      legacyQuestions.add(id)
-      show(id, `dsh-question:${id}`, questionContent(item.request.questions[0]?.question ?? '', t), sessionId, restore)
-    })().catch(error => { if (!disposed) console.warn('[notify-web] question receipt failed:', error) })
+    // The Host switch already gates candidates. Record receipt before any SSE
+    // round trip; a local answer/cancel/hide never clears this shared record.
+    state.writeReceipt(id)
+    tryShowQuestion(id)
   }
   add(observer.subscribe(onQuestionReceived))
 
@@ -578,24 +570,28 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
 
   const applyUpdate = (update: NotificationUpdate): void => {
     if (update.type === 'withdraw') {
-      if (update.kind === 'question') { candidates.delete(update.id); saveReceipt(update.id, true) }
+      // Only the Host's real waterfall end or durable question end reaches here.
+      if (update.kind === 'question') candidates.delete(update.id)
       closeNotification(update.id)
       return
     }
     if (update.kind === 'approval') showApproval(update)
-    else if (update.kind === 'question' && 'seq' in update) showQuestion(update)
-    else if (update.kind === 'turn-end') showTurnEnd(update)
+    else if (update.kind === 'question') observeQuestionCandidate(update)
+    else showTurnEnd(update)
   }
 
   const applySync = (payload: SyncPayload): void => {
-    const activeQuestions = new Set((payload.pending ?? []).filter(item => item.kind === 'question').map(item => item.id))
+    const pending = new Map<string, PendingUpdate>()
+    for (const update of payload.pending) pending.set(update.id, update)
+    // The Host snapshot is authoritative for which requests are still live;
+    // local receipts are shared facts and are not cleared by a sync.
     for (const id of candidates.keys()) {
-      if (!activeQuestions.has(id)) { candidates.delete(id); saveReceipt(id, true) }
+      if (!pending.has(id)) candidates.delete(id)
     }
     const epochChanged = currentEpoch !== undefined && payload.epoch !== currentEpoch
-    const reset = payload.reset === true || epochChanged
+    const reset = payload.reset || epochChanged
     if (reset) {
-      if (persistent === undefined) closeAll(true)
+      if (persistent === undefined) closeAll()
       if (persistent === undefined) seen.clear()
       try {
         if (persistent === undefined) localStorage.removeItem(seenKey)
@@ -603,37 +599,27 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
         // Storage can be unavailable.
       }
     }
-    if (typeof payload.epoch !== 'string') return
     currentEpoch = payload.epoch
-    const pending = new Map<string, PendingUpdate>()
-    for (const update of payload.pending ?? []) {
-      if (typeof update.id !== 'string' || typeof update.sessionId !== 'string') continue
-      pending.set(update.id, update)
+    for (const update of pending.values()) {
       if (update.kind === 'approval') showApproval(update, restorePending)
-      else if (update.kind === 'question' && 'seq' in update) showQuestion(update, restorePending)
+      else observeQuestionCandidate(update, restorePending)
     }
-    setDebug({
-      epoch: payload.epoch,
-      ...typeof payload.seq === 'number' ? { seq: payload.seq } : {},
-      lastEventAt: Date.now(),
-    })
+    setDebug({ epoch: payload.epoch, seq: payload.seq, lastEventAt: Date.now() })
     console.info(`[notify-web] sync epoch=${payload.epoch} seq=${String(payload.seq)} pending=${pending.size}`)
     for (const id of [...shown.keys()]) {
-      if ((idKind(id) === 'approval' || (idKind(id) === 'question' && !legacyQuestions.has(id))) && !pending.has(id)) closeNotification(id)
+      const kind = notificationIdKind(id)
+      if ((kind === 'approval' || kind === 'question' || kind === 'legacy-question') && !pending.has(id)) closeNotification(id)
     }
-    for (const update of payload.replay ?? []) applyUpdate(update)
-    if (persistent !== undefined) void persistent.reconcile(new Set([...pending.keys(), ...legacyQuestions])).catch(reportNotificationError)
+    for (const update of payload.replay) applyUpdate(update)
+    if (persistent !== undefined) void persistent.reconcile(new Set(pending.keys())).catch(reportNotificationError)
     restorePending = false
-    if (typeof payload.seq === 'number' && Number.isSafeInteger(payload.seq) && payload.seq >= 0) {
-      cursor = { epoch: payload.epoch, seq: payload.seq }
-      saveCursor(cursor)
-    }
+    cursor = { epoch: payload.epoch, seq: payload.seq }
+    saveCursor(cursor)
   }
 
   let reportedFirstUpdate = false
   const applyUpdatePayload = (payload: UpdatePayload): void => {
     if (currentEpoch === undefined) return
-    if (payload.update === undefined || typeof payload.seq !== 'number' || !Number.isSafeInteger(payload.seq)) return
     setDebug({ seq: payload.seq, lastEventAt: Date.now() })
     if (!reportedFirstUpdate) {
       reportedFirstUpdate = true
@@ -641,10 +627,8 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     }
     console.debug?.(`[notify-web] update ${payload.update.type}/${payload.update.kind} seq=${payload.seq}`)
     applyUpdate(payload.update)
-    if (currentEpoch !== undefined) {
-      cursor = { epoch: currentEpoch, seq: payload.seq }
-      saveCursor(cursor)
-    }
+    cursor = { epoch: currentEpoch, seq: payload.seq }
+    saveCursor(cursor)
   }
 
   const handleFrame = (frame: string): void => {
@@ -662,14 +646,31 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     } catch {
       return
     }
-    if (event === 'sync' && (parsed as SyncPayload)?.version !== PROTOCOL_VERSION) {
+    const version = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as { version?: unknown }).version
+      : undefined
+    if (event === 'sync' && version !== PROTOCOL_VERSION) {
+      // A pre-v4 Host or page cannot share this delivery generation.
       incompatibleProtocol = true
       currentEpoch = undefined
       closeAll()
       throw new Error('notify-web protocol mismatch; refresh this page after restarting DSH')
     }
-    if (event === 'sync') applySync(parsed as SyncPayload)
-    else if (event === 'update') applyUpdatePayload(parsed as UpdatePayload)
+    if (event === 'sync') {
+      const payload = decodeSyncPayload(parsed)
+      if (payload === undefined) {
+        console.warn('[notify-web] ignoring malformed sync payload')
+        return
+      }
+      applySync(payload)
+    } else if (event === 'update') {
+      const payload = decodeUpdatePayload(parsed)
+      if (payload === undefined) {
+        console.warn('[notify-web] ignoring malformed update payload')
+        return
+      }
+      applyUpdatePayload(payload)
+    }
   }
 
   const readStream = async (body: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void> => {
@@ -772,6 +773,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
       if (previousRun !== undefined) await previousRun
       if (controller.signal.aborted) return
       setDebug({ leader: true })
+      loadOptions()
       console.info('[notify-web] notification leader lock acquired')
       // Read shared state only when taking over, never over an active stream's
       // newer in-memory cursor (storage may be blocked or writes may fail).
@@ -860,13 +862,15 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   void requestPermission(true)
 
   const onPageHide = (): void => {
+    // Release the leader stream, but never treat this page's exit as a global
+    // request end: a valid pending notification stays until Host terminal state
+    // or an explicit confirmation closes it.
     leaderAbort?.abort()
     leaderAbort = undefined
-    if (persistent === undefined) closeAll()
   }
   const onPageShow = (): void => {
     if (explainPermission() === 'granted') startLeader()
-    for (const item of observer.snapshot()) onQuestionReceived(item, true)
+    for (const item of observer.snapshot()) onQuestionReceived(item)
   }
   const onFocus = (): void => {
     if (explainPermission() === 'granted') startLeader()

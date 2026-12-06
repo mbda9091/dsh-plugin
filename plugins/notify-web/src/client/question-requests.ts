@@ -1,8 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { AskUserQuestionRequestEvent, AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions/types'
+import type { LegacyRequestExtension } from '../protocol.js'
 
 /** Remote projects the Host Agent to its Client Context. */
-export type ClientQuestionRequest = Omit<AskUserQuestionRequestEvent, 'agent'> & { agent?: Context }
+export type ClientQuestionRequest = Omit<AskUserQuestionRequestEvent, 'agent'>
+  & LegacyRequestExtension
+  & { agent?: Context }
 export interface QuestionRemote {
   $on(event: 'user-questions/request', listener: (this: Context, request: ClientQuestionRequest,
     next: () => Promise<AskUserQuestionAnswer>) => Promise<AskUserQuestionAnswer>): () => void
@@ -10,7 +13,6 @@ export interface QuestionRemote {
 export interface ReceivedQuestion {
   readonly owner: Context
   readonly request: ClientQuestionRequest
-  readonly id: string
   settled: boolean
 }
 
@@ -27,7 +29,9 @@ export function observeQuestions(remote: QuestionRemote) {
   const off = remote.$on('user-questions/request', function(request, next) {
     // Delegate synchronously; never wait for a notification, permission, or HTTP.
     const result = next()
-    const item: ReceivedQuestion = { owner: this, request, id: crypto.randomUUID(), settled: false }
+    // Keep the real owner and request only. The shared identity lives on the
+    // request itself; this observer never mints a per-page notification id.
+    const item: ReceivedQuestion = { owner: this, request, settled: false }
     active.add(item)
     publish(item)
     const finish = () => {

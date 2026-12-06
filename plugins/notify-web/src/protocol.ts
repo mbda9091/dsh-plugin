@@ -1,20 +1,17 @@
 /**
  * Notification wire types, canonical identities, and boundary decoders.
  *
- * The live Host and Client still speak {@link PROTOCOL_VERSION} (3). The flat
- * v4 frame decoder and legacy-question identities below are prepared for D2;
- * nothing selects them yet. Keeping the decoder on one version avoids a
- * dual-generation runtime compatibility layer.
+ * The Host and Client speak one protocol generation ({@link PROTOCOL_VERSION}).
+ * The version is the notification plugin's compatibility number, separate from
+ * the DSH API generation; there is no dual-generation runtime layer. Pages that
+ * still request the previous version are rejected at the SSE route.
  *
  * @module @mbda9091/notify-web/protocol
  */
 import type { ApprovalShowUpdate, NotificationUpdate } from '@mbda9091/notify-host'
 
-/** Wire version currently served by the running Host and Client. D2 raises it to 4. */
-export const PROTOCOL_VERSION = 3
-
-/** Prepared v4 wire version used by the decoders below; not requested by the running Client. */
-export const V4_PROTOCOL_VERSION = 4
+/** Wire version served by the running Host and requested by the Client. */
+export const PROTOCOL_VERSION = 4
 
 /** A serializable question notification with a durable source sequence. */
 export interface QuestionShowUpdate {
@@ -99,7 +96,7 @@ export type PeerMessage =
 
 /** Plugin metadata attached to a native request by the blocking Host waterfall. */
 export interface NotifyWebRequestMeta {
-  readonly protocol: typeof V4_PROTOCOL_VERSION
+  readonly protocol: typeof PROTOCOL_VERSION
   readonly hostEpoch: string
   readonly requestId: string
 }
@@ -111,7 +108,7 @@ export interface LegacyRequestExtension {
 
 /** The prepared flat `sync` payload. `seq` is the outer delivery cursor. */
 export interface SyncPayload {
-  readonly version: typeof V4_PROTOCOL_VERSION
+  readonly version: typeof PROTOCOL_VERSION
   readonly epoch: string
   readonly seq: number
   readonly reset: boolean
@@ -121,14 +118,14 @@ export interface SyncPayload {
 
 /** The prepared flat `update` payload. The outer `seq` is the delivery cursor. */
 export interface UpdatePayload {
-  readonly version: typeof V4_PROTOCOL_VERSION
+  readonly version: typeof PROTOCOL_VERSION
   readonly seq: number
   readonly update: WebNotificationUpdate
 }
 
 /** The prepared flat `options` payload. */
 export interface OptionsPayload {
-  readonly version: typeof V4_PROTOCOL_VERSION
+  readonly version: typeof PROTOCOL_VERSION
   readonly notifyOnQuestion: boolean
   readonly replayWindowMs?: number
 }
@@ -257,9 +254,9 @@ export function isSourceSeq(value: unknown): value is number {
  */
 export function decodeNotifyWebRequestMeta(value: unknown): NotifyWebRequestMeta | undefined {
   if (!isRecord(value)) return undefined
-  if (value.protocol !== V4_PROTOCOL_VERSION) return undefined
+  if (value.protocol !== PROTOCOL_VERSION) return undefined
   if (typeof value.hostEpoch !== 'string' || typeof value.requestId !== 'string') return undefined
-  return { protocol: V4_PROTOCOL_VERSION, hostEpoch: value.hostEpoch, requestId: value.requestId }
+  return { protocol: PROTOCOL_VERSION, hostEpoch: value.hostEpoch, requestId: value.requestId }
 }
 
 /**
@@ -335,7 +332,7 @@ export function decodePendingUpdate(value: unknown): PendingUpdate | undefined {
  */
 export function decodeSyncPayload(value: unknown): SyncPayload | undefined {
   if (!isRecord(value)) return undefined
-  if (value.version !== V4_PROTOCOL_VERSION) return undefined
+  if (value.version !== PROTOCOL_VERSION) return undefined
   const epoch = value.epoch
   const seq = value.seq
   const reset = value.reset
@@ -343,7 +340,7 @@ export function decodeSyncPayload(value: unknown): SyncPayload | undefined {
   const pending = decodeList(value.pending, decodePendingUpdate)
   const replay = decodeList(value.replay, decodeWebNotificationUpdate)
   if (pending === undefined || replay === undefined) return undefined
-  return { version: V4_PROTOCOL_VERSION, epoch, seq, reset, pending, replay }
+  return { version: PROTOCOL_VERSION, epoch, seq, reset, pending, replay }
 }
 
 /**
@@ -354,11 +351,11 @@ export function decodeSyncPayload(value: unknown): SyncPayload | undefined {
  */
 export function decodeUpdatePayload(value: unknown): UpdatePayload | undefined {
   if (!isRecord(value)) return undefined
-  if (value.version !== V4_PROTOCOL_VERSION) return undefined
+  if (value.version !== PROTOCOL_VERSION) return undefined
   const seq = value.seq
   const update = decodeWebNotificationUpdate(value.update)
   if (!isSourceSeq(seq) || update === undefined) return undefined
-  return { version: V4_PROTOCOL_VERSION, seq, update }
+  return { version: PROTOCOL_VERSION, seq, update }
 }
 
 /**
@@ -369,10 +366,10 @@ export function decodeUpdatePayload(value: unknown): UpdatePayload | undefined {
  */
 export function decodeOptionsPayload(value: unknown): OptionsPayload | undefined {
   if (!isRecord(value)) return undefined
-  if (value.version !== V4_PROTOCOL_VERSION || typeof value.notifyOnQuestion !== 'boolean') return undefined
+  if (value.version !== PROTOCOL_VERSION || typeof value.notifyOnQuestion !== 'boolean') return undefined
   const replayWindowMs = value.replayWindowMs
   if (replayWindowMs !== undefined && !isSourceSeq(replayWindowMs)) return undefined
-  return { version: V4_PROTOCOL_VERSION, notifyOnQuestion: value.notifyOnQuestion,
+  return { version: PROTOCOL_VERSION, notifyOnQuestion: value.notifyOnQuestion,
     ...(replayWindowMs === undefined ? {} : { replayWindowMs }) }
 }
 

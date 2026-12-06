@@ -1,35 +1,17 @@
-// Test-only D0 transport probe for the default legacy ask_user_question path.
-// The Host fixture attaches this namespace to one real request; browsers record
-// the metadata they actually receive. This file is not production protocol.
-import { randomUUID } from 'node:crypto'
-
-/** Test protocol number; production SSE remains v3 in this milestone. */
-export const NOTIFY_WEB_TEST_PROTOCOL = 4
+// Read-only helpers for the real default legacy ask_user_question path.
+// Production notify-web attaches the shared identity before forwarding; this
+// fixture only reports what it actually received and serializes tool outcomes.
 
 /**
- * Mint the identity for one fixture question call.
- * @param hostEpoch - UUID for this fixture activation.
- * @returns protocol, activation epoch, and a fresh call-scoped request id.
+ * Copy the real plugin namespace attached by the production Host hook.
+ * Never invents an identity: a missing or foreign value stays visible as null.
+ * @param request - live user-questions request object, or undefined.
+ * @returns a detached metadata copy, or null when none is present.
  */
-export function createQuestionIdentity(hostEpoch) {
-  return { protocol: NOTIFY_WEB_TEST_PROTOCOL, hostEpoch, requestId: randomUUID() }
-}
-
-/**
- * Attach the enumerable JSON namespace before the Host waterfall calls next().
- * @param request - live user-questions request object.
- * @param identity - identity minted for this call.
- * @returns the detached JSON value attached to the request.
- */
-export function attachQuestionIdentity(request, identity) {
-  if (!Object.isExtensible(request)) throw new Error('web-hello: user-questions request is not extensible')
-  const metadata = {
-    protocol: identity.protocol,
-    hostEpoch: identity.hostEpoch,
-    requestId: identity.requestId,
-  }
-  request.__notifyWeb = metadata
-  return { ...metadata }
+export function detachQuestionMetadata(request) {
+  const raw = request !== null && typeof request === 'object' ? request.__notifyWeb : undefined
+  if (raw === null || typeof raw !== 'object') return null
+  return { ...raw }
 }
 
 /**
