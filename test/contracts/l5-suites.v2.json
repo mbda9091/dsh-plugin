@@ -22,6 +22,9 @@
         "legacy-question-identity-three-tabs",
         "completion-goal",
         "completion-subagents",
+        "mainview-completion-retract",
+        "approval-live-service",
+        "question-hide-cross-page",
         "notification-en",
         "notification-zh",
         "notification-denied"

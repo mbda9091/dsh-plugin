@@ -17,10 +17,31 @@ import {
   decodeDismissedRequest,
   decodePeerMessage,
   isSourceSeq,
+  requestIdBelongsToSession,
   type CompletionAck,
   type DismissedRequest,
   type PeerMessage,
 } from '../protocol.js'
+
+/** One durable Remote receipt and its optional, validated owner. */
+export interface ReceiptRecord {
+  readonly id: string
+  /**
+   * Owning Session supplied by the real Remote owner. Absent for a v4 record
+   * written before attribution was stored; that is a receipt fact, not a guess.
+   */
+  readonly sessionId?: string
+}
+
+/** One application request record recovered from storage, merged by full id. */
+export interface RequestRecord {
+  readonly id: string
+  /** Known owner from a receipt or click record, never extracted from an opaque id. */
+  readonly sessionId?: string
+  readonly kind: 'question' | 'approval'
+  readonly received: boolean
+  readonly dismissed: boolean
+}
 
 /** The state face consumed by the delivery and UI-observer paths. */
 export interface NotificationState {
@@ -34,8 +55,12 @@ export interface NotificationState {
   confirmRequest(request: DismissedRequest): void
   /** Read whether the Remote request carrying this full id was received. */
   readReceipt(id: string): boolean
-  /** Persist and announce one Remote request receipt. */
-  writeReceipt(id: string): void
+  /** Read the validated receipt owner, or undefined for legacy/unknown records. */
+  readReceiptSession(id: string): string | undefined
+  /** Persist and announce one Remote request receipt with its real owner. */
+  writeReceipt(id: string, sessionId: string): void
+  /** Enumerate this application's request records for authoritative recovery. */
+  listRequestRecords(): RequestRecord[]
   /** Announce a Host business terminal without deleting the shared record. */
   publishRequestTerminal(request: DismissedRequest): void
   /** Delete this request's receipt/dismiss records after its physical close. */
@@ -57,6 +82,8 @@ export function createNotificationState(basePath: string): NotificationState {
   const completionKey = (sessionId: string): string => `${namespace}:completion:${sessionId}`
   const dismissKey = (id: string): string => `${namespace}:dismiss:${id}`
   const receiptKey = (id: string): string => `${namespace}:receipt:${id}`
+  const dismissPrefix = `${namespace}:dismiss:`
+  const receiptPrefix = `${namespace}:receipt:`
   /** One transient message key is enough when BroadcastChannel is unavailable. */
   const eventKey = `${namespace}:event`
   const channelName = `${namespace}:events`
@@ -64,15 +91,24 @@ export function createNotificationState(basePath: string): NotificationState {
 
   const completions = new Map<string, number>()
   const dismissals = new Map<string, DismissedRequest>()
-  const receipts = new Set<string>()
+  /** Full id to a validated owner; `undefined` is a legacy receipt fact. */
+  const receipts = new Map<string, string | undefined>()
   const listeners = new Set<(message: PeerMessage) => void>()
   let disposed = false
   let storageReported = false
+  let recordReported = false
 
   const reportStorage = (error: unknown): void => {
     if (storageReported) return
     storageReported = true
     console.warn('[notify-web] notification confirmation storage is unavailable; this page stays usable:', error)
+  }
+
+  /** A malformed historical record stays in place; recovery must not guess-clear it. */
+  const warnRecord = (kind: 'receipt' | 'dismiss'): void => {
+    if (recordReported) return
+    recordReported = true
+    console.warn(`[notify-web] ignoring a malformed ${kind} record; it is retained for diagnosis`)
   }
 
   const readRaw = (key: string): string | null | undefined => {
@@ -106,6 +142,33 @@ export function createNotificationState(basePath: string): NotificationState {
     return Number.isSafeInteger(value) ? value : undefined
   }
 
+  /**
+   * Read one stored receipt value for a known full id. D2 pages wrote the bare
+   * string `'1'`; that remains a receipt fact with an unknown owner rather than
+   * a guessed Session. An explicit owner must be exactly attributable to the
+   * id; an invalid value is diagnosed, retained in storage, and is not a fact.
+   */
+  const parseStoredReceipt = (id: string, raw: string): ReceiptRecord | undefined => {
+    if (raw === '1') return { id }
+    let value: unknown
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      warnRecord('receipt')
+      return undefined
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      warnRecord('receipt')
+      return undefined
+    }
+    const sessionId = (value as { sessionId?: unknown }).sessionId
+    if (typeof sessionId !== 'string' || !requestIdBelongsToSession(id, sessionId, 'question')) {
+      warnRecord('receipt')
+      return undefined
+    }
+    return { id, sessionId }
+  }
+
   const applyPeer = (message: PeerMessage): void => {
     if (message.type === 'completion-confirmed') {
       const current = completions.get(message.sessionId)
@@ -113,7 +176,7 @@ export function createNotificationState(basePath: string): NotificationState {
         completions.set(message.sessionId, message.sourceSeq)
       }
     } else if (message.type === 'question-received') {
-      receipts.add(message.id)
+      if (!receipts.has(message.id)) receipts.set(message.id, undefined)
     } else if (message.type === 'request-dismissed') {
       dismissals.set(message.id, { id: message.id, sessionId: message.sessionId, kind: message.kind })
     }
@@ -198,11 +261,104 @@ export function createNotificationState(basePath: string): NotificationState {
     return request
   }
 
-  const readReceiptRecord = (id: string): boolean => {
-    if (receipts.has(id)) return true
-    if (readRaw(receiptKey(id)) !== '1') return false
-    receipts.add(id)
-    return true
+  const readReceiptRecord = (id: string): ReceiptRecord | undefined => {
+    if (receipts.has(id)) {
+      const sessionId = receipts.get(id)
+      return sessionId === undefined ? { id } : { id, sessionId }
+    }
+    const raw = readRaw(receiptKey(id))
+    if (raw === null || raw === undefined) return undefined
+    const parsed = parseStoredReceipt(id, raw)
+    if (parsed === undefined) return undefined
+    receipts.set(id, parsed.sessionId)
+    return parsed
+  }
+
+  const storedKeys = (prefix: string): string[] => {
+    const keys: string[] = []
+    try {
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index)
+        if (key !== null && key.startsWith(prefix)) keys.push(key)
+      }
+    } catch (error) {
+      reportStorage(error)
+    }
+    return keys
+  }
+
+  const listRequestRecords = (): RequestRecord[] => {
+    interface Draft {
+      id: string
+      sessionId?: string
+      kind?: 'question' | 'approval'
+      received: boolean
+      dismissed: boolean
+    }
+    const records = new Map<string, Draft>()
+    const ensure = (id: string): Draft => {
+      let record = records.get(id)
+      if (record === undefined) {
+        record = { id, received: false, dismissed: false }
+        records.set(id, record)
+      }
+      return record
+    }
+    for (const [id, sessionId] of receipts) {
+      const record = ensure(id)
+      record.received = true
+      if (sessionId !== undefined && record.sessionId === undefined) record.sessionId = sessionId
+    }
+    for (const request of dismissals.values()) {
+      const record = ensure(request.id)
+      record.dismissed = true
+      record.sessionId = request.sessionId
+      record.kind = request.kind
+    }
+    for (const key of storedKeys(receiptPrefix)) {
+      const id = key.slice(receiptPrefix.length)
+      if (id === '') continue
+      const raw = readRaw(key)
+      if (raw === null || raw === undefined) continue
+      const parsed = parseStoredReceipt(id, raw)
+      if (parsed === undefined) continue
+      const record = ensure(id)
+      record.received = true
+      if (parsed.sessionId !== undefined && record.sessionId === undefined) record.sessionId = parsed.sessionId
+      if (!receipts.has(id)) receipts.set(id, parsed.sessionId)
+    }
+    for (const key of storedKeys(dismissPrefix)) {
+      const id = key.slice(dismissPrefix.length)
+      if (id === '') continue
+      const raw = readRaw(key)
+      if (raw === null || raw === undefined) continue
+      let value: unknown
+      try {
+        value = JSON.parse(raw)
+      } catch {
+        warnRecord('dismiss')
+        continue
+      }
+      const request = decodeDismissedRequest(value)
+      if (request === undefined || request.id !== id) {
+        warnRecord('dismiss')
+        continue
+      }
+      const record = ensure(id)
+      record.dismissed = true
+      record.sessionId = request.sessionId
+      record.kind = request.kind
+      if (!dismissals.has(id)) dismissals.set(id, request)
+    }
+    return [...records.values()]
+      .map(record => ({
+        id: record.id,
+        ...(record.sessionId === undefined ? {} : { sessionId: record.sessionId }),
+        kind: record.kind ?? 'question',
+        received: record.received,
+        dismissed: record.dismissed,
+      }))
+      .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
   }
 
   return {
@@ -218,6 +374,11 @@ export function createNotificationState(basePath: string): NotificationState {
     },
 
     async confirmCompletion(sessionId, sourceSeq) {
+      // Publish the local decision synchronously: the delivery guard can run
+      // before the short lock settles, and a lower stored/peer max must still
+      // win inside mergeCompletion below.
+      const cached = completions.get(sessionId)
+      if (cached === undefined || sourceSeq > cached) completions.set(sessionId, sourceSeq)
       const settle = (): number => {
         const merged = mergeCompletion(sessionId, sourceSeq)
         publish({ type: 'completion-confirmed', sessionId, sourceSeq: merged })
@@ -246,14 +407,33 @@ export function createNotificationState(basePath: string): NotificationState {
     },
 
     readReceipt(id) {
-      return readReceiptRecord(id)
+      return readReceiptRecord(id) !== undefined
     },
 
-    writeReceipt(id) {
-      if (disposed || readReceiptRecord(id)) return
-      receipts.add(id)
-      writeRaw(receiptKey(id), '1')
-      publish({ type: 'question-received', id })
+    readReceiptSession(id) {
+      // The shared parser already validated any explicit owner.
+      return readReceiptRecord(id)?.sessionId
+    },
+
+    writeReceipt(id, sessionId) {
+      if (disposed) return
+      if (!requestIdBelongsToSession(id, sessionId, 'question')) {
+        // The identity was built from the real Remote owner, so a mismatch is a
+        // programming or transport error: keep the fact unrecorded, never guess.
+        console.warn('[notify-web] refusing a receipt whose id does not belong to the reporting Session')
+        return
+      }
+      const existing = readReceiptRecord(id)
+      if (existing !== undefined && existing.sessionId !== undefined) return
+      receipts.set(id, sessionId)
+      writeRaw(receiptKey(id), JSON.stringify({ sessionId }))
+      // A legacy `'1'` fact is already shared; upgrading its attribution is not
+      // a new receipt and needs no extra broadcast.
+      if (existing === undefined) publish({ type: 'question-received', id })
+    },
+
+    listRequestRecords() {
+      return listRequestRecords()
     },
 
     publishRequestTerminal(request) {

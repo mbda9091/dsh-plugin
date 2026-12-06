@@ -36,7 +36,7 @@
 
 ## 当前独立调整
 
-- [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 实施中，D0／D1 已提交 `bdf2e4d`／`08769fb`，D2 共享请求单点投递已独立审查及三方验证通过、待提交对账；候选源码启用协议 4，未安装日常。legacy 与 timed 均必需；隐藏仍可答则保留通知，不改宿主 UI。按 DeepSeek 实现／GPT 独立审查与复审逐里程碑提交；缺锁兼容暂缓。
+- [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 实施中，D0–D2 已提交 `bdf2e4d`／`08769fb`／`79ba54e`，D3 五项返修、复审及三方验证通过，待提交对账；未安装日常。legacy 与 timed 均必需；隐藏仍可答则保留通知，不改宿主 UI。按 DeepSeek 实现／GPT 独立审查与复审逐里程碑提交；缺锁兼容暂缓。
 
 - [L4–L6 测试结构重构与功能隔离](archive/l5-feature-isolation-plan.md)：测试实现统一归入 test/，测试命令保留薄入口；L5 明确选功能，L6 同环境安装兼容插件并验证交互，无 --all；含迁移、编译、CI／固定包与报告方案；M0–M3 已完成、审查验收并提交（0b28865、dccecf7、95a3e07、ae7ff01），Linux Web 固定 L4／三个显式 L5／L6 与 v2 回读通过。
 

@@ -5,13 +5,33 @@ import { registerCompletionFixture } from './completion.js'
 import { detachQuestionMetadata, summarizeError, summarizeToolBatch } from './identity.js'
 
 export const name = 'web-hello'
-export const inject = ['connection', 'sessions', 'agents', 'llm', 'goals', 'subagents']
+export const inject = ['connection', 'sessions', 'agents', 'llm', 'goals', 'subagents', 'approval']
 
 // Test-only authenticated endpoint: proves a UI interaction reaches the Host.
 export function apply(ctx) {
   registerCompletionFixture(ctx)
   const seeded = new Set()
   const questions = new Map()
+  /** Real `ctx.approval.request` invocations, one state per fixture Session. */
+  const liveApprovals = new Map()
+  /** Actual approval audit events observed for each Session, never expectations. */
+  const approvalEvents = new Map()
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'approval/asked' && event.type !== 'approval/decided') return
+    const events = approvalEvents.get(session.id) ?? []
+    approvalEvents.set(session.id, events)
+    events.push(event.type === 'approval/asked'
+      ? {
+        type: 'asked', seq: event.seq, id: String(event.data.id), toolName: event.data.toolName,
+        ...(event.data.callId === undefined ? {} : { callId: event.data.callId }),
+        ...(event.data.reason === undefined ? {} : { reason: event.data.reason }),
+      }
+      : { type: 'decided', seq: event.seq, id: String(event.data.id), outcome: event.data.outcome })
+  }, { global: true })
+  ctx.effect(() => () => {
+    for (const live of liveApprovals.values()) live.controller.abort()
+    liveApprovals.clear()
+  })
   // Hold forwarding at the Host boundary, then delegate to the real Client card.
   // The production notify-web hook owns the shared identity; this fixture only
   // retains the real request object so question-result can report what it saw.
@@ -50,11 +70,64 @@ export function apply(ctx) {
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/web-hello/notify', methods: ['POST'], requestBody: 'buffered',
     async fetch(request) {
-      const { sessionId, action } = await request.json()
+      const body = await request.json()
+      const { sessionId, action } = body
       const session = seeded.has(sessionId) ? ctx.sessions.get(sessionId) : undefined
       if (!session) return new Response('fixture session required', { status: 404 })
       let payload = { ok: true }
-      if (action === 'question' || action === 'question-ptc' || action === 'question-timed') {
+      if (action === 'approval-live') {
+        if (liveApprovals.has(sessionId)) return new Response('live approval already running', { status: 409 })
+        const agent = ctx.agents.list().find(agent => agent.session === session && ctx.subagents.rootOf(agent) === agent)
+        if (!agent) return new Response('root missing', { status: 404 })
+        const count = body.count === 2 ? 2 : 1
+        // approval.request requires an open turn: the service appends the
+        // asked/decided audit pair inside the requesting session's turn.
+        session.append('turn/start', { turn: 1 })
+        const controller = new AbortController()
+        const live = { controller, pending: [], done: false }
+        liveApprovals.set(sessionId, live)
+        for (let index = 0; index < count; index += 1) {
+          // The real service generates the UUID and emits the actual asked
+          // event before its first await; the page decides through native UI.
+          const pending = ctx.approval.request({
+            agent, toolName: 'shell-test', reason: `L5 live approval ${index + 1}`, signal: controller.signal,
+          })
+          live.pending.push(pending)
+          // Teardown may abort an undecided request; keep that rejection handled
+          // while the endpoint still observes the original promise.
+          pending.catch(() => {})
+        }
+        payload = {
+          ok: true, count,
+          asked: (approvalEvents.get(sessionId) ?? []).filter(event => event.type === 'asked'),
+        }
+      } else if (action === 'approval-live-result') {
+        const live = liveApprovals.get(sessionId)
+        if (!live) return new Response('live approval missing', { status: 404 })
+        const outcomes = await Promise.all(live.pending)
+        if (!live.done) {
+          live.done = true
+          session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+          liveApprovals.delete(sessionId)
+        }
+        payload = { ok: true, outcomes, events: approvalEvents.get(sessionId) ?? [] }
+      } else if (action === 'approval-live-state') {
+        const live = liveApprovals.get(sessionId)
+        const agent = ctx.agents.list().find(agent => agent.session === session && ctx.subagents.rootOf(agent) === agent)
+        payload = {
+          ok: true, running: live !== undefined, root: agent !== undefined,
+          events: approvalEvents.get(sessionId) ?? [],
+        }
+      } else if (action === 'approval-live-dispose') {
+        const live = liveApprovals.get(sessionId)
+        if (live !== undefined) {
+          live.controller.abort()
+          await Promise.allSettled(live.pending)
+          if (!live.done) session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+          liveApprovals.delete(sessionId)
+        }
+        payload = { ok: true }
+      } else if (action === 'question' || action === 'question-ptc' || action === 'question-timed') {
         if (questions.has(sessionId)) return new Response('question already running', { status: 409 })
         const agent = ctx.agents.list().find(agent => agent.session === session && ctx.subagents.rootOf(agent) === agent)
         if (!agent) return new Response('root missing', { status: 404 })

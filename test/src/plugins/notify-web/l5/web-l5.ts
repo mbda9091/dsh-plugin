@@ -197,14 +197,16 @@ async function prepareFixture(page: Page, name: string, alreadyOpen = false): Pr
   assert.equal(state.slot, 'conversation.composer.dock')
 }
 
-async function notify(page: Page, action: 'approval' | 'complete' | 'max-tokens' | 'withdraw' | 'question' | 'question-ptc' | 'question-timed' | 'question-release' | 'question-result' | 'answer'): Promise<{ status: number; body: string }> {
-  const status = await page.evaluate(async action => {
+type FixtureAction = 'approval' | 'complete' | 'max-tokens' | 'withdraw' | 'question' | 'question-ptc' | 'question-timed' | 'question-release' | 'question-result' | 'answer' | 'approval-live' | 'approval-live-result' | 'approval-live-state' | 'approval-live-dispose'
+
+async function notify(page: Page, action: FixtureAction, sessionId?: string, extra: Record<string, unknown> = {}): Promise<{ status: number; body: string }> {
+  const status = await page.evaluate(async body => {
     const response = await fetch(new URL('api/web-hello/notify', document.baseURI), {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ action, sessionId: window.__DSH_WEB_HELLO__!.sessionId }),
+      body: JSON.stringify(body),
     })
     return { status: response.status, body: await response.text() }
-  }, action)
+  }, { action, sessionId: sessionId ?? await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId), ...extra })
   assert.equal(status.status, 200, `Host fixture ${action} failed: ${status.body}`)
   return status
 }
@@ -213,6 +215,16 @@ async function answerQuestion(page: Page): Promise<void> {
   await page.getByRole('radio', { name: 'A', exact: true }).click()
   await page.getByRole('button', { name: /^(Submit|提交)$/ }).click()
   await notify(page, 'answer')
+}
+
+/** Select one existing Session through the real UI navigation service. */
+async function openSession(page: Page, sessionId: string): Promise<void> {
+  await page.evaluate(id => {
+    const state = window.__DSH_WEB_HELLO__
+    if (state?.openSession === undefined) throw new Error('web-hello openSession is unavailable')
+    state.openSession(id)
+  }, sessionId)
+  await page.waitForFunction(id => window.__DSH_WEB_HELLO__?.sessionId === id, sessionId)
 }
 
 try {
@@ -235,22 +247,47 @@ try {
     await check('notification-reopen-continues', async (page, context) => {
       await prepareFixture(page, 'persistent-before-close')
       assert.equal(await page.evaluate(() => typeof ServiceWorkerRegistration), 'function', 'persistent notification check requires the real worker API on the DSH page')
-      await notify(page, 'complete')
+      const background = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      // A completion in a background Session is a real notification; opening a
+      // second fixture Session keeps the first out of the main view.
+      await prepareFixture(page, 'persistent-foreground', true)
+      await notify(page, 'complete', background)
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 1)
       const data = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[0]!.data!)
+      assert.equal(data.sessionId, background, 'the notification must belong to the completed background Session')
       await page.close()
       const reopened = await context.newPage()
-      const target = new URL(url!)
+      // The Worker opens the plain application root (never the token-bearing
+      // bootstrap URL) with the click parameters. The context is already
+      // authenticated, so the page must load without a token redirect.
+      const target = new URL('/', url!)
       target.searchParams.set('notify-web-session', data.sessionId)
       target.searchParams.set('notify-web-id', data.id)
       await reopened.goto(target.href)
-      await reopened.waitForFunction(() => (window as unknown as { __NOTIFY_WEB__?: { connected: boolean } }).__NOTIFY_WEB__?.connected === true)
+      await reopened.waitForFunction(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ !== undefined)
+      // Consuming the Worker openWindow parameters must advance the completion
+      // max before the fresh leader can replay the same turn-end.
+      const completionSeq = Number(data.id.slice(data.id.lastIndexOf(':') + 1))
+      try {
+        await reopened.waitForFunction(({ sessionId, seq }) =>
+          localStorage.getItem(`notify-web:v4:/:completion:${sessionId}`) === String(seq),
+        { sessionId: background, seq: completionSeq }, { timeout: 10_000 })
+      } catch (error) {
+        writeFileSync(join(artifacts!, 'notification-reopen-continues', 'reopen-debug.json'), JSON.stringify({
+          data, background, completionSeq,
+          href: reopened.url(),
+          debug: await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
+          keys: await reopened.evaluate(() => Object.keys(localStorage)),
+        }, null, 2))
+        throw error
+      }
       await prepareFixture(reopened, 'persistent-after-close', true)
-      await notify(reopened, 'complete')
-      await reopened.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 1)
+      await reopened.waitForTimeout(300)
+      assert.equal(await reopened.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed').length), 0,
+        'an acknowledged completion must not be re-shown by a fresh page')
       await notify(reopened, 'question')
       await notify(reopened, 'question-release')
-      await reopened.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 2)
+      await reopened.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.some(call => call.title === 'Reply needed'))
       await answerQuestion(reopened)
     }, false, true)
     await check('slot-interaction-theme-locale-reload', async (page, _context, directory) => {
@@ -443,36 +480,190 @@ try {
       })
     }
 
+    await check('mainview-completion-retract', async (page, _context, directory) => {
+      await prepareFixture(page, 'mainview-read-foreground')
+      await switchLocale(page, 'en')
+      const background = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      await prepareFixture(page, 'mainview-read-secondary', true)
+      const secondary = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      assert.notEqual(background, secondary)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
+      await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
+
+      // A completion for the background Session is a real notification.
+      await notify(page, 'complete', background)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 1)
+      const first = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[0]!)
+      assert.equal(first.title, 'Turn completed')
+      assert.equal(first.data?.sessionId, background)
+      await page.waitForTimeout(300)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed), false,
+        'a background completion must stay pending until the Session is read')
+
+      // Entering the native main view retracts exactly that completion.
+      await openSession(page, background)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed === true)
+
+      // A completion observed while already in the main view is read, not shown.
+      await notify(page, 'complete', background)
+      await page.waitForTimeout(500)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), 1,
+        'a completion inside the main view must not create a notification')
+
+      // A genuinely new turn after leaving is still notified and can be read.
+      await openSession(page, secondary)
+      await page.waitForTimeout(200)
+      await notify(page, 'complete', background)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 2)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[1]!.closed), false)
+      await openSession(page, background)
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[1]!.closed === true)
+      writeFileSync(join(directory, 'mainview-completion.json'), JSON.stringify({
+        background, secondary,
+        calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+      }, null, 2))
+    })
+
+    await check('approval-live-service', async (page, _context, directory) => {
+      await prepareFixture(page, 'approval-live')
+      await switchLocale(page, 'en')
+      const sessionId = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
+      await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
+
+      const started = JSON.parse((await notify(page, 'approval-live', sessionId, { count: 2 })).body) as {
+        ok: true; count: number; asked: Array<{ type: 'asked'; id: string; seq: number; toolName: string }>
+      }
+      assert.equal(started.count, 2)
+      assert.equal(started.asked.length, 2, 'the real approval service must append two asked audit events')
+      const askedIds = started.asked.map(event => event.id)
+      assert.equal(new Set(askedIds).size, 2, 'the service must generate independent approval ids')
+      try {
+        await page.waitForFunction(({ ids, sessionId }) => ids.every(id => window.__L5_NOTIFICATIONS__.calls.some(
+          call => call.title === 'Approval required' && call.tag === `dsh-approval:${sessionId}:approval:${id}`)),
+        { ids: askedIds, sessionId })
+      } catch (error) {
+        const state = await notify(page, 'approval-live-state', sessionId)
+        writeFileSync(join(directory, 'approval-live-debug.json'), JSON.stringify({
+          started,
+          calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__),
+          debug: await page.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
+          state: JSON.parse(state.body),
+          keys: await page.evaluate(() => Object.keys(localStorage)),
+        }, null, 2))
+        throw error
+      }
+      const calls = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required'))
+      assert.equal(calls.length, 2)
+      assert.deepEqual(calls.map(call => call.tag).sort(),
+        askedIds.map(id => `dsh-approval:${sessionId}:approval:${id}`).sort(), 'notification ids must derive from the real audit events')
+
+      // Decide the two live requests through the native buttons. Handling one
+      // must close only its own notification.
+      await page.getByRole('button', { name: /^(Allow once|允许一次)$/ }).click()
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required' && call.closed).length === 1)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required' && !call.closed).length), 1,
+        'deciding one concurrent approval must not retract the other')
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('button'))
+        .some(button => !button.disabled && /^(Reject|拒绝)$/.test((button.textContent ?? '').trim())))
+      await page.getByRole('button', { name: /^(Reject|拒绝)$/ }).click()
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required').every(call => call.closed))
+
+      const result = JSON.parse((await notify(page, 'approval-live-result', sessionId)).body) as {
+        ok: true
+        outcomes: string[]
+        events: Array<{ type: string; id: string; outcome?: string }>
+      }
+      assert.deepEqual([...result.outcomes].sort(), ['allowed-once', 'rejected'])
+      const asked = result.events.filter(event => event.type === 'asked').map(event => event.id)
+      const decided = result.events.filter(event => event.type === 'decided')
+      assert.deepEqual([...asked].sort(), [...askedIds].sort(), 'Host asked ids must match the page-observed events')
+      assert.deepEqual(decided.map(event => event.id).sort(), [...askedIds].sort())
+      assert.deepEqual(decided.map(event => event.outcome).sort(), [...result.outcomes].sort())
+      writeFileSync(join(directory, 'approval-live.json'), JSON.stringify({ started, result, calls }, null, 2))
+    })
+
+    await check('question-hide-cross-page', async (page, context, directory) => {
+      await prepareFixture(page, 'question-hide')
+      await switchLocale(page, 'en')
+      const sessionId = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+      await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
+
+      // Both pages retain the same Session before the request starts, so the
+      // real timed Remote request reaches both native answerers.
+      const follower = await context.newPage()
+      const followerResult = (async () => {
+        await open(follower, false)
+        await openSession(follower, sessionId)
+        return follower
+      })()
+      await followerResult
+      await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
+      await notify(page, 'question-timed')
+      await notify(page, 'question-release')
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.some(call => call.title === 'Reply needed'))
+      const notification = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Reply needed')!)
+      const id = notification.tag.slice('dsh-question:'.length)
+      assert.ok(notification.tag.includes(':question:'), 'timed questions use the call-id identity')
+      assert.equal(await page.evaluate(tag => tag.startsWith('dsh-question:') && !tag.includes('question-request:'), notification.tag), true)
+
+      // Closing the native panel only hides it: the request stays answerable
+      // and no dismiss record is written.
+      await page.getByRole('button', { name: /Close the panel|收起问题面板/ }).click()
+      await page.waitForTimeout(300)
+      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Reply needed')!.closed), false,
+        'hiding an answerable question must keep its notification')
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), `notify-web:v4:/:dismiss:${id}`), null)
+
+      // Answer on the other page; the Host terminal retracts the notification
+      // and the receipt record is forgotten only after that physical close.
+      await follower.getByRole('radio', { name: 'A', exact: true }).click()
+      await follower.getByRole('button', { name: /^(Submit|提交)$/ }).click()
+      await notify(page, 'answer')
+      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Reply needed')?.closed === true)
+      await page.waitForFunction(key => localStorage.getItem(key) === null, `notify-web:v4:/:receipt:${id}`)
+      assert.equal(await page.evaluate(key => localStorage.getItem(key), `notify-web:v4:/:dismiss:${id}`), null)
+      writeFileSync(join(directory, 'question-hide.json'), JSON.stringify({
+        sessionId, id, calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+      }, null, 2))
+      await follower.close()
+    })
+
     for (const language of ['en', 'zh', 'denied'] as const) {
       await check(`notification-${language}`, async page => {
         let streams = 0
         let asked = false
         let settled = false
+        let targetSession: string | undefined
         page.on('request', request => {
           if (new URL(request.url()).pathname === '/api/notify-web/events') streams++
         })
         try {
           await prepareFixture(page, `notification-${language}`)
+          targetSession = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
           const fixture = page.getByTestId('web-hello')
           await switchLocale(page, language === 'zh' ? 'zh' : 'en')
           await fixture.getByRole('button', { name: language === 'zh' ? '发送到主机' : 'Send to Host', exact: true }).waitFor({ state: 'visible' })
           if (language !== 'denied') {
+            // Completion copy must be observed for a background Session: a
+            // completion received inside the main view is confirmed as read.
+            await prepareFixture(page, `notification-${language}-background`, true)
             await page.waitForFunction(() => localStorage.getItem('notify-web:v4:cursor:/') !== null)
           }
           await page.evaluate(() => { window.__L5_NOTIFICATIONS__.calls = [] })
-          await notify(page, 'approval')
+          await notify(page, 'approval', targetSession)
           asked = true
           if (language === 'denied') {
             await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.requests === 1)
             assert.deepEqual(await page.evaluate(() => window.__L5_NOTIFICATIONS__.interactionsAtRequest), [0], 'permission request must precede user interaction')
-            await notify(page, 'complete')
+            await notify(page, 'complete', targetSession)
             // Observe beyond the Host's default 300ms approval delay.
             await page.waitForTimeout(600)
             assert.equal(streams, 0, 'denied permission must not open the notification stream')
             assert.deepEqual(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls), [])
           } else {
             await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 1)
-            await notify(page, 'complete')
+            await notify(page, 'complete', targetSession)
             await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 2)
             const calls = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls)
             assert.deepEqual(calls.map(call => [call.title, call.body]), language === 'en' ? [
@@ -483,18 +674,18 @@ try {
               ['对话已完成', '本轮回复已结束，可以回来查看了。'],
             ])
             assert.ok(streams >= 1)
-            await notify(page, 'max-tokens')
+            await notify(page, 'max-tokens', targetSession)
             await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.length === 3)
             assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls[2]?.title),
               language === 'en' ? 'Output limit reached' : '本轮已达到输出上限')
-            await notify(page, 'withdraw')
+            await notify(page, 'withdraw', targetSession)
             settled = true
             await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]?.closed === true)
           }
           // Leave persisted host locale predictable for the next fresh context.
           await switchLocale(page, 'en')
         } finally {
-          if (asked && !settled) await notify(page, 'withdraw')
+          if (asked && !settled && targetSession !== undefined) await notify(page, 'withdraw', targetSession)
         }
       }, language === 'denied')
     }

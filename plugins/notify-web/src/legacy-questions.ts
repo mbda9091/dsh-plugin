@@ -1,9 +1,9 @@
 /**
  * Host source for blocking legacy `ask_user_question` requests.
  *
- * The default (legacy) tool has no persisted tool-call envelope until its
- * blocking waterfall returns, so the question projection cannot identify the
- * request while the user is still being asked. This module attaches one shared
+ * The default (legacy) Remote request carries no foreground `wait.callId`, so
+ * the question projection has no call id to correlate with a persisted tool
+ * call while the user is still being asked. This module attaches one shared
  * identity to the live request before the waterfall continues, keeps a pending
  * entry per full id, and emits a withdrawal only when that same waterfall
  * actually returns or throws. It does not answer, cancel, rewrite, or delay the

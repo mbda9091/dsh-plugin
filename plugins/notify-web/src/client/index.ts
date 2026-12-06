@@ -10,7 +10,8 @@
  * Multi-tab delivery uses Web Locks to elect one leader. The leader owns the
  * SSE stream and notifications; other tabs wait for the lock. Without Web Locks
  * every tab consumes independently and stable notification tags reduce
- * duplicates.
+ * duplicates. Reading a Session is delegated to the native main-view observer:
+ * this page only confirms and closes; it never tracks question-card visibility.
  */
 import {
   approvalContent,
@@ -22,6 +23,7 @@ import {
 } from '@mbda9091/notify-core'
 import type { NotificationContent, Translate, TurnEndReason } from '@mbda9091/notify-core'
 import type { ApprovalShowUpdate } from '@mbda9091/notify-host'
+import type { ISessions, SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   PROTOCOL_VERSION,
   decodeNotifyWebRequestMeta,
@@ -30,7 +32,9 @@ import {
   decodeUpdatePayload,
   legacyQuestionId,
   notificationIdKind,
+  parseCompletionId,
   questionId,
+  requestIdBelongsToSession,
 } from '../protocol.js'
 import type {
   LegacyQuestionShowUpdate,
@@ -41,8 +45,11 @@ import type {
   WebNotificationUpdate as NotificationUpdate,
 } from '../protocol.js'
 import { createNotificationState } from './notification-state.js'
+import { observeMainViews } from './ui-observer.js'
+import type { MainViewObserver } from './ui-observer.js'
 import { observeQuestions } from './question-requests.js'
 import { persistentNotifications } from './persistent-notifications.js'
+import type { PersistentNotification } from './persistent-notifications.js'
 import type { QuestionObserver, QuestionRemote, ReceivedQuestion } from './question-requests.js'
 import type { Context } from '@deepseek-ai/cordis'
 
@@ -96,6 +103,29 @@ interface LocaleService {
 interface Cursor {
   readonly epoch: string
   readonly seq: number
+}
+
+/** One request the Host currently reports as live and answerable. */
+interface ValidRequest {
+  readonly kind: 'question' | 'approval'
+  readonly sessionId: string
+}
+
+/** One page-layer notification handle. */
+interface ShownNotification {
+  readonly sessionId: string
+  readonly close: () => void
+}
+
+/** A notification the page should try to display. */
+interface ShowSpec {
+  readonly id: string
+  readonly sessionId: string
+  readonly tag: string
+  readonly content: NotificationContent
+  /** Page-fallback restore may re-show a pending item despite a seen id. */
+  readonly force?: boolean
+  readonly onDelivered?: () => void
 }
 
 /**
@@ -256,6 +286,10 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   add(() => state.dispose())
   /** Host candidates keyed by their complete canonical id, regardless of family. */
   const candidates = new Map<string, QuestionShowUpdate | LegacyQuestionShowUpdate>()
+  /** Requests the Host currently reports as live; replaced by each valid sync. */
+  const validRequests = new Map<string, ValidRequest>()
+  /** Latest completion candidate source seq learned from the Host stream. */
+  const completionCandidates = new Map<string, number>()
   /** Retain seen ids at least as long as the Host replay window. */
   let seenTtlMs = SEEN_TTL_MS
   console.info(`[notify-web] client installed at ${base.pathname} (${endpoint.href})`)
@@ -287,7 +321,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   }
 
   /** Notifications currently on screen, keyed by Host notification id. */
-  const shown = new Map<string, Pick<Notification, 'close'>>()
+  const shown = new Map<string, ShownNotification>()
   /** Ids already shown; bounded to avoid replaying very old messages. */
   const seen = loadSeen()
   /** Latest turn-end notification per Session. */
@@ -300,10 +334,15 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   let incompatibleProtocol = false
   let leaderAbort: AbortController | undefined
   let leaderRun: Promise<void> | undefined
+  /** The generation whose started show actions are still allowed to finish. */
+  let activeGeneration: number | undefined
+  let nextGeneration = 0
   /** Last permission value already explained in the console. */
   let explainedPermission: string | undefined
   /** Whether a permission-suppressed notification has been reported. */
   let reportedSuppression = false
+  /** Whether an ownerless historical record was already diagnosed. */
+  let unknownRecordReported = false
 
   /**
    * Read the current permission, publish it, and explain a change once.
@@ -347,6 +386,602 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     saveSeen()
   }
 
+  const warnUnknownRecord = (): void => {
+    if (unknownRecordReported) return
+    unknownRecordReported = true
+    console.warn('[notify-web] keeping request records without a known owner; recovery never guesses a Session')
+  }
+
+  const forgetIdle = (id: string): void => {
+    for (const [sessionId, value] of turnEndBySession) {
+      if (value === id) turnEndBySession.delete(sessionId)
+    }
+  }
+
+  /**
+   * Close one local notification handle and ask the persistent adapter for the
+   * physical close. A missing id is a no-op; this is safe from every page.
+   *
+   * @returns whether the local handle was closed without throwing.
+   */
+  const closeNotification = (id: string): boolean => {
+    const entry = shown.get(id)
+    if (entry !== undefined) {
+      try {
+        entry.close()
+      } catch {
+        // Keep the handle so a later valid sync can retry the physical close
+        // before its record is forgotten.
+        return false
+      }
+    }
+    shown.delete(id)
+    forgetIdle(id)
+    if (persistent !== undefined) void persistent.close(id).catch(reportNotificationError)
+    return true
+  }
+
+  /** Close this page's handles; used for a protocol/epoch replacement of page notifications. */
+  const closeAll = (): void => {
+    // A failed close keeps its shown handle and Session mapping for a later
+    // valid-sync retry; closeNotification already forgets each success.
+    for (const id of [...shown.keys()]) closeNotification(id)
+  }
+
+  /**
+   * Close one request after its authoritative Host terminal and forget its
+   * durable records only after the physical close succeeded. A failed close
+   * keeps them for the next reconnect/pageshow/sync recovery.
+   */
+  const closeRequestAndForget = (id: string): void => {
+    if (persistent === undefined) {
+      if (closeNotification(id)) state.forgetRequest(id)
+      return
+    }
+    const entry = shown.get(id)
+    shown.delete(id)
+    forgetIdle(id)
+    if (entry !== undefined) {
+      try {
+        entry.close()
+      } catch {
+        // The shared notification close below is authoritative.
+      }
+    }
+    void persistent.close(id).then(() => {
+      state.forgetRequest(id)
+    }, error => {
+      reportNotificationError(error)
+      console.warn('[notify-web] request record retained until a later close succeeds')
+    })
+  }
+
+  /**
+   * Close completion notifications of one Session at or below a confirmed max.
+   * Other Sessions and larger future source seqs stay untouched.
+   */
+  const closeCompletions = (sessionId: string, sourceSeq: number): void => {
+    for (const [id] of [...shown]) {
+      const parsed = parseCompletionId(id)
+      if (parsed === undefined || parsed.sessionId !== sessionId || parsed.sourceSeq > sourceSeq) continue
+      closeNotification(id)
+    }
+    if (persistent !== undefined) {
+      void persistent.closeWhere(item => {
+        if (item.sessionId !== undefined && item.sessionId !== sessionId) return false
+        const parsed = parseCompletionId(item.id)
+        return parsed !== undefined && parsed.sessionId === sessionId && parsed.sourceSeq <= sourceSeq
+      }).catch(reportNotificationError)
+    }
+  }
+
+  /** Largest completion seq among already-present notifications for this page. */
+  const nativeCompletionMax = (sessionId: string): Promise<number | undefined> | undefined => {
+    if (persistent !== undefined) return persistent.completionMax(sessionId)
+    let max: number | undefined
+    for (const id of shown.keys()) {
+      const parsed = parseCompletionId(id)
+      if (parsed === undefined || parsed.sessionId !== sessionId) continue
+      if (max === undefined || parsed.sourceSeq > max) max = parsed.sourceSeq
+    }
+    return Promise.resolve(max)
+  }
+
+  const rememberCompletionCandidate = (sessionId: string, sourceSeq: number): void => {
+    const current = completionCandidates.get(sessionId)
+    if (current === undefined || sourceSeq > current) completionCandidates.set(sessionId, sourceSeq)
+  }
+
+  const sessions = ctx.get('sessions') as Partial<ISessions> | undefined
+  const mainView: MainViewObserver = sessions?.list !== undefined && typeof sessions.binding === 'function'
+    ? observeMainViews({
+      sessions: { list: sessions.list, binding: id => sessions.binding?.(id) },
+      candidateSourceSeq: sessionId => completionCandidates.get(sessionId),
+      confirm: (sessionId, sourceSeq) => state.confirmCompletion(sessionId, sourceSeq),
+      closeUpTo: (sessionId, sourceSeq) => { closeCompletions(sessionId, sourceSeq) },
+      nativeSourceSeq: sessionId => nativeCompletionMax(sessionId),
+    })
+    : {
+      isMain: () => false,
+      observeCandidate: () => false,
+      dispose: () => {},
+    }
+  add(() => mainView.dispose())
+
+  /**
+   * The one delivery guard: the generation still owns its started work, and
+   * the item is neither confirmed nor a request the Host already ended.
+   */
+  const stillWanted = (id: string): boolean => {
+    if (disposed || incompatibleProtocol) return false
+    const family = notificationIdKind(id)
+    if (family === 'turn-end') {
+      const parsed = parseCompletionId(id)
+      if (parsed === undefined) return false
+      const confirmed = state.readCompletion(parsed.sessionId)
+      return confirmed === undefined || parsed.sourceSeq > confirmed
+    }
+    const request = validRequests.get(id)
+    if (request === undefined) return false
+    if (state.readDismissedRequest(id) !== undefined) return false
+    if (request.kind === 'question' && !state.readReceipt(id)) return false
+    return true
+  }
+
+  /** Whether the item's request/completion is confirmed or terminally invalid. */
+  const isSettled = (id: string): boolean => {
+    const family = notificationIdKind(id)
+    if (family === 'turn-end') {
+      const parsed = parseCompletionId(id)
+      if (parsed === undefined) return true
+      const confirmed = state.readCompletion(parsed.sessionId)
+      return confirmed !== undefined && parsed.sourceSeq <= confirmed
+    }
+    if (family === 'approval' || family === 'question' || family === 'legacy-question') {
+      return state.readDismissedRequest(id) !== undefined || validRequests.get(id) === undefined
+    }
+    return true
+  }
+
+  /**
+   * Show one candidate through the persistent adapter or the page fallback.
+   *
+   * @param spec - canonical item and copy to display.
+   */
+  const show = (spec: ShowSpec): void => {
+    const { id, sessionId, tag, content, force = false } = spec
+    const generation = activeGeneration
+    if (disposed || generation === undefined) return
+    const permission = explainPermission()
+    if (permission !== 'granted') {
+      if (!reportedSuppression) {
+        reportedSuppression = true
+        console.info(`[notify-web] notification suppressed: permission=${permission}`)
+      }
+      return
+    }
+    if (shown.has(id) || !stillWanted(id)) return
+    if (persistent === undefined && !force && seen.has(id)) return
+    shown.set(id, { sessionId, close() {} })
+    if (persistent !== undefined) {
+      void persistent.show(
+        id,
+        sessionId,
+        content.title,
+        content.body,
+        tag,
+        () => generation === activeGeneration && stillWanted(id),
+        () => isSettled(id),
+      ).then(outcome => {
+        if (outcome === 'skipped') {
+          shown.delete(id)
+          return
+        }
+        remember(id)
+        if (outcome === 'shown' || outcome === 'existing') {
+          spec.onDelivered?.()
+          return
+        }
+        // The post-check closed it during the native call.
+        shown.delete(id)
+      }, error => {
+        // A failed API call must not swallow the candidate or claim seen:
+        // the existing reconnect/pageshow path retries later.
+        shown.delete(id)
+        reportNotificationError(error)
+      })
+      return
+    }
+    let notification: Notification
+    try {
+      notification = new Notification(content.title, {
+        body: content.body,
+        tag,
+        requireInteraction: true,
+        data: { id, sessionId },
+      })
+    } catch (error) {
+      shown.delete(id)
+      console.warn('[notify-web] cannot show the browser notification:', error)
+      return
+    }
+    const close = (): void => notification.close()
+    notification.onclick = () => {
+      try {
+        window.focus()
+      } catch {
+        // Focus is best effort; the Session switch still happens.
+      }
+      void consumeClick(id, sessionId)
+    }
+    notification.onclose = () => {
+      if (shown.get(id)?.close === close) shown.delete(id)
+    }
+    notification.onerror = () => {
+      if (shown.get(id)?.close === close) shown.delete(id)
+    }
+    shown.set(id, { sessionId, close })
+    remember(id)
+    spec.onDelivered?.()
+    if (isSettled(id)) closeNotification(id)
+  }
+
+  const showApproval = (update: ApprovalShowUpdate, force = false): void => {
+    validRequests.set(update.id, { kind: 'approval', sessionId: update.sessionId })
+    const content = approvalContent({ toolName: update.toolName, reason: update.reason }, t)
+    show({ id: update.id, sessionId: update.sessionId, tag: `dsh-approval:${update.id}`, content, force })
+  }
+
+  /**
+   * Show one Host question candidate only when this page is the leader and some
+   * page received the matching Remote request. Receipts and candidates may
+   * arrive in either order; both paths converge here by the complete id.
+   */
+  const tryShowQuestion = (id: string, force = false): void => {
+    const candidate = candidates.get(id)
+    if (candidate === undefined || !debug.leader) return
+    const request = validRequests.get(id)
+    if (request === undefined || request.kind !== 'question' || request.sessionId !== candidate.sessionId) return
+    show({
+      id: candidate.id,
+      sessionId: candidate.sessionId,
+      tag: `dsh-question:${candidate.id}`,
+      content: questionContent(candidate.question, t),
+      force,
+    })
+  }
+
+  const observeQuestionCandidate = (update: QuestionShowUpdate | LegacyQuestionShowUpdate, force = false): void => {
+    validRequests.set(update.id, { kind: 'question', sessionId: update.sessionId })
+    candidates.set(update.id, update)
+    tryShowQuestion(update.id, force)
+  }
+
+  const onQuestionReceived = (item: ReceivedQuestion): void => {
+    // A page-local settle, abort, or hide is not a global decision and must not
+    // write a receipt or clear an existing one.
+    if (item.settled) return
+    // Approval cards already have their own notification channel.
+    if (item.request.questions.some(question => question.intent?.kind === 'approval')) return
+    const sessionId = sessions?.scopeOf?.(item.owner)
+    if (typeof sessionId !== 'string') return
+    const callId = item.request.wait?.callId
+    let id: string
+    if (callId !== undefined) {
+      id = questionId(sessionId, callId)
+    } else {
+      const metadata = decodeNotifyWebRequestMeta(item.request.__notifyWeb)
+      // Without a real shared identity there is deliberately no per-page
+      // fallback notification. A single page settling is not a global end.
+      if (metadata === undefined) return
+      id = legacyQuestionId(sessionId, metadata.hostEpoch, metadata.requestId)
+    }
+    // Record receipt before any SSE round trip; the owner comes from the real
+    // Remote scope, and only a Host terminal physically closes the request.
+    state.writeReceipt(id, sessionId)
+    tryShowQuestion(id)
+  }
+
+  const showTurnEnd = (update: NotificationUpdate & { type: 'show'; kind: 'turn-end' }): void => {
+    rememberCompletionCandidate(update.sessionId, update.seq)
+    // A completion observed while its Session is the main view is read at its
+    // own source seq; the durable max then blocks the same/lower candidate.
+    if (mainView.observeCandidate(update.sessionId, update.seq)) return
+    const confirmed = state.readCompletion(update.sessionId)
+    if (confirmed !== undefined && update.seq <= confirmed) {
+      closeCompletions(update.sessionId, confirmed)
+      return
+    }
+    const reason: TurnEndReason = update.errorMessage === undefined
+      ? { kind: update.reasonKind }
+      : { kind: update.reasonKind, error: { message: update.errorMessage } }
+    const content = turnEndContent(reason, t, 'stopped')
+    if (content === undefined) return
+    show({
+      id: update.id,
+      sessionId: update.sessionId,
+      tag: `dsh-turn-end:${update.id}`,
+      content,
+      onDelivered: () => {
+        // Register only after a successful show. An overlapping second show
+        // then finds and closes the first; a failed second show leaves it.
+        const previous = turnEndBySession.get(update.sessionId)
+        if (previous !== undefined && previous !== update.id) closeNotification(previous)
+        turnEndBySession.set(update.sessionId, update.id)
+      },
+    })
+  }
+
+  /**
+   * Consume one notification click before the original navigation: completion
+   * clicks advance the per-Session max, request clicks dismiss exactly that id.
+   * Unknown legacy ids keep the old navigation but are never guessed.
+   */
+  const consumeClick = async (id: string, sessionId: string): Promise<void> => {
+    if (disposed) return
+    remember(id)
+    const family = notificationIdKind(id)
+    if (family === 'turn-end') {
+      const parsed = parseCompletionId(id)
+      if (parsed !== undefined && parsed.sessionId === sessionId) {
+        // confirmCompletion updates its local max synchronously, before the
+        // short lock, so a cold-page replay cannot show this completion again.
+        try {
+          const merged = await state.confirmCompletion(sessionId, parsed.sourceSeq)
+          closeCompletions(sessionId, merged)
+        } catch (error) {
+          console.warn('[notify-web] completion click confirmation failed:', error)
+        }
+      } else {
+        console.warn('[notify-web] clicked completion does not match its raw notification data; not confirming it')
+      }
+    } else if (family === 'approval' || family === 'question' || family === 'legacy-question') {
+      const kind = family === 'approval' ? 'approval' : 'question'
+      if (requestIdBelongsToSession(id, sessionId, kind)) {
+        state.confirmRequest({ id, sessionId, kind })
+        closeNotification(id)
+      } else {
+        console.warn('[notify-web] clicked request does not match its raw notification data; not dismissing it')
+      }
+    } else {
+      console.warn('[notify-web] unrecognized clicked notification id; keeping its records for diagnosis')
+    }
+    try {
+      uiWorkspace.openSession(sessionId)
+      setDebug({ navigationError: undefined })
+    } catch {
+      setDebug({ navigationError: 'session navigation failed' })
+      console.warn('[notify-web] cannot open the clicked session; notifications remain active')
+    }
+  }
+
+  const installNotificationNavigation = (): void => {
+    if (persistent !== undefined && !disposed) {
+      const source = persistent.script.href
+      const onNotificationClick = (event: MessageEvent): void => {
+        const worker = event.source as ServiceWorker | null
+        if (worker?.scriptURL !== source || event.data?.type !== 'notify-web:open') return
+        if (typeof event.data.id !== 'string' || typeof event.data.sessionId !== 'string') return
+        void consumeClick(event.data.id, event.data.sessionId)
+        // Acknowledge immediately so the worker does not navigate the tab away
+        // from this page while the durable confirmation is being written.
+        event.ports[0]?.postMessage('opened')
+      }
+      navigator.serviceWorker.addEventListener('message', onNotificationClick)
+      add(() => navigator.serviceWorker.removeEventListener('message', onNotificationClick))
+    }
+    const target = new URL(window.location.href)
+    const sessionId = target.searchParams.get('notify-web-session')
+    const id = target.searchParams.get('notify-web-id')
+    if (sessionId && id) {
+      target.searchParams.delete('notify-web-session')
+      target.searchParams.delete('notify-web-id')
+      window.history.replaceState(window.history.state, '', target.href)
+      // Consume the openWindow query parameters before a leader can replay and
+      // resurrect the notification the user just clicked.
+      void consumeClick(id, sessionId)
+    }
+  }
+
+  add(state.subscribePeer(message => {
+    if (message.type === 'question-received') {
+      if (debug.leader) tryShowQuestion(message.id)
+      return
+    }
+    if (message.type === 'completion-confirmed') {
+      closeCompletions(message.sessionId, message.sourceSeq)
+      return
+    }
+    if (message.type === 'request-dismissed') {
+      closeNotification(message.id)
+      return
+    }
+    validRequests.delete(message.id)
+    candidates.delete(message.id)
+    closeRequestAndForget(message.id)
+  }))
+  add(observer.subscribe(onQuestionReceived))
+
+  const applyUpdate = (update: NotificationUpdate): void => {
+    if (update.type === 'withdraw') {
+      // Only the Host's real waterfall end or durable question end reaches here.
+      validRequests.delete(update.id)
+      candidates.delete(update.id)
+      state.publishRequestTerminal({
+        id: update.id,
+        sessionId: update.sessionId,
+        kind: update.kind === 'approval' ? 'approval' : 'question',
+      })
+      closeRequestAndForget(update.id)
+      return
+    }
+    if (update.kind === 'approval') showApproval(update)
+    else if (update.kind === 'question') observeQuestionCandidate(update)
+    else showTurnEnd(update)
+  }
+
+  /**
+   * One notification's recovery decision based on current authoritative facts.
+   * Completions close only when covered by the shared max; requests close when
+   * the Host no longer lists them or their notification was already clicked.
+   */
+  const decideNotification = (item: PersistentNotification): { close: boolean } => {
+    const family = notificationIdKind(item.id)
+    if (family === 'turn-end') {
+      const parsed = parseCompletionId(item.id)
+      if (parsed === undefined) return { close: false }
+      if (item.sessionId !== undefined && item.sessionId !== parsed.sessionId) return { close: false }
+      const confirmed = state.readCompletion(parsed.sessionId)
+      return { close: confirmed !== undefined && parsed.sourceSeq <= confirmed }
+    }
+    if (family !== 'approval' && family !== 'question' && family !== 'legacy-question') return { close: false }
+    const kind = family === 'approval' ? 'approval' : 'question'
+    if (item.sessionId === undefined) return { close: false }
+    if (!requestIdBelongsToSession(item.id, item.sessionId, kind)) return { close: false }
+    if (validRequests.get(item.id) === undefined) return { close: true }
+    // A clicked request stays pending but its notification must not reappear.
+    return { close: state.readDismissedRequest(item.id) !== undefined }
+  }
+
+  /**
+   * Apply the record side of recovery after the inventory pass. Unknown-owner
+   * records are retained and diagnosed; a real pending fact or notification
+   * data may supply the missing owner.
+   */
+  const reconcileRecords = (
+    present: ReadonlySet<string>,
+    failed: ReadonlySet<string>,
+    notificationSessions: ReadonlyMap<string, string>,
+  ): void => {
+    for (const record of state.listRequestRecords()) {
+      const request = validRequests.get(record.id)
+      if (request !== undefined) {
+        if (record.received && record.sessionId === undefined) {
+          state.writeReceipt(record.id, request.sessionId)
+        }
+        continue
+      }
+      let sessionId = record.sessionId ?? notificationSessions.get(record.id)
+      if (record.sessionId === undefined && sessionId !== undefined) {
+        if (record.received && requestIdBelongsToSession(record.id, sessionId, record.kind)) {
+          state.writeReceipt(record.id, sessionId)
+        } else if (!requestIdBelongsToSession(record.id, sessionId, record.kind)) {
+          sessionId = undefined
+        }
+      }
+      if (sessionId === undefined) {
+        warnUnknownRecord()
+        continue
+      }
+      // A physical close that threw keeps the record for a later recovery.
+      if (present.has(record.id) && failed.has(record.id)) continue
+      state.forgetRequest(record.id)
+    }
+  }
+
+  /**
+   * Recover after one fully valid sync: update live request facts first, queue
+   * the invalid/consumed closes, then let snapshot/replay candidates through.
+   */
+  const reconcile = (): void => {
+    if (persistent === undefined) {
+      const present = new Set<string>()
+      const failed = new Set<string>()
+      const notificationSessions = new Map<string, string>()
+      for (const [id, entry] of [...shown]) {
+        present.add(id)
+        notificationSessions.set(id, entry.sessionId)
+        if (!decideNotification({ id, sessionId: entry.sessionId }).close) continue
+        if (!closeNotification(id)) failed.add(id)
+      }
+      reconcileRecords(present, failed, notificationSessions)
+      return
+    }
+    void persistent.reconcile(decideNotification).then(result => {
+      const notificationSessions = new Map<string, string>()
+      for (const item of result.items) {
+        if (item.sessionId !== undefined) notificationSessions.set(item.id, item.sessionId)
+      }
+      reconcileRecords(new Set(result.present), new Set(result.failed), notificationSessions)
+    }).catch(reportNotificationError)
+  }
+
+  const applySync = (payload: SyncPayload): void => {
+    const pending = new Map<string, PendingUpdate>()
+    for (const update of payload.pending) pending.set(update.id, update)
+    // The valid sync is authoritative for which requests are live. Replace the
+    // facts before queuing closes and before allowing any candidate through.
+    validRequests.clear()
+    candidates.clear()
+    for (const update of pending.values()) {
+      validRequests.set(update.id, {
+        kind: update.kind === 'approval' ? 'approval' : 'question',
+        sessionId: update.sessionId,
+      })
+      if (update.kind === 'question') candidates.set(update.id, update)
+    }
+    const epochChanged = currentEpoch !== undefined && payload.epoch !== currentEpoch
+    const reset = payload.reset || epochChanged
+    if (reset && persistent === undefined) {
+      // Page notifications belong to the old generation; shared confirmations
+      // and receipts are durable facts and are deliberately not cleared here.
+      closeAll()
+      seen.clear()
+      try {
+        localStorage.removeItem(seenKey)
+      } catch {
+        // Storage can be unavailable.
+      }
+    }
+    currentEpoch = payload.epoch
+    reconcile()
+    for (const update of pending.values()) {
+      if (update.kind === 'approval') showApproval(update, restorePending)
+      else observeQuestionCandidate(update, restorePending)
+    }
+    setDebug({ epoch: payload.epoch, seq: payload.seq, lastEventAt: Date.now() })
+    console.info(`[notify-web] sync epoch=${payload.epoch} seq=${String(payload.seq)} pending=${pending.size}`)
+    for (const update of payload.replay) applyUpdate(update)
+    restorePending = false
+    cursor = { epoch: payload.epoch, seq: payload.seq }
+    saveCursor(cursor)
+  }
+
+  let reportedFirstUpdate = false
+  const applyUpdatePayload = (payload: UpdatePayload): void => {
+    if (currentEpoch === undefined) return
+    setDebug({ seq: payload.seq, lastEventAt: Date.now() })
+    if (!reportedFirstUpdate) {
+      reportedFirstUpdate = true
+      console.info(`[notify-web] first notification update: ${payload.update.type}/${payload.update.kind}`)
+    }
+    console.debug?.(`[notify-web] update ${payload.update.type}/${payload.update.kind} seq=${payload.seq}`)
+    applyUpdate(payload.update)
+    cursor = { epoch: currentEpoch, seq: payload.seq }
+    saveCursor(cursor)
+  }
+
+  const loadCursor = (): Cursor | undefined => {
+    try {
+      const raw = localStorage.getItem(storageKey)
+      if (raw === null) return undefined
+      const value = JSON.parse(raw) as { epoch?: unknown; seq?: unknown }
+      if (typeof value.epoch !== 'string' || !/^[A-Za-z0-9-]{1,64}$/u.test(value.epoch)) return undefined
+      if (typeof value.seq !== 'number' || !Number.isSafeInteger(value.seq) || value.seq < 0) return undefined
+      return { epoch: value.epoch, seq: value.seq }
+    } catch {
+      return undefined
+    }
+  }
+
+  const saveCursor = (next: Cursor): void => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next))
+    } catch {
+      // Storage can be unavailable (private mode/quota); the stream still works.
+    }
+  }
+
   /** Host options are read once to size the seen window; they never gate a request. */
   let optionsLoaded = false
   const loadOptions = (): void => {
@@ -374,263 +1009,6 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     })
   }
 
-  const installNotificationNavigation = (): void => {
-    if (persistent === undefined || disposed) return
-    const open = (id: string, sessionId: string): void => {
-      remember(id)
-      try {
-        uiWorkspace.openSession(sessionId)
-        setDebug({ navigationError: undefined })
-      } catch {
-        setDebug({ navigationError: 'session navigation failed' })
-        console.warn('[notify-web] cannot open the clicked session; notifications remain active')
-      }
-    }
-    const onNotificationClick = (event: MessageEvent): void => {
-      const source = event.source as ServiceWorker | null
-      if (source?.scriptURL !== persistent.script.href || event.data?.type !== 'notify-web:open') return
-      if (typeof event.data.id !== 'string' || typeof event.data.sessionId !== 'string') return
-      open(event.data.id, event.data.sessionId)
-      event.ports[0]?.postMessage('opened')
-    }
-    navigator.serviceWorker.addEventListener('message', onNotificationClick)
-    add(() => navigator.serviceWorker.removeEventListener('message', onNotificationClick))
-    const target = new URL(window.location.href)
-    const sessionId = target.searchParams.get('notify-web-session')
-    const id = target.searchParams.get('notify-web-id')
-    if (sessionId && id) {
-      target.searchParams.delete('notify-web-session')
-      target.searchParams.delete('notify-web-id')
-      window.history.replaceState(window.history.state, '', target.href)
-      open(id, sessionId)
-    }
-  }
-
-  const loadCursor = (): Cursor | undefined => {
-    try {
-      const raw = localStorage.getItem(storageKey)
-      if (raw === null) return undefined
-      const value = JSON.parse(raw) as { epoch?: unknown; seq?: unknown }
-      if (typeof value.epoch !== 'string' || !/^[A-Za-z0-9-]{1,64}$/u.test(value.epoch)) return undefined
-      if (typeof value.seq !== 'number' || !Number.isSafeInteger(value.seq) || value.seq < 0) return undefined
-      return { epoch: value.epoch, seq: value.seq }
-    } catch {
-      return undefined
-    }
-  }
-
-  const saveCursor = (next: Cursor): void => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next))
-    } catch {
-      // Storage can be unavailable (private mode/quota); the stream still works.
-    }
-  }
-
-  const closeNotification = (id: string): void => {
-    const notification = shown.get(id)
-    if (persistent !== undefined) void persistent.close(id).catch(reportNotificationError)
-    if (notification === undefined) return
-    shown.delete(id)
-    for (const [sessionId, value] of turnEndBySession) {
-      if (value === id) turnEndBySession.delete(sessionId)
-    }
-    try {
-      notification.close()
-    } catch {
-      // The peer may already be gone.
-    }
-  }
-
-  const closeAll = (): void => {
-    for (const id of [...shown.keys()]) closeNotification(id)
-    turnEndBySession.clear()
-  }
-
-  const show = (id: string, tag: string, content: NotificationContent, sessionId: string, force = false): void => {
-    const permission = explainPermission()
-    if (permission !== 'granted') {
-      if (!reportedSuppression) {
-        reportedSuppression = true
-        console.info(`[notify-web] notification suppressed: permission=${permission}`)
-      }
-      return
-    }
-    if (shown.has(id) || ((!force || persistent !== undefined) && seen.has(id))) return
-    if (persistent !== undefined) {
-      shown.set(id, { close() {} })
-      remember(id)
-      void persistent.show(id, sessionId, content.title, content.body, tag).catch(error => {
-        shown.delete(id)
-        seen.delete(id)
-        saveSeen()
-        reportNotificationError(error)
-      })
-      return
-    }
-    let notification: Notification
-    try {
-      notification = new Notification(content.title, {
-        body: content.body,
-        tag,
-        requireInteraction: true,
-      })
-    } catch (error) {
-      console.warn('[notify-web] cannot show the browser notification:', error)
-      return
-    }
-    notification.onclick = () => {
-      closeNotification(id)
-      try {
-        notification.close()
-      } catch {
-        // Already gone.
-      }
-      try {
-        window.focus()
-      } catch {
-        // Focus is best effort; the Session switch still happens.
-      }
-      try {
-        uiWorkspace.openSession(sessionId)
-      } catch (error) {
-        console.warn('[notify-web] cannot open the notification session:', error)
-      }
-    }
-    notification.onclose = () => {
-      shown.delete(id)
-    }
-    notification.onerror = () => {
-      shown.delete(id)
-    }
-    shown.set(id, notification)
-    remember(id)
-  }
-
-  const showApproval = (update: ApprovalShowUpdate, force = false): void => {
-    const content = approvalContent({ toolName: update.toolName, reason: update.reason }, t)
-    show(update.id, `dsh-approval:${update.id}`, content, update.sessionId, force)
-  }
-
-  /**
-   * Show one Host candidate only when this page is the leader and some page
-   * received the matching Remote request. Receipts and candidates may arrive in
-   * either order; both paths converge here by the complete canonical id.
-   */
-  const tryShowQuestion = (id: string, force = false): void => {
-    const candidate = candidates.get(id)
-    if (candidate === undefined || !debug.leader || !state.readReceipt(id)) return
-    show(candidate.id, `dsh-question:${candidate.id}`, questionContent(candidate.question, t), candidate.sessionId, force)
-  }
-
-  const observeQuestionCandidate = (update: QuestionShowUpdate | LegacyQuestionShowUpdate, force = false): void => {
-    candidates.set(update.id, update)
-    tryShowQuestion(update.id, force)
-  }
-
-  add(state.subscribePeer(message => {
-    if (message.type === 'question-received') tryShowQuestion(message.id)
-  }))
-
-  const onQuestionReceived = (item: ReceivedQuestion): void => {
-    // Approval cards already have their own notification channel.
-    if (item.request.questions.some(question => question.intent?.kind === 'approval')) return
-    const sessions = ctx.get('sessions') as { scopeOf(owner: Context): string | undefined } | undefined
-    const sessionId = sessions?.scopeOf(item.owner)
-    if (typeof sessionId !== 'string') return
-    const callId = item.request.wait?.callId
-    let id: string
-    if (callId !== undefined) {
-      id = questionId(sessionId, callId)
-    } else {
-      const metadata = decodeNotifyWebRequestMeta(item.request.__notifyWeb)
-      // Without a real shared identity there is deliberately no per-page
-      // fallback notification. A single page settling is not a global end.
-      if (metadata === undefined) return
-      id = legacyQuestionId(sessionId, metadata.hostEpoch, metadata.requestId)
-    }
-    // The Host switch already gates candidates. Record receipt before any SSE
-    // round trip; a local answer/cancel/hide never clears this shared record.
-    state.writeReceipt(id)
-    tryShowQuestion(id)
-  }
-  add(observer.subscribe(onQuestionReceived))
-
-  const showTurnEnd = (update: NotificationUpdate & { type: 'show'; kind: 'turn-end' }): void => {
-    const reason: TurnEndReason = update.errorMessage === undefined
-      ? { kind: update.reasonKind }
-      : { kind: update.reasonKind, error: { message: update.errorMessage } }
-    const content = turnEndContent(reason, t, 'stopped')
-    if (content === undefined) return
-    const previous = turnEndBySession.get(update.sessionId)
-    if (previous !== undefined) closeNotification(previous)
-    show(update.id, `dsh-turn-end:${update.id}`, content, update.sessionId)
-    if (shown.has(update.id)) turnEndBySession.set(update.sessionId, update.id)
-  }
-
-  const applyUpdate = (update: NotificationUpdate): void => {
-    if (update.type === 'withdraw') {
-      // Only the Host's real waterfall end or durable question end reaches here.
-      if (update.kind === 'question') candidates.delete(update.id)
-      closeNotification(update.id)
-      return
-    }
-    if (update.kind === 'approval') showApproval(update)
-    else if (update.kind === 'question') observeQuestionCandidate(update)
-    else showTurnEnd(update)
-  }
-
-  const applySync = (payload: SyncPayload): void => {
-    const pending = new Map<string, PendingUpdate>()
-    for (const update of payload.pending) pending.set(update.id, update)
-    // The Host snapshot is authoritative for which requests are still live;
-    // local receipts are shared facts and are not cleared by a sync.
-    for (const id of candidates.keys()) {
-      if (!pending.has(id)) candidates.delete(id)
-    }
-    const epochChanged = currentEpoch !== undefined && payload.epoch !== currentEpoch
-    const reset = payload.reset || epochChanged
-    if (reset) {
-      if (persistent === undefined) closeAll()
-      if (persistent === undefined) seen.clear()
-      try {
-        if (persistent === undefined) localStorage.removeItem(seenKey)
-      } catch {
-        // Storage can be unavailable.
-      }
-    }
-    currentEpoch = payload.epoch
-    for (const update of pending.values()) {
-      if (update.kind === 'approval') showApproval(update, restorePending)
-      else observeQuestionCandidate(update, restorePending)
-    }
-    setDebug({ epoch: payload.epoch, seq: payload.seq, lastEventAt: Date.now() })
-    console.info(`[notify-web] sync epoch=${payload.epoch} seq=${String(payload.seq)} pending=${pending.size}`)
-    for (const id of [...shown.keys()]) {
-      const kind = notificationIdKind(id)
-      if ((kind === 'approval' || kind === 'question' || kind === 'legacy-question') && !pending.has(id)) closeNotification(id)
-    }
-    for (const update of payload.replay) applyUpdate(update)
-    if (persistent !== undefined) void persistent.reconcile(new Set(pending.keys())).catch(reportNotificationError)
-    restorePending = false
-    cursor = { epoch: payload.epoch, seq: payload.seq }
-    saveCursor(cursor)
-  }
-
-  let reportedFirstUpdate = false
-  const applyUpdatePayload = (payload: UpdatePayload): void => {
-    if (currentEpoch === undefined) return
-    setDebug({ seq: payload.seq, lastEventAt: Date.now() })
-    if (!reportedFirstUpdate) {
-      reportedFirstUpdate = true
-      console.info(`[notify-web] first notification update: ${payload.update.type}/${payload.update.kind}`)
-    }
-    console.debug?.(`[notify-web] update ${payload.update.type}/${payload.update.kind} seq=${payload.seq}`)
-    applyUpdate(payload.update)
-    cursor = { epoch: currentEpoch, seq: payload.seq }
-    saveCursor(cursor)
-  }
-
   const handleFrame = (frame: string): void => {
     let event = 'message'
     const data: string[] = []
@@ -649,11 +1027,12 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     const version = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
       ? (parsed as { version?: unknown }).version
       : undefined
-    if (event === 'sync' && version !== PROTOCOL_VERSION) {
-      // A pre-v4 Host or page cannot share this delivery generation.
+    if (event === 'sync' && typeof version === 'number' && version !== PROTOCOL_VERSION) {
+      // Only an explicit, recognized-version mismatch is incompatible. A
+      // missing or non-numeric version is malformed input and is ignored by
+      // the decoder below, never authority to close valid notifications.
       incompatibleProtocol = true
       currentEpoch = undefined
-      closeAll()
       throw new Error('notify-web protocol mismatch; refresh this page after restarting DSH')
     }
     if (event === 'sync') {
@@ -766,12 +1145,14 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
       return
     }
     const controller = new AbortController()
+    const generation = ++nextGeneration
     leaderAbort = controller
     const previousRun = leaderRun
     const run = async (): Promise<void> => {
       // Let the previous consumer finish cleanup before publishing new state.
       if (previousRun !== undefined) await previousRun
       if (controller.signal.aborted) return
+      activeGeneration = generation
       setDebug({ leader: true })
       loadOptions()
       console.info('[notify-web] notification leader lock acquired')
@@ -785,6 +1166,14 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
       try {
         await consumeLoop(controller.signal)
       } finally {
+        // Drain every show action started under this tenure, including its
+        // post-check, before releasing the long-lived leader lock.
+        try {
+          await persistent?.drain()
+        } catch (error) {
+          console.warn('[notify-web] draining the notification queue failed:', error)
+        }
+        if (activeGeneration === generation) activeGeneration = undefined
         setDebug({ leader: false, connected: false })
       }
     }
@@ -857,6 +1246,10 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   }
   add(removeGesture)
 
+  // Consume a Worker openWindow query parameter before the first leader sync:
+  // the durable dismiss/completion max must be visible to the initial replay.
+  installNotificationNavigation()
+
   // Request at plugin activation, before any notification event or interaction.
   // A persistent denial must be changed in browser settings; do not re-prompt.
   void requestPermission(true)
@@ -893,15 +1286,6 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
     setDebug({ connected: false, leader: false })
     delete debug.reconnect
     publishDebug()
-  })
-
-  // A click may launch a cold page while the Workspace is still activating.
-  // Finish the consumer and its cleanup first; navigation must never abort it.
-  void Promise.resolve().then(installNotificationNavigation).catch(() => {
-    if (!disposed) {
-      setDebug({ navigationError: 'session navigation failed' })
-      console.warn('[notify-web] cannot restore notification navigation; notifications remain active')
-    }
   })
 
   return () => {
@@ -949,7 +1333,7 @@ window.__ModuleLoader__.load({
           }
           install(uiWorkspace, locale, ctx, observer)
         }
-        if (ctx.inject !== undefined) ctx.inject(['uiWorkspace', 'locale'], activate)
+        if (ctx.inject !== undefined) ctx.inject(['uiWorkspace', 'locale', 'sessions'], activate)
         else activate(ctx)
       },
     }

@@ -25,13 +25,23 @@ interface PeerMessage {
   readonly kind?: string
 }
 
+interface RequestRecord {
+  readonly id: string
+  readonly sessionId?: string
+  readonly kind: 'question' | 'approval'
+  readonly received: boolean
+  readonly dismissed: boolean
+}
+
 interface NotificationState {
   readCompletion(sessionId: string): number | undefined
   confirmCompletion(sessionId: string, sourceSeq: number): Promise<number>
   readDismissedRequest(id: string): DismissedRequest | undefined
   confirmRequest(request: DismissedRequest): void
   readReceipt(id: string): boolean
-  writeReceipt(id: string): void
+  readReceiptSession(id: string): string | undefined
+  writeReceipt(id: string, sessionId: string): void
+  listRequestRecords(): RequestRecord[]
   publishRequestTerminal(request: DismissedRequest): void
   forgetRequest(id: string): void
   subscribePeer(listener: (message: PeerMessage) => void): () => void
@@ -109,6 +119,16 @@ class FakeStorage {
     this.origin = origin
     this.page = page
     this.failure = failure
+  }
+
+  get length(): number {
+    if (this.failure === 'read' || this.failure === 'read-write') throw new Error('storage read blocked')
+    return this.origin.storage.size
+  }
+
+  key(index: number): string | null {
+    if (this.failure === 'read' || this.failure === 'read-write') throw new Error('storage read blocked')
+    return [...this.origin.storage.keys()][index] ?? null
   }
 
   getItem(key: string): string | null {
@@ -435,7 +455,7 @@ describe('L3 notify-web state: request records', () => {
     const second = new TestPage(origin, moduleSource)
     const request: DismissedRequest = { id: QUESTION_ID, sessionId: SESSION, kind: 'question' }
     try {
-      first.state.writeReceipt(QUESTION_ID)
+      first.state.writeReceipt(QUESTION_ID, SESSION)
       assert.equal(first.state.readReceipt(QUESTION_ID), true)
       assert.equal(first.state.readDismissedRequest(QUESTION_ID), undefined)
       await flush()
@@ -467,13 +487,13 @@ describe('L3 notify-web state: request records', () => {
       assert.equal(origin.storage.has(dismissStorageKey), true)
       assert.equal(origin.storage.has(receiptStorageKey), true)
 
-      first.state.writeReceipt(APPROVAL_ID)
+      first.state.writeReceipt(`${SESSION}:question:independent-approval`, SESSION)
       first.state.forgetRequest(QUESTION_ID)
       assert.equal(first.state.readDismissedRequest(QUESTION_ID), undefined)
       assert.equal(first.state.readReceipt(QUESTION_ID), false)
       assert.equal(origin.storage.has(dismissStorageKey), false)
       assert.equal(origin.storage.has(receiptStorageKey), false)
-      assert.equal(first.state.readReceipt(APPROVAL_ID), true)
+      assert.equal(first.state.readReceipt(`${SESSION}:question:independent-approval`), true)
     } finally {
       first.dispose()
       second.dispose()
@@ -485,7 +505,7 @@ describe('L3 notify-web state: request records', () => {
     const page = new TestPage(origin, moduleSource)
     const request: DismissedRequest = { id: LEGACY_ID, sessionId: SESSION, kind: 'question' }
     try {
-      page.state.writeReceipt(LEGACY_ID)
+      page.state.writeReceipt(LEGACY_ID, SESSION)
       page.state.confirmRequest(request)
       assert.equal(page.state.readReceipt(LEGACY_ID), true)
       assert.deepEqual(plain(page.state.readDismissedRequest(LEGACY_ID)), request)
@@ -501,13 +521,13 @@ describe('L3 notify-web state: request records', () => {
     const second: DismissedRequest = { id: `${SESSION}:question:call-b`, sessionId: SESSION, kind: 'question' }
     const approval: DismissedRequest = { id: APPROVAL_ID, sessionId: SESSION, kind: 'approval' }
     try {
-      page.state.writeReceipt(first.id)
+      page.state.writeReceipt(first.id, SESSION)
       page.state.confirmRequest(first)
       assert.deepEqual(plain(page.state.readDismissedRequest(first.id)), first)
       assert.equal(page.state.readDismissedRequest(second.id), undefined)
       assert.equal(page.state.readDismissedRequest(approval.id), undefined)
 
-      page.state.writeReceipt(second.id)
+      page.state.writeReceipt(second.id, SESSION)
       page.state.confirmRequest(second)
       page.state.confirmRequest(approval)
       page.state.forgetRequest(first.id)
@@ -534,6 +554,105 @@ describe('L3 notify-web state: request records', () => {
       page.dispose()
     }
   })
+
+  it('writes a required JSON owner, keeps a legacy flag as an ownerless fact and upgrades it', () => {
+    const origin = createOrigin()
+    const receiptKey = `notify-web:v4:/:receipt:${QUESTION_ID}`
+    origin.storage.set(receiptKey, '1')
+    const page = new TestPage(origin, moduleSource)
+    try {
+      assert.equal(page.state.readReceipt(QUESTION_ID), true)
+      assert.equal(page.state.readReceiptSession(QUESTION_ID), undefined)
+      assert.equal(origin.storage.has(receiptKey), true)
+      assert.deepEqual(plain(page.state.listRequestRecords()), [{
+        id: QUESTION_ID, kind: 'question', received: true, dismissed: false,
+      }])
+
+      page.state.writeReceipt(QUESTION_ID, SESSION)
+      assert.equal(origin.storage.get(receiptKey), JSON.stringify({ sessionId: SESSION }))
+      assert.equal(page.state.readReceiptSession(QUESTION_ID), SESSION)
+      assert.deepEqual(plain(page.state.listRequestRecords()), [{
+        id: QUESTION_ID, sessionId: SESSION, kind: 'question', received: true, dismissed: false,
+      }])
+
+      // A mismatched owner is a transport/programming error, never a retarget.
+      page.state.writeReceipt(QUESTION_ID, 'another-session')
+      assert.equal(page.state.readReceiptSession(QUESTION_ID), SESSION)
+      assert.equal(JSON.parse(origin.storage.get(receiptKey) ?? '{}').sessionId, SESSION)
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('reports malformed historical receipt and dismiss values without deleting them', () => {
+    const origin = createOrigin()
+    const malformedReceipt = `notify-web:v4:/:receipt:${SESSION}:question:broken`
+    const malformedDismiss = `notify-web:v4:/:dismiss:${SESSION}:question:broken-dismiss`
+    origin.storage.set(malformedReceipt, '{"sessionId":')
+    origin.storage.set(malformedDismiss, '{"id":')
+    const page = new TestPage(origin, moduleSource)
+    try {
+      assert.equal(page.state.readReceipt(`${SESSION}:question:broken`), false)
+      assert.deepEqual(plain(page.state.listRequestRecords()), [])
+      assert.equal(origin.storage.get(malformedReceipt), '{"sessionId":')
+      assert.equal(origin.storage.get(malformedDismiss), '{"id":')
+      assert.ok(page.warnings.some(warning => warning.includes('malformed')))
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('rejects a wrong explicit receipt owner without dropping the stored value', () => {
+    const origin = createOrigin()
+    const receiptKey = `notify-web:v4:/:receipt:${QUESTION_ID}`
+    const wrongOwner = JSON.stringify({ sessionId: 'other' })
+    origin.storage.set(receiptKey, wrongOwner)
+    const page = new TestPage(origin, moduleSource)
+    try {
+      assert.equal(page.state.readReceipt(QUESTION_ID), false)
+      assert.equal(page.state.readReceiptSession(QUESTION_ID), undefined)
+      assert.deepEqual(plain(page.state.listRequestRecords()), [])
+      assert.equal(origin.storage.get(receiptKey), wrongOwner)
+      assert.ok(page.warnings.some(warning => warning.includes('malformed')))
+
+      // A real Remote callback carrying the owner repairs the record.
+      page.state.writeReceipt(QUESTION_ID, SESSION)
+      assert.equal(page.state.readReceipt(QUESTION_ID), true)
+      assert.equal(page.state.readReceiptSession(QUESTION_ID), SESSION)
+      assert.equal(origin.storage.get(receiptKey), JSON.stringify({ sessionId: SESSION }))
+      assert.deepEqual(plain(page.state.listRequestRecords()), [{
+        id: QUESTION_ID, sessionId: SESSION, kind: 'question', received: true, dismissed: false,
+      }])
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('enumerates and merges request records written by an earlier page', () => {
+    const origin = createOrigin()
+    const receipt = `${SESSION}:question:recovered`
+    const dismissal = `${SESSION}:question:recovered-dismiss`
+    const approval = `${SESSION}:approval:recovered-approval`
+    origin.storage.set(`notify-web:v4:/:receipt:${receipt}`, JSON.stringify({ sessionId: SESSION }))
+    origin.storage.set(`notify-web:v4:/:dismiss:${dismissal}`,
+      JSON.stringify({ id: dismissal, sessionId: SESSION, kind: 'question' }))
+    origin.storage.set(`notify-web:v4:/:dismiss:${approval}`,
+      JSON.stringify({ id: approval, sessionId: SESSION, kind: 'approval' }))
+    // A canonical approval id is not a question receipt and must not be guessed.
+    origin.storage.set(`notify-web:v4:/:receipt:${approval}`, JSON.stringify({ sessionId: SESSION }))
+    const page = new TestPage(origin, moduleSource)
+    try {
+      assert.deepEqual(plain(page.state.listRequestRecords()), [
+        { id: approval, sessionId: SESSION, kind: 'approval', received: false, dismissed: true },
+        { id: receipt, sessionId: SESSION, kind: 'question', received: true, dismissed: false },
+        { id: dismissal, sessionId: SESSION, kind: 'question', received: false, dismissed: true },
+      ])
+      assert.equal(origin.storage.has(`notify-web:v4:/:receipt:${approval}`), true)
+      assert.equal(page.warnings.some(warning => warning.includes('malformed')), true)
+    } finally {
+      page.dispose()
+    }
+  })
 })
 
 describe('L3 notify-web state: fallback and failure boundaries', () => {
@@ -554,7 +673,7 @@ describe('L3 notify-web state: fallback and failure boundaries', () => {
         assert.equal(sender.storageListenerCount(), 1)
         assert.equal(receiver.storageListenerCount(), 1)
         assert.equal(await sender.state.confirmCompletion('mixed', 4), 4)
-        sender.state.writeReceipt(QUESTION_ID)
+        sender.state.writeReceipt(QUESTION_ID, SESSION)
         sender.state.confirmRequest(request)
         sender.state.publishRequestTerminal(request)
         await flush()
@@ -579,7 +698,7 @@ describe('L3 notify-web state: fallback and failure boundaries', () => {
         receiver.dispose()
         assert.equal(receiver.storageListenerCount(), 0)
         const received = receiver.messages.length
-        sender.state.writeReceipt(`${SESSION}:question:after-dispose`)
+        sender.state.writeReceipt(`${SESSION}:question:after-dispose`, SESSION)
         sender.state.publishRequestTerminal({ id: `${SESSION}:question:after-dispose`, sessionId: SESSION, kind: 'question' })
         await flush()
         assert.equal(receiver.messages.length, received)
@@ -603,7 +722,7 @@ describe('L3 notify-web state: fallback and failure boundaries', () => {
       assert.equal(second.state.readCompletion('fallback'), 4)
       assert.ok(second.messages.some(message => message.type === 'completion-confirmed' && message.sourceSeq === 4))
 
-      first.state.writeReceipt(QUESTION_ID)
+      first.state.writeReceipt(QUESTION_ID, SESSION)
       await flush()
       assert.equal(second.state.readReceipt(QUESTION_ID), true)
       assert.ok(second.messages.some(message => message.type === 'question-received' && message.id === QUESTION_ID))
@@ -637,7 +756,7 @@ describe('L3 notify-web state: fallback and failure boundaries', () => {
         assert.equal(healthy.state.readCompletion('failure'), 3)
         assert.equal(broken.warnings.filter(warning => warning.includes('storage')).length, 1)
 
-        broken.state.writeReceipt(QUESTION_ID)
+        broken.state.writeReceipt(QUESTION_ID, SESSION)
         assert.equal(broken.state.readReceipt(QUESTION_ID), true)
         broken.state.confirmRequest(request)
         assert.deepEqual(plain(broken.state.readDismissedRequest(QUESTION_ID)), request)
