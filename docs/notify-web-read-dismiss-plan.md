@@ -468,4 +468,10 @@ N1 最终文字候选 `6da575a018c25d0b3dbc719e600199bb3f3354f4` 经同一 GPT �
 
 ## 9. 下一步
 
-D0–D4 均完成，D4 正式实现提交 `177d4d8011db274bedc9f6e457d4710f500f69c3`（15 文件，提交前安全扫描 15 文件零发现），主已最终核对差异、源码指纹与必要检查。本次纯文档收尾仅回写真实 commit 和完成状态，不改已验源码／包。未自动安装到日常 profile、重启或推送；原 CI 文档改动仍留在工作区，未混入提交。无未完成的本轮必要功能；缺锁兼容及其他平台 OS 实机覆盖不在本轮已决定范围，两个非阻塞 Optional（缺 catalog 的静默分支／SDK 日志白名单进一步收窄）不强行扩为返工。
+D0–D4 均完成，D4 正式实现提交 `177d4d8011db274bedc9f6e457d4710f500f69c3`（15 文件，提交前安全扫描 15 文件零发现），主已最终核对差异、源码指纹与必要检查。本次纯文档收尾仅回写真实 commit 和完成状态，不改已验源码／包。功能收尾时未自动安装、重启或推送；后续用户明确授权的部署另记下段。原 CI 文档改动仍留在工作区，未混入提交。无未完成的本轮必要功能；缺锁兼容及其他平台 OS 实机覆盖不在本轮已决定范围，两个非阻塞 Optional（缺 catalog 的静默分支／SDK 日志白名单进一步收窄）不强行扩为返工。
+
+### 用户追加授权后的部署记录（2026-12-07）
+
+用户确认无阻塞问题后明确要求 push 并安装日常环境。已推送 D0–D4 与收尾文档到 origin/main（部署源码基线 `8f9c54593fad7cc653c5961e627e668aefa5ba75`），再通过仓库正式 install 入口仅更新 notify-web；其他两个包均 skipped，已有 notify-web 配置 preserved。安装器因提交／文档等快照变化重建封包，但归档 SHA 仍为实测最终包 `843d0a774faa014a6212462e888feed51e4e32bbf347296433ecf020c16093ac`，已额外核对归档哈希及安装后 Host／Client JS 字节相符，未用同版本号代替内容校验。见[安装回执](<../dist/consumption/run-wQTlbo/report.json>)与[本次 manifest](<../dist/batches/2127b9db-51ce-4f04-a9ec-fd418db3d1e5/manifest.json>)。
+
+回执为 installed／complete、bundle registered、warnings 空；运行实例的 row／loaded 仍 unconfirmed、capability unverified，不能把落盘安装称为当前日常已生效。未自动重启日常 DSH；用户需重启对应日常实例并刷新全部 DSH 标签页，避免旧 v3 页面继续使用。该部署后记不改已验运行代码，不新增跨平台或日常业务能力验收结论。
