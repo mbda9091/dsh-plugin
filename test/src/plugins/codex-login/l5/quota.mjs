@@ -94,7 +94,8 @@ export async function checkComposerQuota(page, directory, language, models, chec
   // cover the composer and conceal layout defects in the screenshot.
   const collapse = page.getByRole('button', { name: /^(Collapse sidebar|收起侧边栏)$/ })
   if (await collapse.isVisible()) await collapse.click()
-  await page.setViewportSize({ width: 390, height: 844 })
+  const narrowWidth = 390
+  await page.setViewportSize({ width: narrowWidth, height: 844 })
   writeFileSync(join(directory, 'quota-narrow-layout.json'), JSON.stringify(await quota.evaluate(element => {
     const parents = []
     for (let parent = element; parent && parents.length < 8; parent = parent.parentElement) {
@@ -103,8 +104,12 @@ export async function checkComposerQuota(page, directory, language, models, chec
     return parents
   }), null, 2))
   await quota.waitFor({ state: 'visible' })
-  const box = await quota.boundingBox()
-  assert.ok(box && box.width > 0 && box.x >= 0 && box.x + box.width <= 390)
+  // The host relays the viewport change through its responsive layout while
+  // the quota can still have a visible box at its previous position.
+  await page.waitForFunction(width => {
+    const box = document.querySelector('[data-testid="codex-quota"]')?.getBoundingClientRect()
+    return window.innerWidth === width && box && box.width > 0 && box.left >= 0 && box.right <= width
+  }, narrowWidth)
   await page.screenshot({ path: join(directory, 'quota-narrow.png') })
   await page.setViewportSize({ width: 1440, height: 1100 })
   checks.push('composer-quota-light-dark-locales-and-narrow')

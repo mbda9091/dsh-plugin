@@ -16,16 +16,16 @@ function manifest(root: string, id: string, platforms: string[], surfaces = ['we
 }
 
 describe('L1 L4 non-manifest plugin selection', () => {
-  it('selects notify-web for link and tarball smoke coverage on both platforms', () => {
+  it('selects compatible link and tarball smoke coverage on macOS, Windows and Linux', () => {
     const mac = selectL4Plugins(repoRoot, { surface: 'web', platform: 'mac' })
-    assert.deepEqual(mac.links.map(plugin => plugin.dirName), ['notify-web', 'role-agent'])
+    assert.deepEqual(mac.links.map(plugin => plugin.dirName), ['notify-web', 'role-agent', 'codex-login'])
     assert.equal(mac.tarball.packageName, '@mbda9091/notify-web')
     const windows = selectL4Plugins(repoRoot, { surface: 'web', platform: 'windows' })
     assert.deepEqual(windows.links.map(plugin => plugin.dirName), ['notify-web', 'role-agent'])
     assert.equal(windows.tarball.packageName, '@mbda9091/notify-web')
     const linux = selectL4Plugins(repoRoot, { surface: 'web', platform: 'linux' })
     assert.deepEqual(linux.links.map(plugin => plugin.dirName), ['notify-web', 'role-agent', 'codex-login'])
-    for (const platform of ['mac', 'windows'] as const) {
+    for (const platform of ['mac', 'windows', 'linux'] as const) {
       const target = { surface: 'web' as const, platform }
       const selection = selectL4Plugins(repoRoot, target)
       assert.ok(selection.links.every(plugin => isTargetCompatible(plugin, target)))

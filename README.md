@@ -11,7 +11,7 @@
 
 | 插件 | 用途 | 适用形态 | 平台 |
 | --- | --- | --- | --- |
-| [codex-login](plugins/codex-login/README.md) | 原生 Codex 订阅登录，无需 API Key | Web | Linux |
+| [codex-login](plugins/codex-login/README.md) | 原生 Codex 订阅登录，无需 API Key | Web | macOS、Linux |
 | [notify-web](plugins/notify-web/README.md) | 浏览器系统通知；点击后聚焦标签页并切换到对应会话 | Web | Windows、macOS、Linux |
 | [role-agent](plugins/role-agent/README.md) | 专用角色对话、可追溯记忆与成长 | 桌面、Web | Windows、macOS、Linux |
 
@@ -52,7 +52,7 @@ node scripts/dev.mjs build
 node -p "require('node:path').resolve('plugins/notify-web')"
 ```
 
-把输出填入 Web 插件安装页面。`codex-login` 首版仅适用于 Linux Web；`notify-web` 仅适用于 Web；`role-agent` 同时支持桌面和 Web，具体以插件声明为准。
+把输出填入 Web 插件安装页面。`codex-login` 适用于 macOS 和 Linux 的 Web 界面。`notify-web` 适用于 Web，`role-agent` 同时支持桌面和 Web。具体以插件声明为准。
 
 替换已加载的 Host 代码或安装包后，按宿主提示重启 DSH；更新 Client 代码后刷新页面。
 
