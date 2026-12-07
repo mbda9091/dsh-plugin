@@ -28,7 +28,7 @@ Host 全局监听已提交的 `session/event`，按真实 Agent registry 只处�
 - goal 为 active（包括 disarmed）、paused 或 blocked 时，中间回合结束不发成功通知。标记 goal complete 不立即通知，等待主 agent 最终回复收尾。
 - 等待过子 agent 的旧回合不补发完成通知；由主 agent 收齐结果并汇总后的新回合重新判断。新输入、新回合或卸载会作废旧检查。
 - 每批提问一条通知。无 callId 的 legacy（默认/PTC/`timeout:-1`）由 Host 在放行前附加 `hostEpoch`/`requestId` 并登记一次；有 `wait.callId` 的请求沿持久 callId 身份。两条路径共享 receipt、leader 和投递队列，接收页先同步调用 next()、保留原生卡片，再按真实 Remote owner 写 receipt；只有当前通知 leader 实际投递。回答、取消、异常或 Host 请求真正结束才撤回并清理记录；面板仅隐藏、单页 settle/abort 或刷新都不算结束，不撤通知。
-- 完成、`max-tokens` 和错误通知由原生主视图确认：任意页正面持有该会话的 `mainView` 并读到完成类事件（进入时已在窗口、prepend 新历史或主视图内追加）就写入按会话压缩的 ACK 并广播，各页关闭对应通知。不额外要求焦点、可见、停留或滚动；普通消息尾部和 transient 事件不推进。问题/审批的查看、收起或隐藏不写 ACK、不关通知，实际回答/取消/决定才撤回。
+- 完成、`max-tokens` 和错误通知由可见且有焦点的页面确认。该页的主视图读到对应会话的完成后，写入并广播按会话记录的 ACK，各页关闭对应通知。即使 DSH 仍选中该会话，切换标签页或切到其他应用后也能收到完成通知，前提是没有其他前台 DSH 页面正在查看该会话。问题/审批的查看、收起或隐藏不写 ACK，实际回答、取消或决定才撤回通知。[后台完成通知修正](../../docs/notify-web-read-dismiss-plan.md#10-macos-firefox-后台完成通知修正)
 - 点击通知只消费该通知自己的确认：完成通知推进该会话的完成 max，问题/审批通知只写该 ID 的 dismiss，然后执行原有的聚焦或打开会话；不会代答。完成 max 按会话隔离，不误清其他会话或更大的未来回合。
 - `tool/call`、`tool/ptc-dispatch-start` 只建立候选，不直接弹提醒。Client 在第一启动阶段订阅 Remote 提问入口，先调用 next() 放行真实卡片处理器，再处理通知；不加固定延迟，也不承诺卡片已经完成绘制。普通聊天问句不识别，approval intent 卡片沿用审批通知。
 - 审批通知先等待 `approvalDelayMs`；延迟内收到 `approval/decided` 会取消。
@@ -45,7 +45,7 @@ Host 全局监听已提交的 `session/event`，按真实 Agent registry 只处�
 2. 每个收到请求的页面先同步 `next()`，让原生卡片照常处理；已知真实 owner 时按完整 ID 写入带 `sessionId` 的 receipt。标记不含问题正文。
 3. 只有持有 Web Lock 的 leader 在 receipt 与 SSE 候选按 ID 会合后投递一条通知；其他页不重复弹。提前/延后到达的 receipt 和候选都按完整 ID 收敛。
 4. Host 真正结束（实际回答、取消、异常、审批 decided 或问题结束投影）才广播 withdraw；各页精确 close 自己持有的通知，物理关闭成功后才清理该 ID 的 receipt/dismiss。
-5. 完成通知由任意页的原生 `mainView` 读取 `completed`/`error`/`max-tokens` 后推进按会话的 max 并广播；所有页关闭该会话已完成通知。进入主视图时读取已存在的完成事件，主视图内追加或 prepend 的新完成事件也会被读取；离开后的新回合不受旧 max 影响。
+5. 可见且有焦点的页面通过原生 `mainView` 读取 `completed`、`error`、`max-tokens`，推进该会话的最大已读序号并广播。进入主视图或回到页面前台时，检查已存在的完成记录。页面处于前台期间也会检查主视图新增的完成事件。各页只关闭该会话已确认到的通知。
 
 支持 Service Worker 的浏览器使用持久通知：关闭 DSH 页面保留已弹出的通知；点击时 Worker 先关闭通知，再聚焦已有 DSH 页面，或打开新页面并切换到对应会话。新页面不会因首次同步立即重弹刚点击的同一条通知。问题已回答、审批已决定时，仍由在线页面根据 Host 状态撤回通知。
 
@@ -140,7 +140,7 @@ dsh --profile macos-web --patch "$HOME/.dsh/profiles/macos-web/mbda9091/cordis.p
 - [protocol.ts](src/protocol.ts)：协议 4 的扁平帧、canonical 通知 ID、输入校验和 PeerMessage 解码；不把外层 deliverySeq 与持久 sourceSeq 混用。
 - [client/question-requests.ts](src/client/question-requests.ts)：第一启动阶段观察 Remote 提问请求，先同步放行，原样传递回答与错误。
 - [client/notification-state.ts](src/client/notification-state.ts)：每会话完成 max、每请求 dismiss 和 receipt；完成写入用应用级短 Web Lock，读取共享存储后取 max，并通过 `localStorage`/BroadcastChannel 广播。不保存正文，不调用通知 API。
-- [client/ui-observer.ts](src/client/ui-observer.ts)：只借用公开的 `ISessions.list`/`binding` 与原生 `mainView` retain 计数、事件窗口，读取 completed/error/max-tokens；另提供 notification 点击使用的一次性 public catalog readiness 监听。不 retain/open 会话，不读 DOM、焦点或可见性。
+- [client/ui-observer.ts](src/client/ui-observer.ts)：结合页面可见性、焦点及公开的 `mainView` 保留计数，通过 `ISessions.list` 和 `binding` 的事件窗口确认完成。也提供通知点击使用的一次性会话目录就绪监听。
 - [client/index.ts](src/client/index.ts)：浏览器入口。按完整 ID 会合候选与 receipt，串行投递、最后时刻守护、精确关闭、恢复对账、点击消费和多标签页选主。
 - [client/persistent-notifications.ts](src/client/persistent-notifications.ts) / [worker.ts](src/worker.ts)：持久通知队列、关闭/枚举和 Worker 点击跳转；通知仍只携带 `{id, sessionId}`。
 - [@mbda9091/notify-host](../common/notify-host/src/index.ts)：Host 触发逻辑（根会话过滤、审批延迟、`turn/end`、`agent/disposed` 清理）；[@mbda9091/notify-core](../common/notify-core/src/index.ts)：共用文案与 locale。两个共享库由 esbuild 在构建期内联，profile 不需要安装。

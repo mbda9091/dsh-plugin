@@ -184,6 +184,7 @@ export interface Fixture {
   runRetry(): void
   apply(): void
   emitWindow(type: string): void
+  setPageState(visibility: 'visible' | 'hidden', focused: boolean): void
   sendSync(payload: unknown): void
   sendUpdate(payload: unknown): void
   closeStream(): void
@@ -253,6 +254,13 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
   if (options.permission !== undefined) notification.permission = options.permission
 
   const windowListeners = new Map<string, Set<() => void>>()
+  let visibility: 'visible' | 'hidden' = 'visible'
+  let focused = true
+  const documentObject = Object.assign(new EventTarget(), {
+    baseURI: 'http://127.0.0.1:10089/',
+    hasFocus: () => focused,
+  })
+  Object.defineProperty(documentObject, 'visibilityState', { get: () => visibility })
   let focusCount = 0
   let currentHref = options.pageUrl ?? 'http://127.0.0.1:10089/'
   const windowObject = {
@@ -440,7 +448,7 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
     window: Object.assign(windowObject, {
       __ModuleLoader__: { load: (entry: ClientEntry) => { loaded = entry } },
     }),
-    document: { baseURI: 'http://127.0.0.1:10089/' },
+    document: documentObject,
     navigator: { locks: options.locks, serviceWorker },
     Notification: notification,
     localStorage,
@@ -545,6 +553,14 @@ export function createFixture(options: FixtureOptions = {}): Fixture {
       plugin.apply(ctx)
     },
     emitWindow,
+    setPageState(visibilityState, hasFocus) {
+      const visibilityChanged = visibility !== visibilityState
+      const focusChanged = focused !== hasFocus
+      visibility = visibilityState
+      focused = hasFocus
+      if (visibilityChanged) documentObject.dispatchEvent(new Event('visibilitychange'))
+      if (focusChanged) emitWindow(focused ? 'focus' : 'blur')
+    },
     sendSync(payload) {
       assert.ok(streamController !== undefined, 'SSE stream must be open')
       streamController.enqueue(frame('sync', payload))

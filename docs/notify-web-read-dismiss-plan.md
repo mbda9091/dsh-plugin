@@ -12,14 +12,15 @@
 
 - 同一提问／审批跨页只提醒一次；**默认 legacy 与 timed 均必需覆盖**，不是可选旧版本兼容。
 - 阅读完成会话，或问题实际回答／取消／结束、审批作出决定后，撤回对应通知。**只隐藏且仍可回答，按未回答保留通知。**
-- 复用 Host 业务终态与原生 `mainView`，不监听面板 hide，不同步各页圆点、不另定义阅读标准。
+- 复用 Host 业务终态与原生 `mainView`，不监听面板 hide，不同步各页圆点。
 - 消息保持现有平铺结构；已升协议 4 用于隔离不兼容旧页，未整体重写消息模型。
+- 2026-12-07 补修后台完成通知。自动确认要求页面可见、有焦点且正展示对应会话。已安装到日常 `macos-web`，用户在 macOS Firefox 确认原问题已修复。见[第 10 节](#10-macos-firefox-后台完成通知修正)。
 
 ## 2. 范围与简化原则
 
 | 项目 | 本轮规则 |
 |---|---|
-| 完成／错误／上限 | 对应会话成为主视图，或主视图内观察到对应完成时确认；不加焦点、可见性、停留或滚动门槛 |
+| 完成／错误／上限 | 页面可见、有焦点且对应会话在主视图时自动确认。返回页面会检查该会话已完成的回合。无需停留或滚动。见[第 10 节](#10-macos-firefox-后台完成通知修正) |
 | 提问模式 | legacy 默认阻塞模式与 timed 模式均为必要范围；去重、撤回和恢复都须覆盖，不能为简化设计删掉 legacy |
 | 问题 | 只隐藏／收起且仍可回答：保持待处理，保留通知；实际回答、取消或请求结束才撤回。默认 legacy 关卡若使请求取消，属于真实结束 |
 | 审批 | 允许／拒绝后撤回，查看不等于决定 |
@@ -310,7 +311,7 @@ Host 重启并刷新全部标签页；旧页被 426／options.version 拦住。�
 ### 5.5 D3 落地任务与阶段出口
 
 - **基线／模块**：`79ba54e08ecbd956f51794e9ec416ab5915625b6`。只新增 `src/client/ui-observer.ts`，在既有 state／protocol／Client／persistent adapter／必要 Worker 点击接线中收尾。共享完成 gate、Host 业务来源和原生问题 UI 不重构；D2 Nit 可仅更正注释。Client 已 957 行，业务观察独立模块，删除旧生命周期支路而非继续叠模式；禁止新增通知协调框架或 NoticeRef 封套。
-- **原生阅读事实**：只借 rc.5 公开 `ISessions.list` 的 `retainedBy.mainView > 0` 与 `binding(id).eventSource`，不 retain／open 数据、不读私有 current、点标、DOM 或焦点。对当前主视图先读已在 event window 的持久 turn/end，再订阅 append／replace／prepend 新 entries 增量；仅 completed／max-tokens／error 对应完成类，seq=0 合法，普通末尾 user/message 或 transient 不推进。正计数进入／新增完成通知均处理，不额外要求停留、visibility、focus、滚动。
+- **原生阅读事实（D3 当时口径）**：只借 rc.5 公开 `ISessions.list` 的 `retainedBy.mainView > 0` 与 `binding(id).eventSource`，不 retain／open 数据、不读私有 current、点标、DOM 或焦点。对当前主视图先读已在 event window 的持久 turn/end，再订阅 append／replace／prepend 新 entries 增量；仅 completed／max-tokens／error 对应完成类，seq=0 合法，普通末尾 user/message 或 transient 不推进。正计数进入／新增完成通知均处理，当时不检查页面焦点和可见性。这两项条件已在[后续修正](#10-macos-firefox-后台完成通知修正)中加入。
 - **确认流程**：进入主视图先确认该 session 已知完成候选和已观察完成 sourceSeq，并枚举实际持久完成通知的合法 id＋sessionId；合并 max、写入／广播、关闭同 session 且 seq≤max 的完成项。异步读取捕获 session，已捕获确认不因后来离开撤销；离开后不能借迟到异步结果确认未观察的未来完成。主视图中候选到达则确认其自身 sourceSeq；先读后候选由已观察持久完成事件覆盖。不同 session／更大未来 seq 不受影响。
 - **点击／请求终态**：沿原 Worker 选页、openWindow 查询参数与页面通知 onclick 接消费，先按实际 id＋sessionId 确认再导航；完成推进 max、question／approval 仅写该请求 dismiss。任意页 peer 确认也精确 close。普通看／hide／页面 abort 不消费问题；settled 回调不再新写 receipt，也不清既有 receipt。权威 withdraw 先移除有效请求、广播真实终态，各页 close 完成后才 forget；close 失败保留记录、沿重连／恢复重试，不以失败假装关闭，也不阻断其他页尝试。
 - **唯一实际投递边界**：沿原适配器串行队列完成 ready/register 与 getNotifications 后，紧挨 Native API 检查当前有效持锁 generation、question receipt、未确认、request 仍在有效 pending；页面兜底构造前用同一策略。准备期间确认／终态不 show，同 tag 已存在幂等。show 完成后仅检查确认／终态并及时关闭，不因失 leader 关闭有效项。成功或确认已存在后才记 seen，失败保留候选。正常释放长期 leader 锁前排空已启动完整显示动作；不能在队列 action 内 await 自己新排的 close 造成死锁。
@@ -371,14 +372,14 @@ flowchart TD
 
 ## 7. 验收要求
 
-本轮必要的 A1–A12 **约定范围验收已通过**，不是由 D0／D1 或 Mock 直接推定。A1–A10／A12 由正式 L1–L3、真实 SDK 多页 L5、固定包 L4／L5／L6覆盖；A11 由 Windows 11／Edge 158.0.4370.45（Official build，64-bit）用户实际观察。旧包已过行为只按未改逻辑复用，最终包重验 cold click／refresh；确切包哈希、原失败和复验见第 8 节。macOS／Linux 原生 OS 通知未实机核验，缺锁兼容仍为用户明确暂缓项，不冒充已测。
+v0.7 的 A1–A12 **约定范围验收已通过**。A1–A10／A12 由正式 L1–L3、真实 SDK 多页 L5、固定包 L4／L5／L6 覆盖，A11 由用户在 Windows 11／Edge 158.0.4370.45（Official build，64-bit）实机观察。包哈希、原失败及复验范围见第 8 节。macOS Firefox 后续只验证后台完成通知修复，见[第 10 节](#10-macos-firefox-后台完成通知修正)。Linux 原生通知仍未实机核验，缺锁兼容仍为用户明确暂缓项。
 
 | 项 | 可观察预期 | 验证方式 |
 |---|---|---|
 | A1 同一问题 | 三页同调用一条通知，带／无 callId、PTC、timeout:-1 均覆盖 | L3；真实 DSH L5 |
 | A2 同一审批 | 三页仅一条，允许／拒绝后撤回，重连不重复 | L3；L5 审批服务 |
 | A3 不同请求 | 同会话两次独立调用／审批分别提醒，处理其一只撤其一 | L3 并发；L5 |
-| A4 主视图确认 | 不点通知进入目标会话即撤回；先阅读后候选／已经在主视图也有效，不加焦点门槛 | L3；L5 真导航 |
+| A4 主视图确认 | 页面可见且有焦点时，进入目标会话或在目标会话收到完成均确认。后台保留同一主视图时仍投递，回到会话后撤回 | L3；L5 真导航；第 10 节后台回归 |
 | A5 隐藏仍待答 | 只隐藏／收起且仍可回答就保留通知；无点、刷新、遮挡、retain 也不冒充回答或请求结束 | L3；L5 原生卡片隐藏／重开 |
 | A6 非 leader | 任意页阅读完成、实际回答／取消或决定均生效；只隐藏不清通知，并发确认值不倒退 | L3 交错；L5 多页 |
 | A7 精确性 | 不跨会话／请求／未来回合误清；隐藏后继续回答同一问题，不追加通知，实际结束才撤 | L3 身份；L5 新回合／隐藏后回答 |
@@ -475,3 +476,12 @@ D0–D4 均完成，D4 正式实现提交 `177d4d8011db274bedc9f6e457d4710f500f6
 用户确认无阻塞问题后明确要求 push 并安装日常环境。已推送 D0–D4 与收尾文档到 origin/main（部署源码基线 `8f9c54593fad7cc653c5961e627e668aefa5ba75`），再通过仓库正式 install 入口仅更新 notify-web；其他两个包均 skipped，已有 notify-web 配置 preserved。安装器因提交／文档等快照变化重建封包，但归档 SHA 仍为实测最终包 `843d0a774faa014a6212462e888feed51e4e32bbf347296433ecf020c16093ac`，已额外核对归档哈希及安装后 Host／Client JS 字节相符，未用同版本号代替内容校验。见[安装回执](<../dist/consumption/run-wQTlbo/report.json>)与[本次 manifest](<../dist/batches/2127b9db-51ce-4f04-a9ec-fd418db3d1e5/manifest.json>)。
 
 回执为 installed／complete、bundle registered、warnings 空；运行实例的 row／loaded 仍 unconfirmed、capability unverified，不能把落盘安装称为当前日常已生效。未自动重启日常 DSH；用户需重启对应日常实例并刷新全部 DSH 标签页，避免旧 v3 页面继续使用。该部署后记不改已验运行代码，不新增跨平台或日常业务能力验收结论。
+
+## 10. macOS Firefox 后台完成通知修正
+
+2026-12-07，用户报告 DSH 仍选中正在运行的会话时，切换 Firefox 标签页或应用后收不到该会话的完成通知。原判定把 `retainedBy.mainView > 0` 直接当成正在查看。后台页面会提前写入已读序号，导致候选在通知 API 之前被跳过。
+
+完成候选、会话事件窗口和已展示通知的异步枚举现在都要求页面可见、有焦点且主视图仍是目标会话。页面返回前台时重新读取当前会话，撤回该会话已确认序号以内的通知。用户主动点击仍确认所点通知，问题和审批的确认条件继续由既有路径处理。[Client 接入](../plugins/notify-web/src/client/index.ts) · [主视图观察](../plugins/notify-web/src/client/ui-observer.ts)
+
+- **自动验证**。在 DSH 0.2.2-rc.5 Web 上，L1–L3 共 479 项通过、1 项跳过，Firefox L5 的基线和 14 项场景通过。隔离 Firefox 157 使用真实 DSH UI 和 SSE，模拟标签页隐藏及窗口失焦，分别观察到一次通知 API 调用。返回页面后确认并撤回。该实验记录浏览器 API 调用，未直接观察系统弹窗。[L1–L3 日志](../.tmp/notify-focus-probe-vrpPJ2/fixed-tests.log) · [Firefox L5 报告](../.tmp/l5/run-uQzMZE/report.json) · [定向复测](../.tmp/notify-focus-probe-vrpPJ2/run-2PkufV/firefox-probe.json)
+- **日常回验**。仅更新 `macos-web` 的 `notify-web`，原插件配置保留。已安装 2.3.2 的归档 SHA-256 为 `11cd90a3b5e350fe1ebd6ac33b42cc49b9a732e02ec8865cd319e21a54c92bab`，与定向复测包一致。用户在日常 macOS Firefox 环境确认原问题已修复。用户侧 Firefox 版本和其他 macOS 原生通知场景的结果未记录。[安装回执](../dist/consumption/run-oxPpj3/report.json)

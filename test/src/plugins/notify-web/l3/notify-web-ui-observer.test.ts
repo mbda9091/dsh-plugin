@@ -72,6 +72,7 @@ interface ObserverModule {
       list: Observable<ListState>
       binding(id: string): { readonly eventSource: Observable<WindowState> } | undefined
     }
+    page: { isActive(): boolean; subscribe(listener: () => void): () => void }
     candidateSourceSeq(sessionId: string): number | undefined
     confirm(sessionId: string, sourceSeq: number): Promise<number>
     closeUpTo(sessionId: string, sourceSeq: number): void
@@ -148,13 +149,14 @@ function transient(seq: number): Transient {
   return { type: 'transient', event: { type: 'assistant/live-chunk', seq, data: {} } }
 }
 
-function observe(origin: Origin): ReturnType<ObserverModule['observeMainViews']> {
+function observe(origin: Origin, page = new Store(true)): ReturnType<ObserverModule['observeMainViews']> {
   const module = bundled as unknown as ObserverModule
   return module.observeMainViews({
     sessions: {
       list: origin.list,
       binding: sessionId => bindingFor(origin, sessionId),
     },
+    page: { isActive: () => page.getSnapshot(), subscribe: listener => page.subscribe(listener) },
     candidateSourceSeq: sessionId => origin.candidate.get(sessionId),
     confirm(sessionId, sourceSeq) {
       origin.confirmCalls.push({ sessionId, sourceSeq })
@@ -322,6 +324,26 @@ describe('L3 notify-web ui observer: native main view', () => {
       await Promise.resolve()
       await Promise.resolve()
       assert.deepEqual(origin.confirmCalls, [{ sessionId: 's', sourceSeq: 4 }])
+    } finally {
+      observer.dispose()
+    }
+  })
+
+  it('waits until the page returns before confirming a late native inventory result', async () => {
+    const origin = createOrigin()
+    const page = new Store(true)
+    let resolve!: (value: number | undefined) => void
+    origin.native.set('s', new Promise(resolvePromise => { resolve = resolvePromise }))
+    setMain(origin, 's', 1)
+    const observer = observe(origin, page)
+    try {
+      page.set(false)
+      resolve(9)
+      await Promise.resolve()
+      assert.deepEqual(origin.confirmCalls, [])
+      page.set(true)
+      await Promise.resolve()
+      assert.deepEqual(origin.confirmCalls, [{ sessionId: 's', sourceSeq: 9 }])
     } finally {
       observer.dispose()
     }

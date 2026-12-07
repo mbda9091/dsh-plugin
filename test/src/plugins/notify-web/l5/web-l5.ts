@@ -90,6 +90,7 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
   const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
   const errors: string[] = []
   const knownHostErrors: string[] = []
+  const pendingConsoleErrors: Promise<void>[] = []
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
   await stubNotifications(context, denied, persistent)
   const page = await context.newPage()
@@ -98,25 +99,30 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
   const monitor = (page: Page): void => {
     page.on('pageerror', error => errors.push(`pageerror: ${error.message}`))
     page.on('console', message => {
-    if (message.type() !== 'error') return
-    const location = message.location().url
-    // DSH 0.2.1-rc.2 falls back to a generic glyph when native icon extraction
-    // fails: Explorer on Windows, or Windows VS Code exposed in WSL without a
-    // Linux desktop entry. Retain these exact 404s in diagnostics, not all 404s.
-    const missingHostIcon = process.platform === 'win32' ? 'explorer'
-      : process.platform === 'linux' ? 'vscode' : undefined
-    if (missingHostIcon !== undefined
-      && location === new URL(`/open-in-app/icon/${missingHostIcon}`, url).href
-      && message.text() === 'Failed to load resource: the server responded with a status of 404 (Not Found)') {
-      knownHostErrors.push(`${location}: ${message.text()}`)
-    } else if (location.includes('@deepseek-ai/dsh-client-ui-sidebar-right/client.js')
-      && /^Sidebar Session opening failed: Error: Session reference "[^"]+" is released/u.test(message.text())) {
-      // rc.5 sidebar-right teardown race: a startup-restored view can be
-      // released before its own history opening settles. The notification
-      // click still selects the correct Session (asserted by the case); this
-      // SDK-side diagnostic is not a plugin slot crash.
-      knownHostErrors.push(`${location}: ${message.text().split('\n')[0]}`)
-    } else errors.push(`console: ${message.text()} (${location})`)
+      if (message.type() !== 'error') return
+      const location = message.location().url
+      const text = message.text()
+      // The host uses a generic glyph when it cannot extract a native icon.
+      const missingHostIcon = process.platform === 'win32' ? 'explorer'
+        : process.platform === 'linux' ? 'vscode' : undefined
+      if (missingHostIcon !== undefined
+        && location === new URL(`/open-in-app/icon/${missingHostIcon}`, url).href
+        && text === 'Failed to load resource: the server responded with a status of 404 (Not Found)') {
+        knownHostErrors.push(`${location}: ${text}`)
+        return
+      }
+      const sidebar = location.includes('@deepseek-ai/dsh-client-ui-sidebar-right/client.js')
+      const record = (detail: string): void => {
+        // rc.5 can replace a startup-restored Session while its history opens.
+        if (sidebar && /^Sidebar Session opening failed: Error: Session reference "[^"]+" is released/u.test(detail)) {
+          knownHostErrors.push(`${location}: ${detail.split('\n')[0]}`)
+        } else errors.push(`console: ${detail} (${location})`)
+      }
+      // Firefox's preview omits the message of the logged Error object.
+      const error = sidebar && text === 'Sidebar Session opening failed: Error' ? message.args()[1] : undefined
+      if (error === undefined) record(text)
+      else pendingConsoleErrors.push(error.evaluate(value => value instanceof Error ? value.message : undefined)
+        .then(detail => record(detail === undefined ? text : `${text}: ${detail}`), () => record(text)))
     })
   }
   monitor(page)
@@ -134,6 +140,7 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     await evidencePage.screenshot({ path: join(directory, 'page.png') }).catch(() => {})
     await context.tracing.stop({ path: join(directory, 'trace.zip') }).catch(() => {})
     await context.close()
+    await Promise.all(pendingConsoleErrors)
     writeFileSync(join(directory, 'errors.json'), JSON.stringify(errors, null, 2))
     writeFileSync(join(directory, 'known-host-errors.json'), JSON.stringify(knownHostErrors, null, 2))
   }
@@ -552,6 +559,7 @@ try {
       assert.equal(await follower.evaluate(() => window.__NOTIFY_WEB__?.leader), false,
         'the tab opened after the leader must be a notification follower')
       try {
+        await follower.bringToFront()
         await openSession(follower, background)
         await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed === true)
       } catch (error) {
@@ -570,7 +578,7 @@ try {
 
       // A completion appended while the follower already reads that Session is
       // confirmed through the native event window; it must not stay pending on
-      // the leader. No focus, visibility or stay requirement is added.
+      // the leader while the follower is visible and focused.
       const maxBefore = await page.evaluate(id => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)), background)
       await notify(page, 'complete', background)
       await page.waitForFunction(({ id, previous }) => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)) > previous,
@@ -591,6 +599,7 @@ try {
       await page.waitForTimeout(200)
       assert.equal(await page.evaluate(tag => window.__L5_NOTIFICATIONS__.calls.find(call => call.tag === tag)!.closed, pending.tag), false,
         'leaving the Session must not mark its new completion as read')
+      await follower.bringToFront()
       await openSession(follower, background)
       await page.waitForFunction(tag => window.__L5_NOTIFICATIONS__.calls.find(call => call.tag === tag)?.closed === true, pending.tag)
       writeFileSync(join(directory, 'mainview-completion.json'), JSON.stringify({

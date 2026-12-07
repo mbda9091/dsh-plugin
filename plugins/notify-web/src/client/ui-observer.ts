@@ -1,17 +1,15 @@
 /**
  * Main-view completion observation for `notify-web` v4.
  *
- * The native conversation UI owns "read": a Session is being read while the
- * application retains it with the public `mainView` source. This module only
- * borrows that already-retained binding and reads its public event window; it
- * never retains or opens a Session, never reads the private Session face, and
- * never inspects the DOM, focus, visibility, scroll position, or status dots.
+ * A Session can be read while the application retains it with the public
+ * `mainView` source and the page is visible and focused. This module borrows
+ * the retained binding and reads its public event window.
  *
  * Entering the main view reads the completion-class `turn/end` entries already
  * in the window and then follows the window's incremental changes. A completion
- * host candidate observed while the Session is the main view is confirmed at
- * its own source seq. Ordinary user/message tails and transient entries are
- * never treated as a completed turn, and seq 0 is a valid source seq.
+ * host candidate observed while viewing the Session is confirmed at its own
+ * source seq. Ordinary user/message tails and transient entries are never
+ * treated as a completed turn, and seq 0 is a valid source seq.
  *
  * @module @mbda9091/notify-web/client/ui-observer
  */
@@ -92,6 +90,10 @@ export function watchSessionKnown(
 /** Everything the observer needs from the notification layer. */
 export interface MainViewPorts {
   readonly sessions: MainViewSessions
+  readonly page: {
+    isActive(): boolean
+    subscribe(listener: () => void): () => void
+  }
   /** Largest Host completion candidate source seq this page already knows. */
   candidateSourceSeq(sessionId: string): number | undefined
   /** Merge one completion max into the shared record and broadcast it. */
@@ -100,7 +102,7 @@ export interface MainViewPorts {
   closeUpTo(sessionId: string, sourceSeq: number): void
   /**
    * Largest completion seq in already-present persistent notifications.
-   * The result is applied only while the Session is still the main view.
+   * The result is applied only while the Session is still being viewed.
    */
   nativeSourceSeq?(sessionId: string): Promise<number | undefined> | undefined
 }
@@ -110,11 +112,11 @@ export interface MainViewObserver {
   /** Whether one Session currently has positive native main-view retention. */
   isMain(sessionId: string): boolean
   /**
-   * Confirm one candidate when its Session is the main view.
+   * Confirm one candidate when its Session is being viewed.
    *
    * @param sessionId - Session that completed.
    * @param sourceSeq - the Host completion's persisted source seq.
-   * @returns whether this Session was the main view at the call.
+   * @returns whether this Session was being viewed at the call.
    */
   observeCandidate(sessionId: string, sourceSeq: number): boolean
   /** Stop following the main view and its event windows. */
@@ -181,7 +183,7 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
   }
 
   const apply = (sessionId: string, sourceSeq: number): void => {
-    if (disposed) return
+    if (disposed || !ports.page.isActive()) return
     const known = confirmed.get(sessionId)
     if (known !== undefined && sourceSeq <= known) return
     confirmed.set(sessionId, sourceSeq)
@@ -231,10 +233,12 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
 
   const sync = (): void => {
     if (disposed) return
-    const state: SessionListState = ports.sessions.list.getSnapshot()
     const viewed = new Set<string>()
-    for (const [id, row] of Object.entries(state.byId)) {
-      if ((row.retainedBy.mainView ?? 0) > 0) viewed.add(id)
+    if (ports.page.isActive()) {
+      const state: SessionListState = ports.sessions.list.getSnapshot()
+      for (const [id, row] of Object.entries(state.byId)) {
+        if ((row.retainedBy.mainView ?? 0) > 0) viewed.add(id)
+      }
     }
     for (const [sessionId, current] of [...active]) {
       if (viewed.has(sessionId)) continue
@@ -257,12 +261,13 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
   }
 
   const unsubscribeList = ports.sessions.list.subscribe(sync)
+  const unsubscribePage = ports.page.subscribe(sync)
   sync()
 
   return {
     isMain,
     observeCandidate(sessionId, sourceSeq) {
-      if (disposed || !isMain(sessionId)) return false
+      if (disposed || !ports.page.isActive() || !isMain(sessionId)) return false
       apply(sessionId, sourceSeq)
       return true
     },
@@ -270,6 +275,7 @@ export function observeMainViews(ports: MainViewPorts): MainViewObserver {
       if (disposed) return
       disposed = true
       unsubscribeList()
+      unsubscribePage()
       for (const current of active.values()) current.unsubscribe()
       active.clear()
       confirmed.clear()

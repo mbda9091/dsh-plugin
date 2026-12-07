@@ -36,7 +36,7 @@
 
 ## 当前独立调整
 
-- [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 已完成，D0–D4 均已实现、审查与约定验收通过；D4 提交 `177d4d8`。Windows 11／Edge 158.0.4370.45 实机确认单通知、精确撤回、隐藏保留、修后冷点击及刷新不复活；新旧包证据复用边界见正文。追加明确授权后已 push 并安装日常，未自动重启；需重启对应实例并刷新全部页面。不改宿主 UI，缺锁兼容暂缓。
+- v0.7 已完成，D0–D4 通过约定验收，D4 提交 `177d4d8`。Windows 11／Edge 实机覆盖单通知、撤回、隐藏保留、冷启动点击和刷新。2026-12-07 补修了仍选中会话时切到后台漏发完成通知的问题，用户在日常 macOS Firefox 确认修复。缺锁兼容暂缓。[跨标签页通知方案](notify-web-read-dismiss-plan.md) · [后台完成通知修正](notify-web-read-dismiss-plan.md#10-macos-firefox-后台完成通知修正)
 
 - [L4–L6 测试结构重构与功能隔离](archive/l5-feature-isolation-plan.md)：测试实现统一归入 test/，测试命令保留薄入口；L5 明确选功能，L6 同环境安装兼容插件并验证交互，无 --all；含迁移、编译、CI／固定包与报告方案；M0–M3 已完成、审查验收并提交（0b28865、dccecf7、95a3e07、ae7ff01），Linux Web 固定 L4／三个显式 L5／L6 与 v2 回读通过。
 

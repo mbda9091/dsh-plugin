@@ -161,6 +161,32 @@ async function startedFixture(options: Parameters<typeof createFixture>[0] = {},
 }
 
 describe('L3 notify-web client D3: main-view completion reads', () => {
+  for (const { visibility, focused } of [
+    { visibility: 'hidden', focused: true },
+    { visibility: 'visible', focused: false },
+  ] as const) {
+    it(`notifies for the selected Session when the page is ${visibility} and focused=${focused}`, async t => {
+      const storage = new Map<string, string>()
+      const fixture = await startedFixture({ storage })
+      t.after(() => fixture.dispose())
+      fixture.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [], replay: [] })
+      fixture.setMainView('session-1')
+      fixture.setPageState(visibility, focused)
+
+      // The public event window and the SSE candidate are independent sources.
+      fixture.appendSessionEntry('session-1', turnEndEntry(5))
+      fixture.sendUpdate(turnEndUpdate(5))
+      await waitFor(() => fixture.notifications.length === 1 && !fixture.notifications[0]?.closed)
+      assert.equal(storage.get(COMPLETION_KEY), undefined)
+
+      fixture.setPageState('visible', true)
+      await waitFor(() => storage.get(COMPLETION_KEY) === '5' && fixture.notifications[0]?.closed === true)
+      fixture.sendUpdate(turnEndUpdate(9))
+      await waitFor(() => storage.get(COMPLETION_KEY) === '9')
+      assert.equal(fixture.notifications.length, 1)
+    })
+  }
+
   it('confirms a candidate instead of showing while the Session is the main view and closes existing completions', async t => {
     const storage = new Map<string, string>()
     const fixture = await startedFixture({ storage })

@@ -496,6 +496,19 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
   const mainView: MainViewObserver = sessions?.list !== undefined && typeof sessions.binding === 'function'
     ? observeMainViews({
       sessions: { list: sessions.list, binding: id => sessions.binding?.(id) },
+      page: {
+        isActive: () => document.visibilityState === 'visible' && document.hasFocus(),
+        subscribe(listener) {
+          document.addEventListener('visibilitychange', listener)
+          window.addEventListener('focus', listener)
+          window.addEventListener('blur', listener)
+          return () => {
+            document.removeEventListener('visibilitychange', listener)
+            window.removeEventListener('focus', listener)
+            window.removeEventListener('blur', listener)
+          }
+        },
+      },
       candidateSourceSeq: sessionId => completionCandidates.get(sessionId),
       confirm: (sessionId, sourceSeq) => state.confirmCompletion(sessionId, sourceSeq),
       closeUpTo: (sessionId, sourceSeq) => { closeCompletions(sessionId, sourceSeq) },
@@ -703,8 +716,7 @@ function install(uiWorkspace: UiWorkspaceService, locale: LocaleService | undefi
 
   const showTurnEnd = (update: NotificationUpdate & { type: 'show'; kind: 'turn-end' }): void => {
     rememberCompletionCandidate(update.sessionId, update.seq)
-    // A completion observed while its Session is the main view is read at its
-    // own source seq; the durable max then blocks the same/lower candidate.
+    // Reading the completion in the active main view confirms its source seq.
     if (mainView.observeCandidate(update.sessionId, update.seq)) return
     const confirmed = state.readCompletion(update.sessionId)
     if (confirmed !== undefined && update.seq <= confirmed) {
