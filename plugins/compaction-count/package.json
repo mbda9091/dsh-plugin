@@ -21,6 +21,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "profile.defaults.patch.yml",
     "README.md"
   ],
   "scripts": {
@@ -62,5 +63,8 @@
         "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
+  },
+  "dshPlugin": {
+    "profileDefaults": "./profile.defaults.patch.yml"
   }
 }
