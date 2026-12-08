@@ -1,8 +1,8 @@
 # 对话压缩次数标签方案与迭代记录
 
-> 详细设计已就绪，待实施。用户已确认分叉继承压缩次数及本轮方向。完成标记为否。\
-> 2026-12-07 更新（Asia/Shanghai）。设计基线为仓库 `8c2f38188716cf83c112e03215f95fed4786ae11`、workspace DSH `0.2.2-rc.5`。\
-> 本轮为设计，暂无实现 commit 或验收基线。计划内验收均未执行。
+> Linux Web 实现和 A1–A6 验收通过，已按里程碑提交并对账。用户已确认分叉继承截至所选回合结束的压缩次数。macOS 实机验收待执行，完成标记为否。\
+> 2026-12-09 更新（Asia/Shanghai）。设计基线为仓库 `8c2f38188716cf83c112e03215f95fed4786ae11`、workspace DSH `0.2.2-rc.5`。\
+> 实施与测试提交见第 5 节。Linux 固定包验收基于 `08721e9f092830ebb39b52ad80df0717117e2a89` 加当时的工作区改动，源码指纹见第 9 节。
 
 ## 1. 结论摘要
 
@@ -10,7 +10,7 @@
 
 ## 2. 范围
 
-面向 DSH `0.2.2-rc.5` 的 Web 对话，目标平台为 Linux、macOS 和 Windows。首轮功能是一个中英文只读标签。压缩执行、自动触发阈值和对话分叉仍由 DSH 负责。插件交付包含源码、固定包能力验证和使用说明。
+面向 DSH `0.2.2-rc.5` 的 Web 对话，目标平台为 Linux 和 macOS。首轮功能是一个中英文只读标签。压缩执行、自动触发阈值和对话分叉仍由 DSH 负责。插件交付包含源码、固定包能力验证和使用说明。
 
 ## 3. 现状与源码依据
 
@@ -99,19 +99,20 @@ Client 用独立 ID `compaction-count` 在 `conversation.composer.dock` 注册 `
 | 拟新增 `plugins/compaction-count/src/index.ts` | `apply` 首行调用场景守卫，依赖 `sessionProjections` 并等待投影注册完成 |
 | 拟新增 `plugins/compaction-count/src/projection.ts` | 用 DSH `SessionEvent` 和 `CompactionId` 实现纯归并、状态 schema 和传输值。投影键及类型声明可由 Host 和 Client 共享 |
 | 拟新增 `plugins/compaction-count/src/client/index.ts` | 通过 `window.__ModuleLoader__` 注册 Client、locale 字典和状态栏条目。`dsh.client.inject` 使用定义该 slot 的 `@deepseek-ai/dsh-client-ui-conversation`。跟随插件卸载清理 |
-| 拟新增插件包清单、patch、图标、locale 和 README | 包名为 `@mbda9091/compaction-count`，patch 只 `insert` 对应 loader 行。声明 Web 和三平台，DSH 类型依赖锁定 rc.5。沿用 `build.json` 的 Host ESM 和 Client IIFE，像 `notify-web` 一样将构建期 Zod 打入 Host 产物。由 `catalog` 生成目录 |
+| 拟新增插件包清单、patch、图标、locale 和 README | 包名为 `@mbda9091/compaction-count`，patch 只 `insert` 对应 loader 行。`dsh.targets` 声明 `surfaces: ["web"]` 和 `platforms: ["linux", "mac"]`，DSH 类型依赖锁定 rc.5。沿用 `build.json` 的 Host ESM 和 Client IIFE，像 `notify-web` 一样将构建期 Zod 打入 Host 产物。由 `catalog` 生成目录 |
 | 拟新增 `test/src/plugins/compaction-count/`、`test/fixtures/plugins/compaction-count/` | 归并用例、Web 独立 fixture、浏览器入口和 `l4/persistence.ts` 重启验证入口。在 `test/contracts/l5-suites.v2.json` 登记 `compaction-count` 套件及能力证据 |
 
 ## 5. 里程碑
 
-1. 先实现投影与归并用例，校对历史回放、成功结束和分叉边界。
-2. 接入状态栏条目，走独立 Web profile 验证真实压缩、同排显示和会话切换。
-3. 通过固定 tarball 重跑能力验证，在本文回写实现 commit、验收基线与报告。
+1. 投影、归并用例和状态栏条目已实现，A1 已通过。实现提交为 `89ea4c89c2910e5f225ea1b25ec4d136f499aac3`。
+2. 已用独立 Web profile 验证真实压缩、分叉、会话切换、状态栏交互和进程重启。测试提交为 `19d9ce7352797748aee6e2fd5f7249b0846cdc3a`。
+3. 单插件固定包已通过 Linux Web L4 与 L5。验收记录与插件 README 单独提交，证据见第 9 节。
 
 ## 6. 决策记录
 
 - 2026-12-07，确定复用现有状态栏 slot 与宿主会话投影，以原生压缩事务为计数单位。
 - 2026-12-07，用户确认从对话头部累计，包含分叉点之前的继承历史。分叉后的日志各自累加。
+- 2026-12-09，用户确认 Web 目标平台限定为 Linux 和 macOS，并授权用 DSH 无头模式的 DeepSeek Flash（max）实施。
 
 ## 7. 风险与兼容边界
 
@@ -121,7 +122,7 @@ Client 用独立 ID `compaction-count` 在 `conversation.composer.dock` 注册 `
 
 ## 8. 验收状态
 
-以下验收均未执行。Web 行为用一次性 profile、锁定的 DSH 与 Playwright 记录，固定包验证另记 manifest 和 tarball 摘要。
+A1–A6 在 Linux 环境通过。Web 行为用一次性 profile、锁定的 DSH 与 Chromium 记录。下表列出验收口径和复核方法，实际证据见第 9 节。
 
 | 验收项 | 操作与预期证据 |
 | --- | --- |
@@ -130,14 +131,28 @@ Client 用独立 ID `compaction-count` 在 `conversation.composer.dock` 注册 `
 | A3 分叉和切换 | L5 从父会话中第一个与第二个压缩完成点之间的回复分叉。父会话为 2 时，子会话为 1，子会话再完成一次后为 2。父端保持 2。切换到另一条为 0 的会话再返回，页面刷新后复核每条会话的数字。用宿主实际 fork 返回的 Session 和事件切点对账 |
 | A4 旧会话与进程重启 | 定向持久化用例复用 `runIsolatedTest` 和 `serveAndCheck`，在同一测试 home 先用 fixture 写入一条成功压缩，再在实际停止 Host 后装入本插件并启动新进程。读取原会话的投影快照即为 1。再次压缩一次、关闭进程并重开，验证恢复后为 2。保留各次 Host 日志与投影读数 |
 | A5 状态栏表现 | L5 对照无插件基线和装入插件的页面，确认只有一个标签，位于缓存命中率后、上下文占用前。覆盖中英文、明暗主题、390 px 窄屏、已建立的新会话显示 0，以及无会话或投影值不可用时隐藏。检查无 slot 崩溃、内置统计仍可操作 |
-| A6 交付 | 通过 `node scripts/dev.mjs` 运行 `build --check`、`test` 和拟登记的 `l5 --suite compaction-count`。打包后对该批次运行 `verify-artifacts --manifest <清单> --suite compaction-count`，以固定包复验 A2、A3、A5，保存实际安装的版本、bundle 状态和能力证据 |
+| A6 交付 | 建造者运行 `build --check`、本插件的 L1 与本轮修改的共享断言，以及 `l5 --suite compaction-count`。只为本插件生成固定包批次，通过 `verify-artifacts --manifest <单插件清单> --suite compaction-count` 复验 A2、A3、A5，保存实际安装的版本、bundle 状态和能力证据。主 Agent 审查改动与证据 |
 
 A2 用 fixture 提供摘要内容，压缩触发、事务写入、投影传输与 slot 渲染均由真实宿主执行。A4 计划在测试运行时编译后，用 `node test/.runtime/plugins/compaction-count/l4/persistence.js` 单独运行。浏览器刷新与进程重启分别取证。 [Web 测试说明](../test/README.md) · [确定性模型 fixture 示例](../test/fixtures/common/web-hello/completion.js#L12) · [隔离 Web 启停工具](../test/src/common/harness/web.ts#L83)
 
 ## 9. 实施结果与修正
 
-2026-12-07 已按 workspace 锁定版本核对状态栏、压缩日志、分叉切点与投影传输接口。当前交付为设计文档，实施与运行验收尚未开始。
+2026-12-07 已按 workspace 锁定版本核对状态栏、压缩日志、分叉切点与投影传输接口。
+
+2026-12-09 启动独立 DSH 无头实现会话，模型路由为 `deepseek-official/deepseek-flash`，推理强度 `max`。第一步交付 Host 投影、Client 条目和 A1，用同一实现会话继续补隔离 Web 与固定包验收。
+
+第一步候选新增 `plugins/compaction-count/`、专属 L1 和共享插件登记。投影键和类型声明放在 `src/projection-key.ts`，供 Host 与 Client 共用，Client 包无需引入 Host 的 Zod schema。第一步审查通过，`build --check`、`build` 和 L1–L3 均通过。全仓 515 项中 514 通过、1 项既有用例跳过。独立复核的 9 项归并用例全过，去掉结束时对 `applied` 阶段的校验会被缺阶段用例检出。外层系统 pnpm 的离线冻结安装通过。 [全仓测试](../.tmp/final-test-2.log) · [变异检查](../.tmp/compaction-count-builder/review/mutant.log) · [冻结安装](../.tmp/compaction-count-builder/frozen-install.log)
+
+2026-12-09 用户将后续测试限定为本轮改动范围，并明确由建造者执行、主 Agent 审查证据。A6 改用定向断言、本插件 Web 套件和单插件固定包批次。第一步的全仓测试保留为历史记录。
+
+第二步已在 Linux 上通过一次真实 Web 的链接版和固定包验证。手动与自动压缩、历史不足、摘要失败、切换和刷新都有实际证据。A4 用同一测试 home 在三个独立 Host 进程里验证安装前旧日志、安装后从 1 累计到 2、再次重启仍为 2。审查发现首轮 A3 先分叉再完成父会话的第 2 次压缩，尚缺「父会话已有 2 次」的分叉前条件。A5 已确认 390 px 截图，仍需点开缓存统计弹层并补齐窄屏各项边界断言。同一建造者只返修专属 L5 和固定包验证。 [首轮 Web](../.tmp/l5/run-ZhDOYW/report.json) · [A4 重启](../.tmp/l4-compaction-count/run-9hnRnn/report.json)
+
+返修后，真实 UI 在父会话已完成两次压缩时从第 2 个回复分叉。父会话两次压缩结束的 `seq` 为 `23` 和 `47`，分叉截点为 `34`。子会话继承 35 条事件，初始读数为 1，独立压缩后为 2，父会话保持 2。缓存用量和上下文弹层均经真实点击打开并关闭，390×900 下三项同排且均在视口内。主 Agent 核对了实际断言、分叉日志、截图尺寸和清单哈希。 [最终链接版 L5](../.tmp/l5/run-QvHBOM/report.json) · [固定包 L5](../.tmp/l5/run-NiljKu/report.json) · [390 px 截图](../.tmp/l5/run-NiljKu/suites/compaction-count/run-JjsEOt/artifacts/fixture/12-narrow-390/page.png)
+
+最终固定包为 `@mbda9091/compaction-count@0.1.0`。建造者使用单插件批次运行 `verify-artifacts --suite compaction-count`，Linux Web L4 与 L5 均退出 0，L5 含 1 项独立基线和 13 项能力检查。保留第一步 A1 和第二步 A4 证据，返修未改相关源码或夹具。清单 SHA-256 为 `098050de66bacc7f4a4da8498b556f72940775fb0a2af2ea29d31c1eeda4e9c9`，tarball SHA-256 为 `9cd9b61e1acdb6a16a48c3c8cc38b66d2e49e30ccafa5871eba6807444920aac`，验收时的工作区源码指纹为 `88cd9d47d5ab6eb15c70a56c1e806a3e78ec7316f81362cb3eb3323c048510fd`。本段在验收后回写，清单保留验收当时的快照。 [固定包清单](../dist/batches/3e753b48-1db8-4fbc-92f9-eb026c6ad458/manifest.json) · [Linux 验证报告](../dist/verification/3e753b48-1db8-4fbc-92f9-eb026c6ad458/web-linux.json)
+
+提交内容已按验收清单逐文件对账。本轮插件源码、构建登记、插件 README 和测试与固定包验收时的记录一致。方案文档在验收后补录了结果和提交号。
 
 ## 10. 当前未完成事项与下一步
 
-实施从 Host 投影和 A1 开始，随后完成 Client、隔离 Web 验收及固定包对账。验收通过后在本文记录实际结果和对应 commit。
+Linux 验收及提交对账完成。macOS 实机验证待执行。
