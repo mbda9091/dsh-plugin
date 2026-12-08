@@ -76,6 +76,37 @@
       "fixtureNames": [
         "@mbda9091/web-ui-support"
       ]
+    },
+    "compaction-count": {
+      "owner": "@mbda9091/compaction-count",
+      "plugin": "compaction-count",
+      "fixtures": [
+        "test/fixtures/plugins/compaction-count/contract"
+      ],
+      "entry": "test/.runtime/plugins/compaction-count/l5/browser.js",
+      "compileBrowser": true,
+      "format": "array",
+      "baseline": [
+        "independent-baseline-no-compaction-count"
+      ],
+      "fixture": [
+        "status-bar-hidden-no-session",
+        "manual-compact-count-and-events",
+        "automatic-pressure-count-and-events",
+        "insufficient-history-keeps-zero",
+        "summary-failure-keeps-zero",
+        "fork-child-inherits-one",
+        "fork-child-independent-to-two",
+        "fork-parent-retains-two",
+        "session-switch-zero-and-refresh",
+        "status-bar-order-and-host-controls",
+        "status-bar-en-zh",
+        "status-bar-light-dark",
+        "status-bar-narrow-390"
+      ],
+      "fixtureNames": [
+        "@mbda9091/compaction-count-fixture"
+      ]
     }
   }
 }
