@@ -1,0 +1,3 @@
+- insert:
+    - id: compaction-count
+      name: '@mbda9091/compaction-count'

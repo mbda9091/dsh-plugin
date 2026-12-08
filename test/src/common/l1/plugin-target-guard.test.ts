@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { evaluateTarget as evaluateRoleAgent } from '@mbda9091/role-agent'
 import { evaluateTarget as evaluateWebNotify } from '@mbda9091/notify-web'
+import { evaluateTarget as evaluateCompactionCount } from '@mbda9091/compaction-count'
 
 const DESKTOP_WINDOWS = { surfaces: ['desktop'], platforms: ['windows'] }
 const WEB_UNIVERSAL = { surfaces: ['web'], platforms: ['linux', 'mac', 'windows'] }
@@ -38,6 +39,14 @@ describe('L1 plugin target guards', () => {
     const environment = { surface: 'web', platform: 'linux' }
     assert.equal(evaluateWebNotify(WEB_UNIVERSAL, environment), undefined)
     assert.match(evaluateRoleAgent(DESKTOP_WINDOWS, environment)!, /target mismatch/)
+  })
+
+  it('accepts the compaction count only on Linux and macOS Web', () => {
+    const envelope = { surfaces: ['web'], platforms: ['linux', 'mac'] }
+    assert.equal(evaluateCompactionCount(envelope, { surface: 'web', platform: 'linux' }), undefined)
+    assert.equal(evaluateCompactionCount(envelope, { surface: 'web', platform: 'mac' }), undefined)
+    assert.match(evaluateCompactionCount(envelope, { surface: 'web', platform: 'windows' })!, /platform=windows$/)
+    assert.match(evaluateCompactionCount(envelope, { surface: 'desktop', platform: 'linux' })!, /declared surfaces=web/)
   })
 
   it('accepts the web plugin on both web platforms and rejects desktop', () => {

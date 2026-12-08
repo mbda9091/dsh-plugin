@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Compaction Count",
+    "description": "[Web · macOS / Linux] Read-only count of completed compactions in the current conversation, shown below the Web composer."
+  }
+}

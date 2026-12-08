@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Conversation compaction count">
+  <defs>
+    <linearGradient id="compaction-count-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1F6F62"/>
+      <stop offset="1" stop-color="#12463F"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#compaction-count-bg)"/>
+  <path d="M17 17h30a5 5 0 0 1 5 5v17a5 5 0 0 1-5 5H31l-8 7v-7h-6a5 5 0 0 1-5-5V22a5 5 0 0 1 5-5Z" fill="#FFFFFF" opacity="0.14"/>
+  <rect x="19" y="23" width="26" height="4" rx="2" fill="#FFFFFF"/>
+  <rect x="19" y="31" width="18" height="4" rx="2" fill="#FFFFFF"/>
+  <path d="M40 29.5 34.5 35 29 29.5" fill="none" stroke="#F4C76B" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34.5 35v8" fill="none" stroke="#F4C76B" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="47" cy="47" r="8" fill="#F4C76B"/>
+  <path d="M44.5 47.2 46.7 49.4 50.2 44.8" fill="none" stroke="#12463F" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
