@@ -15,6 +15,8 @@ it('L3 L5 feature selection is explicit, deduplicated and independently targeted
   assert.equal(quota?.definition.owner, '@mbda9091/codex-login')
   assert.deepEqual(quota?.definition.fixtures, ['test/fixtures/common/web-ui-support'])
   assert.ok(!quota?.definition.compileBrowser, 'quota must not compile the notification browser')
+  const macSuites = resolveL5Suites(['codex-login', 'codex-quota'], undefined, { surface: 'web', platform: 'mac' })
+  assert.deepEqual(macSuites.map(suite => suite.id), ['codex-login', 'codex-quota'])
   assert.throws(() => resolveL5Suites(['codex-quota'], undefined, { surface: 'web', platform: 'windows' }), /incompatible/)
   assert.equal(resolveL5Suites(['notify-web'], undefined, { surface: 'web', platform: 'windows' }).length, 1)
   const old = JSON.parse(readFileSync(join(repoRoot, 'test/contracts/verification-policy.v1.json'), 'utf8'))

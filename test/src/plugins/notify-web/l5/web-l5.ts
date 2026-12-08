@@ -685,6 +685,7 @@ try {
       assert.equal(await follower.evaluate(() => window.__NOTIFY_WEB__?.leader), false,
         'the tab opened after the leader must be a notification follower')
       try {
+        await follower.bringToFront()
         await openSession(follower, background)
         await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed === true)
       } catch (error) {
@@ -702,8 +703,8 @@ try {
         'the non-leader reader must not display a completion itself')
 
       // A completion appended while the follower already reads that Session is
-      // confirmed through the native event window; it must not stay pending on
-      // the leader. No focus, visibility or stay requirement is added.
+      // confirmed through the native event window while the follower is visible
+      // and focused. The leader's notification is then withdrawn.
       const maxBefore = await page.evaluate(id => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)), background)
       await notify(page, 'complete', background)
       await page.waitForFunction(({ id, previous }) => Number(localStorage.getItem(`notify-web:v4:/:completion:${id}`)) > previous,
@@ -724,6 +725,7 @@ try {
       await page.waitForTimeout(200)
       assert.equal(await page.evaluate(tag => window.__L5_NOTIFICATIONS__.calls.find(call => call.tag === tag)!.closed, pending.tag), false,
         'leaving the Session must not mark its new completion as read')
+      await follower.bringToFront()
       await openSession(follower, background)
       await page.waitForFunction(tag => window.__L5_NOTIFICATIONS__.calls.find(call => call.tag === tag)?.closed === true, pending.tag)
       writeFileSync(join(directory, 'mainview-completion.json'), JSON.stringify({

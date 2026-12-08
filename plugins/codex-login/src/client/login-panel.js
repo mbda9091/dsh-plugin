@@ -23,7 +23,7 @@ export function registerLogin(ctx, React) {
       'stale-host': '宿主已重新加载，请刷新状态后重新操作。', busyError: '已有登录或退出正在进行，请等待结束。',
       'invalid-answer': '请选择有效选项或填写授权回答。', 'prompt-expired': '该问题已结束，请按最新提示操作。',
       'sign-out-failed': '本地授权未能删除，请检查凭证存储后重试。',
-      note: 'Linux Web · 本机授权 · 授权信息不会保存在浏览器中',
+      note: '请使用运行 DSH 的这台机器上的浏览器授权。授权信息不会保存在浏览器中。',
     },
     en: {
       title: 'Codex subscription', intro: 'Sign in with ChatGPT. DSH continues to run inference, tools and subagents.',
@@ -46,7 +46,7 @@ export function registerLogin(ctx, React) {
       'stale-host': 'The host reloaded. Refresh status before continuing.', busyError: 'A login or sign-out is already in progress.',
       'invalid-answer': 'Choose a valid option or enter an authorization answer.', 'prompt-expired': 'This prompt has ended. Follow the latest prompt.',
       'sign-out-failed': 'Local authorization could not be deleted. Check credential storage and retry.',
-      note: 'Linux Web · Local authorization · No authorization data saved in the browser',
+      note: 'Authorize in a browser on the machine running DSH. Authorization data is kept out of browser storage.',
     },
   }
   const css = `

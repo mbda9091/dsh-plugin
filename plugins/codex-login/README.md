@@ -6,7 +6,7 @@
 
 ## 适用场景
 
-仅 **Web · Linux**，DSH `0.2.2-rc.5`、普通 Node 24。本机浏览器授权；macOS、Windows、Desktop、远程浏览器回调及无浏览器部署不在首版范围。
+适用于 **macOS 和 Linux 上的 DSH Web**，需要 DSH `0.2.2-rc.5` 和普通 Node 24。浏览器授权应在运行 DSH 的同一台机器上完成。Windows、桌面版、远程浏览器回调和无浏览器部署超出当前支持范围。
 
 ## 使用与安装
 

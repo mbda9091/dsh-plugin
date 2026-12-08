@@ -9,6 +9,7 @@
 - 形态：Web（`dsh web` 的浏览器界面）；桌面应用、headless 不适用。
 - 平台：Windows、macOS、Linux 宿主（浏览器通知本身跨平台；平台声明用于宿主侧的目标校验）。
 - 声明：[package.json](package.json) 的 `dsh.targets` 为 `["web"]` / `["linux","mac","windows"]`。
+- macOS Firefox 日常环境曾以 2.3.2 验证后台完成通知。该次回验的场景和包版本见[记录](../../docs/notify-web-read-dismiss-plan.md#10-macos-firefox-后台完成通知修正)。
 - 桌面应用不在本插件适用范围；客户端检测到桌面启动标记时会主动跳过。原桌面通知插件已[归档停更](../../archive-plugins/desktop-notify/README.md)。
 
 ## 行为
