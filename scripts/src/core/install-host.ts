@@ -4,7 +4,7 @@ import { commandEnv } from './command-context.js'
 import type { CommandContext } from './command-context.js'
 import { inspectTarget } from './formal-target.js'
 import { runToFilesAsync } from './exec.js'
-import { safeConfigPath } from './config-transaction.js'
+import { safeConfigPath } from './fs-safety.js'
 
 /** Direct installation supports only the repository's exact DSH API version. */
 export function assertInstallHostVersion(root: string, host: string): void {

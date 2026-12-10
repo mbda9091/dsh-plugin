@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { safeConfigPath } from './config-transaction.js'
+import { safeConfigPath } from './fs-safety.js'
 import { currentOwnedProcesses } from './owned-processes.js'
 import type { OwnedProcesses } from './owned-processes.js'
 

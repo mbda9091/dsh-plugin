@@ -12,9 +12,7 @@ export function prepareDevelopment(f: ReturnType<typeof fixture>) {
   mkdirSync(dirname(pnpm), { recursive: true }); writeFileSync(pnpm, '')
   writeFileSync(join(f.root, 'pnpm/package.json'), JSON.stringify({ name: 'pnpm', version: '11.28.5' }))
   copyFileSync(join(sourceRoot, 'profiles/web/cordis.dev.patch.yml'), join(f.root, 'profiles/web/cordis.dev.patch.yml'))
-  Object.assign(f.config.tools, { pnpmScript: pnpm })
-  Object.assign(f.config.web, { browser: 'default', openBrowser: false, startupTimeoutMs: 5000 })
-  f.write()
+  f.writeLegacySentinel()
   writeFileSync(entry, `
     const fs=require('node:fs'), path=require('node:path');
     if(process.argv.includes('--dump-config')) {

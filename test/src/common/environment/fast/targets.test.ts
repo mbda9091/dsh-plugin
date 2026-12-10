@@ -1,36 +1,36 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { environmentCase, environmentTest as it, snapshot } from '../../harness/environment.js'
 import { prepareTarget, targetPackages, fakeAcceptance, installOptions, deliveryReport } from '../../harness/targets.js'
-import { discoverTargets, inspectTarget } from "../../../../../scripts/.build/core/formal-target.js"
+import { inspectTarget } from "../../../../../scripts/.build/core/formal-target.js"
+import { resolveInstallTarget } from "../../../../../scripts/.build/core/install-target.js"
 import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
 import { runArtifactInstall, deliveryDiagnostics } from "../../../../../scripts/.build/commands/install-artifacts.js"
 import { runStatus } from "../../../../../scripts/.build/commands/status.js"
 
-it('TGT-01 discovery rejects development aliases; binding and path replacement are rechecked', () => environmentCase('TGT-01', f => {
+it('TGT-01 explicit external target rejects workspace aliases and rechecks path replacement', () => environmentCase('TGT-01', f => {
   const t = prepareTarget(f), bin = join(f.root, 'node_modules/.bin'); mkdirSync(bin, { recursive: true })
   const alias = join(bin, process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
   if (process.platform === 'win32') writeFileSync(alias, `@echo off\n"%_prog%" "${t.entry}" %*\n`)
   else symlinkSync(t.entry, alias, 'file')
-  const external = join(t.host, process.platform === 'win32' ? 'dsh.cmd' : 'dsh')
-  if (process.platform === 'win32') writeFileSync(external, '@echo off\n"%_prog%" "%dp0%\\cli.cjs" %*\n')
-  else writeFileSync(external, '#!/usr/bin/env node\n')
-  const env = { ...t.env, PATH: [bin, t.host].join(delimiter) }
-  const found = discoverTargets(f.root, env)
-  assert.ok(found.candidates.some(c => c.path === external)); assert.ok(!found.candidates.some(c => c.path === alias))
-  assert.ok(found.rejected.some(c => c.path === alias))
   const before = readFileSync(f.paths.local)
-  inspectTarget(t.context())
+  const target = resolveInstallTarget(t.fields, f.root, t.env)
+  assert.equal(target.dshCli, t.cli)
+  assert.equal(target.home, t.home)
+  const inspect = (dshCli: string) => inspectTarget(loadCommandContext({ ...t.fields, dshCli }, f.root, t.env, 'target'))
+  assert.throws(() => inspect(t.entry), /workspace development/)
+  assert.throws(() => inspect(alias), /workspace development/)
+  const identity = inspectTarget(t.context()).identity
+  assert.equal(identity.entry, t.cli)
   for (const home of ['plugins/common/forbidden-home', 'archive-plugins/forbidden-home']) {
-    const context = t.context()
-    assert.throws(() => inspectTarget({ ...context, target: { ...context.target!, home: join(f.root, home) } }), /overlap/)
+    const context = loadCommandContext({ ...t.fields, home: join(f.root, home) }, f.root, t.env, 'target')
+    assert.throws(() => inspectTarget(context), /overlap/)
   }
   renameSync(t.host, t.host + '-original'); symlinkSync(dirname(t.entry), t.host, process.platform === 'win32' ? 'junction' : 'dir')
   assert.throws(() => inspectTarget(t.context()), /workspace development/)
   assert.equal(existsSync(t.home), false)
   assert.deepEqual(readFileSync(f.paths.local), before)
-
 }))
 
 it('TGT-02 invalid selection platform version coverage and all fail before target writes', () => environmentCase('TGT-02', async f => {
@@ -46,7 +46,7 @@ it('TGT-02 invalid selection platform version coverage and all fail before targe
   assert.throws(() => inspectTarget(t.context()), /link/)
 }))
 
-it('TGT-03 previews do not write targets and execution rechecks config bytes and explicit subsets', () => environmentCase('TGT-03', async f => {
+it('TGT-03 previews do not write targets and execution rechecks artifact bytes and explicit subsets', () => environmentCase('TGT-03', async f => {
   const t = prepareTarget(f), set = targetPackages(f.root); fakeAcceptance(set)
   const before = readFileSync(f.paths.local), options = { ...installOptions(set.path), only: '@mbda9091/alpha' }
   assert.equal(await runArtifactInstall({ ...options, dryRun: true }, t.context()), 0)

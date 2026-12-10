@@ -22,7 +22,7 @@ it('DEV-03 real link, loaded revisions, restart/reset persistence (DEV-01/04/05 
   rmSync(dependency, { recursive: true })
   symlinkSync(realpathSync(join(sourceRoot, 'node_modules/@deepseek-ai/dsh')), dependency, process.platform === 'win32' ? 'junction' : 'dir')
   d.env.DSH_PNPM = pnpm;
-  f.config.tools.pnpmScript = pnpm; f.config.web.startupTimeoutMs = 60_000; f.write()
+  f.writeLegacySentinel() // Malformed legacy JSON remains a sentinel, never a source of settings.
   const plugin = { packageName: '@mbda9091/m3-fixture', dir: join(f.root, 'plugins/m3-fixture') }
   mkdirSync(join(plugin.dir, 'lib'), { recursive: true })
   writeFileSync(join(plugin.dir, 'package.json'), JSON.stringify({ name: plugin.packageName, version: '1.0.0', type: 'module', exports: './lib/index.js', files: ['lib', 'cordis.patch.yml'],

@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import { writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { artifactFixture, packageFixture, tarball, verificationFixture } from '../harness/artifacts.js'
-import { configFixture } from '../harness/local-config.js'
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { l5ReportFixture } from '../harness/l5-report.js'
 import { l6ReportFixture } from '../harness/l6-report.js'
 import { removeDir } from '../harness/tmp.js'
@@ -46,7 +46,7 @@ function scopedRecord(set:ArtifactSet,host:string,ids:string[]):ScopedVerificati
     coverage:scopedPackageCoverage(set,target,host,ids),featureCoverage:scopedFeatureCoverage(set,target,ids),finishedAt:new Date().toISOString()}
 }
 it('L3 v2 coverage requires full-batch L6, keeps features separate and rejects forged combination evidence',()=>{
-  const f=configFixture()
+  const f=runtimeFixture()
   try {
     const host=JSON.parse(readFileSync(join(f.root,'package.json'),'utf8')).devDependencies['@deepseek-ai/dsh'] as string
     const set=batch(f.root,host),target=resolveTarget({surface:'web'}),ids=set.manifest.packages.some(p=>p.name==='@mbda9091/codex-login')?['codex-quota']:['notify-web']
@@ -70,7 +70,7 @@ it('L3 v2 coverage requires full-batch L6, keeps features separate and rejects f
   } finally{removeDir(f.root)}
 })
 it('L3 partial fixed batch cannot borrow L6 and legacy evidence is explicit historical validation only',()=>{
-  const f=configFixture()
+  const f=runtimeFixture()
   try{
     const set=artifactFixture(f.root),target=resolveTarget({surface:'web'}),host='0.2.1-rc.2',good=scopedRecord(set,host,[])
     assert.doesNotThrow(()=>validateVerification(set,good,target,host,['@mbda9091/alpha']))

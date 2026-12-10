@@ -12,6 +12,8 @@
 > 决定来源：2026-11-07 本次会话，用户要求按已讨论的分离思路编写方案，并将旧文档标记废弃、说明原因。
 > 代码删除 commit：不适用，本次只更新文档，不移除已有代码或用户数据。历史实现与验收继续保留；新的独立调整轮次见[开发测试与交付分离方案](../development-delivery-separation-plan.md)，该链接不改变本轮完成事实。
 
+> 2026-12-10 后续清理：旧配置初始化、迁移和命名目标实现及 schema/example 已从当前源码移除，用户配置、备份和旧事务现场不删除。下方相关历史源码链接固定到清理前提交；本档案的原轮次结果不变，不据此恢复旧业务。现行处理见[环境协议](../configuration-v2.md#旧配置)。
+
 ## 0. 实现对账与废弃记录（2026-11-06 对账，2026-11-07 关闭待办）
 
 本次按模板补齐状态、范围、实现提交、验收和遗留，不重排旧章节及锚点。§1–12 保留第一、二阶段的设计与实施历史，**其中 v1 字段、旧 `web` 命令、个人 patch 配对初始化及环境覆盖规则不能作为当前使用说明**。§14 保留第三阶段设计，当前可复用部分与未实现部分以下表为准。当前操作协议见 [配置 v2](../configuration-v2.md)，安装见 [指定 profile 安装](../profile-install.md)。
@@ -20,13 +22,13 @@
 
 | 原方案事项 | 当前实现及可观察结果 | 对账结论与源码依据 |
 |---|---|---|
-| 初始化与重复执行 | `config init [--dry-run]` 只创建 v2 `local.json`；已有文件不覆盖，预览不写配置 | 已实现；[commands/config.ts](../../scripts/src/commands/config.ts)、[example.json](../../scripts/config/example.json) |
-| 统一配置读取 | 严格校验版本、字段和类型；不在运行时合并模板；命令入口解析用途上下文 | 已实现；[core/config.ts](../../scripts/src/core/config.ts)、[command-context.ts](../../scripts/src/core/command-context.ts) |
+| 初始化与重复执行 | `config init [--dry-run]` 只创建 v2 `local.json`；已有文件不覆盖，预览不写配置 | 已实现；[commands/config.ts](https://github.com/mbda9091/dsh-plugin/blob/c0617baca72ec6150e57a0b011211b0984f6ef35/scripts/src/commands/config.ts)、[example.json](https://github.com/mbda9091/dsh-plugin/blob/c0617baca72ec6150e57a0b011211b0984f6ef35/scripts/config/example.json) |
+| 统一配置读取 | 严格校验版本、字段和类型；不在运行时合并模板；命令入口解析用途上下文 | 已实现；[core/config.ts](https://github.com/mbda9091/dsh-plugin/blob/c0617baca72ec6150e57a0b011211b0984f6ef35/scripts/src/core/config.ts)、[command-context.ts](../../scripts/src/core/command-context.ts) |
 | `config check` | 检查磁盘结构及事务状态，附加工具诊断；工具 unavailable 不等于结构检查失败；不用覆盖参数掩盖磁盘值 | 已实现，职责已调整；不再检查个人 YAML/HMR，也不证明目标或插件已可运行 |
 | Node/TS 入口和 PS 退场 | bootstrap 编译并调用 TS CLI；无子命令显示帮助；不再有 PS 包装入口 | 已实现；[bootstrap](../../scripts/bootstrap.mjs)、[cli.ts](../../scripts/src/cli.ts) |
 | 开发与正式宿主分开 | workspace DSH 用于开发/测试，正式安装显式选完整 target；不再由 `DSH_CLI` 等变量补齐目标 | 后续 M1/M2 已实现；[toolchain.ts](../../scripts/src/core/toolchain.ts)、command-context.ts |
-| v1→v2 JSON 迁移 | `config migrate [--dry-run]` 保留 pnpm/浏览器/超时；旧 DSH 仅存入 `legacy.dshCli`，`targets=[]`；不读取、改写个人 YAML；v2 重复执行 no-op | 已实现最小范围；[config-migration.ts](../../scripts/src/core/config-migration.ts)；不支持目标版本参数或任意版本链 |
-| 备份与失败恢复 | 迁移有独占锁、输入哈希、备份、pending、条件回滚；异常残留阻止读取，第三方编辑不被覆盖 | JSON 迁移范围已实现；[config-transaction.ts](../../scripts/src/core/config-transaction.ts)；不是 JSON/YAML 三文件通用事务 |
+| v1→v2 JSON 迁移 | `config migrate [--dry-run]` 保留 pnpm/浏览器/超时；旧 DSH 仅存入 `legacy.dshCli`，`targets=[]`；不读取、改写个人 YAML；v2 重复执行 no-op | 已实现最小范围；[config-migration.ts](https://github.com/mbda9091/dsh-plugin/blob/c0617baca72ec6150e57a0b011211b0984f6ef35/scripts/src/core/config-migration.ts)；不支持目标版本参数或任意版本链 |
+| 备份与失败恢复 | 迁移有独占锁、输入哈希、备份、pending、条件回滚；异常残留阻止读取，第三方编辑不被覆盖 | JSON 迁移范围已实现；[config-transaction.ts](https://github.com/mbda9091/dsh-plugin/blob/c0617baca72ec6150e57a0b011211b0984f6ef35/scripts/src/core/config-transaction.ts)；不是 JSON/YAML 三文件通用事务 |
 | 维护记录与归属 | 实际只有 `.local-maintenance.json`，记录 v1-v2 迁移与哈希；init 不创建它 | 部分基础已实现；拟议 `local.state.json`、generated/user、HMR/模板基线尚未实现 |
 | repair 与仓库搬迁 | CLI 无 `config repair`，无 `--adopt-hmr`；不能自动修复工具或迁移 HMR 路径 | 未实现；§14.3–14.5 仍为设计，不能直接照旧 v1 字段实施 |
 | Web 模板升级 | 无 `--web-template`、模板版本链或逐字段升级记录 | 未实现；§14.7 仍为设计 |

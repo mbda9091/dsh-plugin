@@ -6,7 +6,6 @@ import { workspaceDsh, checkNode, checkPnpm } from "../../../../../scripts/.buil
 import { assertExternalDsh, discoverDsh } from "../../../../../scripts/.build/core/config-tools.js"
 import { configuredDsh, configuredPnpm, loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
 import { discoverPnpmScript, writePnpmShim } from "../../../../../scripts/.build/core/pnpm.js"
-import { toolDiagnostics } from "../../../../../scripts/.build/commands/config.js"
 import { runToFiles } from "../../../../../scripts/.build/core/exec.js"
 import { discoverPlugins } from "../../../../../scripts/.build/core/plugins.js"
 import { resolveDsh } from "../../../../../scripts/.build/core/dsh-cli.js"
@@ -33,7 +32,7 @@ it('TOOL-01 workspace host is exact, never falls back, target aliases excluded',
     symlinkSync(entry, join(localBin, name)); symlinkSync(externalEntry, join(external, name))
   }
   const env = { PATH: [localBin, external].join(delimiter), DSH_CLI: externalEntry, ELECTRON_RUN_AS_NODE: '1' }
-  f.write()
+  f.writeLegacySentinel()
   assert.equal(configuredDsh(loadCommandContext({}, f.root, env, 'development'), true).source, realpathSync(entry))
   assert.equal(discoverDsh(null, env, f.root).path, join(external, name))
   rmSync(entry)
@@ -46,7 +45,7 @@ it('TOOL-01 workspace host is exact, never falls back, target aliases excluded',
   } finally { if (old === undefined) delete process.env.DSH_CLI; else process.env.DSH_CLI = old }
 }))
 
-it('TOOL-02 wrong versions/entries fail; optional tools do not block diagnostics', () => environmentCase('TOOL-02', f => {
+it('TOOL-02 current tool APIs reject wrong versions, entries and unavailable tools', () => environmentCase('TOOL-02', f => {
   const entry = f.fake()
   for (const version of ['22.1.0', '25.0.0']) assert.throws(() => checkNode(version), /ordinary Node 24/)
   assert.throws(() => checkNode('24.1.0', '39.0.0'), /Electron/)
@@ -99,8 +98,9 @@ it('TOOL-02 wrong versions/entries fail; optional tools do not block diagnostics
   assert.throws(() => configuredPnpm(context()), /invalid package entry/)
   writeFileSync(shim, 'process.exit(1)')
   assert.throws(() => assertFileOnlyProbe(() => configuredPnpm(context())), /automatic download disabled/)
-  const diagnostic = toolDiagnostics(f.root, null).join('\n')
-  assert.match(diagnostic, /Node: v24/); assert.match(diagnostic, /pnpm: unavailable/); assert.match(diagnostic, /DSH: unavailable/)
+  assert.equal(discoverPnpmScript({ PATH: '', DSH_HOME: f.personal }), null)
+  assert.throws(() => workspaceDsh(f.root), /exact declared/)
+  assert.throws(() => configuredPnpm(loadCommandContext({ pnpmScript: join(f.root, 'missing-pnpm.cjs') }, f.root, { PATH: '' })), /tools.pnpmScript/)
 }))
 
 it('TOOL-03 current Node drives DSH and pnpm shim; Electron retains its engine', () => environmentCase('TOOL-03', f => {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { safeConfigPath } from './config-transaction.js'
+import { safeConfigPath } from './fs-safety.js'
 import { errorMessage, isRecord } from './json.js'
 import { hasUnstoppedOwnedProcesses, sleep } from './exec.js'
 

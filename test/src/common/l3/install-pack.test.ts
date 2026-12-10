@@ -2,17 +2,15 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
 import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
 import { runInstall } from "../../../../scripts/.build/commands/install.js"
 import { runPack } from "../../../../scripts/.build/commands/pack.js"
-import { configFixture, developmentPatch } from '../harness/local-config.js'
+import { runtimeFixture, developmentPatch } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 import { beginBuild, completeBuild } from "../../../../scripts/.build/core/build-record.js"
 
 function fixture(failure = '') {
-  const f = configFixture()
-  initializeConfig(f.options, f.root, f.env)
+  const f = runtimeFixture()
   developmentPatch(f)
   for (const [name, surfaces] of [['alpha', ['web']], ['beta', ['web']], ['desktop-only', ['desktop']]] as const) {
     mkdirSync(join(f.root, 'plugins', name, 'lib'), { recursive: true })

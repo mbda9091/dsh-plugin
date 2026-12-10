@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { digest, safeConfigPath } from './config-transaction.js'
+import { digest, safeConfigPath } from './fs-safety.js'
 import { runToFiles } from './exec.js'
 import { readPackage } from './artifact-package.js'
 import type { PackageContent } from './artifact-package.js'

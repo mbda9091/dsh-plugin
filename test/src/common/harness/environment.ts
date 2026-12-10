@@ -1,12 +1,11 @@
 import { workspaceDshVersion } from './dsh-version.js'
 import assert from 'node:assert/strict'
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { it as test } from 'node:test'
 import type { TestFn, TestOptions } from 'node:test'
-import { configPaths } from "../../../../scripts/.build/core/config.js"
-import { digest } from "../../../../scripts/.build/core/config-transaction.js"
+import { digest } from "../../../../scripts/.build/core/fs-safety.js"
 
 export const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 /** node:test run() does not filter in-process registrations on Node 24. */
@@ -50,22 +49,15 @@ export async function environmentCase(id: string, body: (f: ReturnType<typeof fi
 
 export function fixture(base: string) {
   const root = mkdtempSync(join(base, 'repo 中文 space-'))
-  const paths = configPaths(root)
+  // Test-owned legacy locations, never configuration inputs for current commands.
+  const paths = { local: join(root, 'scripts/config/local.json'), patch: join(root, 'profiles/web/cordis.patch.yml') }
   mkdirSync(dirname(paths.local), { recursive: true })
   mkdirSync(dirname(paths.patch), { recursive: true })
-  for (const name of ['schema.json', 'schema.v1.json', 'example.json']) copyFileSync(join(sourceRoot, 'scripts/config', name), join(root, 'scripts/config', name))
   const personal = join(root, 'simulated-user')
   mkdirSync(personal)
   for (const name of ['session.json', 'credentials.txt', 'patch.yml']) writeFileSync(join(personal, name), `fake sentinel ${name}`)
   const personalBefore = snapshot(personal)
-  const config = JSON.parse(readFileSync(paths.example, 'utf8'))
-  const write = (value: unknown = config) => writeFileSync(paths.local, JSON.stringify(value, null, 2))
-  const legacy = () => {
-    const old = { version: 1, tools: { dshCli: 'old-private-cli', pnpmScript: null }, web: { ...config.web, browserPath: 'custom browser', startupTimeoutMs: 9999 }, test: { ...config.test, timeoutMs: 4567 } }
-    write(old)
-    writeFileSync(paths.patch, '# personal YAML must stay byte exact\r\nsecret: fake-token\r\n')
-    return old
-  }
+  const writeLegacySentinel = () => writeFileSync(paths.local, '{ malformed legacy sentinel: must not be read')
   const fake = () => {
     const directory = join(root, 'node_modules/@deepseek-ai/dsh')
     mkdirSync(directory, { recursive: true })
@@ -75,5 +67,5 @@ export function fixture(base: string) {
     writeFileSync(entry, `const fs=require('node:fs');fs.writeFileSync(process.argv[2],JSON.stringify({node:process.execPath,args:process.argv.slice(3),home:process.env.DSH_HOME,profile:process.env.DSH_PROFILE,cli:process.env.DSH_CLI,store:process.env.PNPM_CONFIG_STORE_DIR||process.env.pnpm_config_store_dir}));`)
     return entry
   }
-  return { root, paths, personal, personalBefore, config, write, legacy, fake }
+  return { root, paths, personal, personalBefore, writeLegacySentinel, fake }
 }

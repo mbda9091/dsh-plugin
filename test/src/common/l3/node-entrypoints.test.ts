@@ -4,11 +4,11 @@ import { it } from 'node:test'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { runToFiles } from "../../../../scripts/.build/core/exec.js"
-import { configFixture, developmentPatch, fakeWebServer } from '../harness/local-config.js'
+import { runtimeFixture, developmentPatch, fakeWebServer } from '../harness/runtime-fixture.js'
 import { removeDir, repoRoot } from '../harness/tmp.js'
 
 it('L3 Node bootstrap works without PS wrappers from another cwd and a spaced, Chinese, quoted source path', () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
     // Compile real sources in an isolated checkout; never copy generated output
     // or personal config. Only the installed compiler/libraries are shared.

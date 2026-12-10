@@ -3,20 +3,22 @@ import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, writeFi
 import { randomUUID } from 'node:crypto'
 import { renderWebPatch } from "../../../../scripts/.build/core/web-patch.js"
 import { dirname, join } from 'node:path'
-import { configPaths } from "../../../../scripts/.build/core/config.js"
 import { makeTempDir, repoRoot } from './tmp.js'
 
-export function configFixture() {
-  const root = makeTempDir("local config-中文-'quote")
-  const paths = configPaths(root)
+export function runtimeFixture() {
+  const root = makeTempDir("runtime fixture-中文-'quote")
+  // Legacy paths are sentinels only: commands must neither read nor rewrite them.
+  const paths = {
+    local: join(root, 'scripts/config/local.json'),
+    patch: join(root, 'profiles/web/cordis.patch.yml'),
+    patchExample: join(root, 'profiles/web/cordis.patch.example.yml'),
+  }
+  mkdirSync(dirname(paths.local), { recursive: true })
   for (const name of ['typescript', 'esbuild']) {
     mkdirSync(join(root, 'node_modules', name), { recursive: true })
     writeFileSync(join(root, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0-fixture' }))
   }
   for (const [source, destination] of [
-    ['scripts/config/example.json', paths.example],
-    ['scripts/config/schema.json', paths.schema],
-    ['scripts/config/schema.v1.json', join(root, 'scripts/config/schema.v1.json')],
     ['profiles/web/cordis.patch.example.yml', paths.patchExample],
     ['profiles/web/cordis.dev.patch.yml', join(root, 'profiles/web/cordis.dev.patch.yml')],
   ]) {
@@ -43,8 +45,8 @@ export function configFixture() {
   return { root, paths, entry, cli, options, env }
 }
 
-/** Explicit managed data fixture; config init must never create/import it. */
-export function developmentPatch(f: ReturnType<typeof configFixture>): string {
+/** Explicit test-owned managed data; never imported from personal configuration. */
+export function developmentPatch(f: ReturnType<typeof runtimeFixture>): string {
   const path = join(f.root, '.local/dsh-dev/cordis.patch.yml')
   mkdirSync(dirname(path), { recursive: true })
   for (const name of ['home', 'store', 'logs', 'bin']) mkdirSync(join(dirname(path), name), { recursive: true })

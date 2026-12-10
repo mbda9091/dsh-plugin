@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { configFixture } from '../harness/local-config.js'
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { repoRoot, removeDir } from '../harness/tmp.js'
 import { integrationMembers } from '../../../.runtime/runner/l6-scenarios.js'
 import { l6ReportFixture } from '../harness/l6-report.js'
@@ -10,7 +10,7 @@ import { runToFiles } from '../../../../scripts/.build/core/exec.js'
 
 for (const failure of ['malformed-success', 'partial-failure', 'extra-bundle'] as const) {
   it(`L3 L6 ${failure} retains truthful evidence and owned data`, () => {
-    const f = configFixture()
+    const f = runtimeFixture()
     const write = (path:string,value:string) => {mkdirSync(dirname(join(f.root,path)),{recursive:true});writeFileSync(join(f.root,path),value)}
     try {
       for(const path of ['scripts/.build','test/.runtime','test/contracts'])cpSync(join(repoRoot,path),join(f.root,path),{recursive:true})

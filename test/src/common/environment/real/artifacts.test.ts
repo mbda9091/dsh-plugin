@@ -22,15 +22,14 @@ import { beginBuild, completeBuild } from "../../../../../scripts/.build/core/bu
 let built: Promise<number> | undefined
 async function prepare(f: ReturnType<typeof fixture>) {
   prepareIsolation(f, true)
-  const config = JSON.parse(readFileSync(join(sourceRoot, 'scripts/config/example.json'), 'utf8'))
-  config.tools.pnpmScript = process.env.DSH_ENV_TEST_PNPM
-  built ??= runBuild({ check: false }, { root: sourceRoot, config, env: { ...process.env }, purpose: 'test' })
+  built ??= runBuild({ check: false }, loadCommandContext({ pnpmScript: process.env.DSH_ENV_TEST_PNPM }, sourceRoot, { ...process.env }, 'test'))
   assert.equal(await built, 0)
   for (const path of ['package.json', 'lib', 'locale', 'icon.svg', 'cordis.patch.yml', 'profile.defaults.patch.yml', 'README.md']) cpSync(join(sourceRoot, 'plugins', 'notify-web', path), join(f.root, 'plugins', 'notify-web', path), { recursive: true })
-  f.config.test.browser = process.env.DSH_ENV_TEST_BROWSER || process.env.DSH_E2E_BROWSER || 'chrome'
-  f.config.test.browserPath = process.env.DSH_ENV_TEST_BROWSER_PATH || process.env.CHROME_PATH || null
-  f.config.test.timeoutMs = 120_000; f.write()
-  const settings = loadCommandContext({}, f.root, { ...process.env, DSH_PNPM: process.env.DSH_ENV_TEST_PNPM }, 'test')
+  const settings = loadCommandContext({
+    testBrowser: process.env.DSH_ENV_TEST_BROWSER || process.env.DSH_E2E_BROWSER || 'chrome',
+    testBrowserPath: process.env.DSH_ENV_TEST_BROWSER_PATH || process.env.CHROME_PATH,
+    testTimeoutMs: 120_000,
+  }, f.root, { ...process.env, DSH_PNPM: process.env.DSH_ENV_TEST_PNPM }, 'test')
   // These inputs were compiled above, then copied into a separate fixture.
   for (const name of ['typescript', 'esbuild']) {
     mkdirSync(join(f.root, 'node_modules', name), { recursive: true })

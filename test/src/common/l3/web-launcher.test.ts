@@ -4,15 +4,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
-import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
 import { runWeb } from "../../../../scripts/.build/commands/web.js"
-import { configFixture, developmentPatch, fakeWebServer } from '../harness/local-config.js'
+import { runtimeFixture, developmentPatch, fakeWebServer } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 
 it('L3 Web launcher ignores legacy config from another cwd, forwards args and returns the child exit code', async () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
-    initializeConfig(f.options, f.root, f.env)
+    writeFileSync(f.paths.local, '{ malformed legacy JSON must be ignored')
     const patch = developmentPatch(f)
     const capture = join(f.root, 'capture.json')
     writeFileSync(f.entry, `#!/usr/bin/env node
@@ -41,9 +40,8 @@ it('L3 Web launcher ignores legacy config from another cwd, forwards args and re
 })
 
 it('L3 Web startup timeout redacts diagnostics and terminates the server', async () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
-    initializeConfig(f.options, f.root, f.env)
     developmentPatch(f)
     const capture = join(f.root, 'pid.json')
     writeFileSync(f.entry, `#!/usr/bin/env node
@@ -61,12 +59,11 @@ it('L3 Web startup timeout redacts diagnostics and terminates the server', async
 })
 
 it('L3 Web default browser passes the URL to the OS handler without a PowerShell subprocess', { skip: !['win32', 'darwin', 'linux'].includes(process.platform) }, async (t) => {
-  const f = configFixture()
+  const f = runtimeFixture()
   const spawn = childProcess.spawn
   const opened: Array<{ command: string; args: readonly string[] }> = []
   const urlPath = join(f.root, 'url.txt')
   try {
-    initializeConfig(f.options, f.root, f.env)
     developmentPatch(f)
     writeFileSync(f.entry, `#!/usr/bin/env node\n${fakeWebServer(0, '?a=1&b=two%20words')}`)
     t.mock.method(childProcess, 'spawn', (command: string, args: readonly string[], options: childProcess.SpawnOptions) => {

@@ -6,7 +6,7 @@ import { inspect } from 'node:util'
 import { run } from 'node:test'
 import type { TestEvent } from 'node:test/reporters'
 import { repoRoot } from '../core/repo.js'
-import { digest, safeConfigPath } from '../core/config-transaction.js'
+import { digest, safeConfigPath } from '../core/fs-safety.js'
 import { assertEnvironmentResults, environmentIds } from '../core/environment-results.js'
 import { redactLaunchTokens } from '../core/redaction.js'
 import { failureAnnotation } from '../core/github-annotations.js'
@@ -45,7 +45,7 @@ export async function runTestEnv(suite: string, keep: boolean, pnpmScript?: stri
     }
   }
   for (const directory of ['scripts/src', 'test/src', 'test/contracts']) fingerprint(join(repoRoot, directory))
-  for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'package.json', 'pnpm-workspace.yaml', 'scripts/config/schema.json', 'scripts/config/schema.v1.json', 'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml', 'pnpm-lock.yaml']) sources[path] = digest(readFileSync(join(repoRoot, path)))
+  for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'package.json', 'pnpm-workspace.yaml', 'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml', 'pnpm-lock.yaml']) sources[path] = digest(readFileSync(join(repoRoot, path)))
   const revision = sourceState(repoRoot)
   const report = { version: 1, suite, selected: expected, platform: process.platform, node: process.version, nodePath: process.execPath,
     commit: revision.commit, dirty: revision.dirty,

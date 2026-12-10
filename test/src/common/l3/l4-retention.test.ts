@@ -3,17 +3,15 @@ import { it } from 'node:test'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { runL4 } from "../../../../scripts/.build/commands/l4.js"
-import { configFixture } from '../harness/local-config.js'
-import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
 import { removeDir, repoRoot } from '../harness/tmp.js'
 
 it('L3 L4 harness: retains logs and a per-run report on failure without --keep', async () => {
   // Node rejects DSH flags without touching any profile or starting a server.
-  const f = configFixture()
+  const f = runtimeFixture()
   const reportPath = join(f.root, '.tmp/l4/last-report.json')
   try {
-    initializeConfig(f.options, f.root, f.env)
     writeFileSync(f.entry, 'console.error("deliberate fixture failure"); process.exit(1)')
     const settings = loadCommandContext({}, f.root, f.env, 'test')
     // The generated pnpm shim is never invoked: profile-init fails first.

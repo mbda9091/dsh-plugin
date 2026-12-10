@@ -15,13 +15,12 @@ export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
     rmSync(dependency, { recursive: true })
     symlinkSync(realpathSync(join(sourceRoot, 'node_modules/@deepseek-ai/dsh')), dependency, process.platform === 'win32' ? 'junction' : 'dir')
     d.env.DSH_PNPM = process.env.DSH_ENV_TEST_PNPM!
-    f.config.tools.pnpmScript = process.env.DSH_ENV_TEST_PNPM
   } else {
     writeFileSync(d.entry, `const fs=require('node:fs'),path=require('node:path');
       if(process.argv.includes('--dump-config')){fs.mkdirSync(process.env.DSH_PROFILE_DIR,{recursive:true});console.log('@deepseek-ai/dsh-base @deepseek-ai/dsh-web-app')}
       else {const server=require('node:http').createServer((req,res)=>res.end('ready'));server.listen(0,'127.0.0.1',()=>console.log('dsh web: http://127.0.0.1:'+server.address().port+'/'));}`)
   }
-  f.write()
+  f.writeLegacySentinel()
   const development = join(f.root, '.local/dsh-dev'); mkdirSync(development, { recursive: true }); writeFileSync(join(development, 'sentinel'), 'persistent')
   // Explicit simulated system package settings are shared across all runs in this fixture.
   // DSH personal files remain protected by the read audit below.

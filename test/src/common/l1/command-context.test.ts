@@ -2,17 +2,16 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
 import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
 import { childEnv } from "../../../.runtime/common/harness/web.js"
 import { profileDir } from "../../../../scripts/.build/core/dsh.js"
-import { configFixture } from '../harness/local-config.js'
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 
 it('L1 command context: flags override environment and ignore legacy files, including test settings', () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
-    initializeConfig({ ...f.options, testTimeoutMs: 4321 }, f.root, f.env)
+    writeFileSync(f.paths.local, '{ malformed legacy JSON must not be read')
     const saved = readFileSync(f.paths.local, 'utf8')
     const env = { ...f.env, Path: 'extra', DSH_CLI: 'missing', DSH_PNPM: 'missing', CHROME_PATH: 'missing', DSH_E2E_BROWSER: 'chrome' }
     const before = { ...env }
@@ -34,12 +33,9 @@ it('L1 command context: flags override environment and ignore legacy files, incl
 })
 
 it('L1 command context: absent tools never trigger discovery; unrelated browsers are checked only when used', () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
-    const config = JSON.parse(readFileSync(f.paths.example, 'utf8'))
-    config.web.browserPath = 'missing-edge'
-    config.test.browserPath = 'missing-chrome'
-    writeFileSync(f.paths.local, JSON.stringify(config))
+    writeFileSync(f.paths.local, '{ legacy tool and browser paths must be ignored')
     const settings = loadCommandContext({ pnpmScript: 'missing', testBrowserPath: 'missing-chrome' }, f.root, f.env)
     assert.equal(configuredDsh(settings, true).source, f.entry)
     assert.throws(() => configuredPnpm(settings), /tools.pnpmScript/)
@@ -50,7 +46,7 @@ it('L1 command context: absent tools never trigger discovery; unrelated browsers
 })
 
 it('L1 command context: Firefox uses an isolated Playwright browser without discovering Chrome', () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
     const settings = loadCommandContext({}, f.root, { ...f.env, DSH_E2E_BROWSER: 'firefox', CHROME_PATH: 'missing-chrome' }, 'test')
     assert.equal(settings.config.test.browser, 'firefox')
@@ -60,9 +56,8 @@ it('L1 command context: Firefox uses an isolated Playwright browser without disc
 })
 
 it('L1 harness configuration: disposable homes override session settings and do not read the personal patch', () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
-    initializeConfig(f.options, f.root, f.env)
     writeFileSync(f.paths.patch, 'invalid personal YAML: [')
     const settings = loadCommandContext({}, f.root, {
       ...f.env, dsh_home: 'personal', dsh_profile: 'personal', dsh_profile_dir: 'personal', dsh_web_url: 'private',

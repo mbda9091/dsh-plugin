@@ -3,20 +3,18 @@ import { it } from 'node:test'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { configFixture } from '../harness/local-config.js'
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 import { artifactFixture, verificationFixture } from '../harness/artifacts.js'
-import { initializeConfig } from "../../../../scripts/.build/commands/config.js"
 import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
 import { verificationPath } from "../../../../scripts/.build/core/verification-contract.js"
 import { runInstall } from "../../../../scripts/.build/commands/install.js"
 import { resolveTarget } from "../../../../scripts/.build/core/targets.js"
 
 it('L3 artifact delivery validates evidence before target writes and installs the same bytes through add/update', async () => {
-  const f = configFixture(), home = makeTempDir('artifact-target')
+  const f = runtimeFixture(), home = makeTempDir('artifact-target')
   const directory = join(home, 'profiles/web'), trace = join(f.root, '.trace')
   try {
-    initializeConfig(f.options, f.root, f.env)
     const parser = pathToFileURL(join(repoRoot, 'scripts/.build/core/artifact-package.js')).href
     writeFileSync(f.entry, `const fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(2);
       if(args[0]==='--version'){console.log('0.2.1-rc.2');process.exit(0)}

@@ -1,8 +1,8 @@
 import { resolve } from 'node:path'
 import { envValue } from './config.js'
-import type { ConfigOverrides, RepoConfig } from './config.js'
+import type { ConfigOverrides, RuntimeSettings } from './config.js'
 
-export type RuntimeSettings = Pick<RepoConfig, 'tools' | 'web' | 'test'>
+export type { RuntimeSettings } from './config.js'
 
 /** In-memory defaults only. No local JSON, migration state, or target registry. */
 export function runtimeSettings(overrides: ConfigOverrides, env: NodeJS.ProcessEnv, testing: boolean): RuntimeSettings {

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { digest } from './config-transaction.js'
+import { digest } from './fs-safety.js'
 import { runToFilesAsync } from './exec.js'
 import type { RunOptions } from './exec.js'
 import { isRecord } from './json.js'

@@ -35,14 +35,9 @@ function fixture(): string {
   mkdirSync(join(root, 'plugins/notify-web'), { recursive: true })
   cpSync(join(repoRoot, 'plugins/notify-web/package.json'), join(root, 'plugins/notify-web/package.json'))
   writeFileSync(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@11.28.5"}')
-  const config = JSON.parse(readFileSync(join(repoRoot, 'scripts/config/example.json'), 'utf8'))
-  config.tools.pnpmScript = join(root, 'pnpm/bin/pnpm.cjs')
   write(root, 'pnpm/package.json', '{"name":"pnpm","version":"11.28.5"}')
   write(root, 'pnpm/bin/pnpm.cjs', '')
-  config.test.browser = 'chromium'
-  config.test.timeoutMs = 1234
-  write(root, 'scripts/config/local.json', JSON.stringify(config))
-  cpSync(join(repoRoot, 'scripts/config/schema.json'), join(root, 'scripts/config/schema.json'))
+  write(root, 'scripts/config/local.json', '{ malformed legacy sentinel: never read')
   return root
 }
 

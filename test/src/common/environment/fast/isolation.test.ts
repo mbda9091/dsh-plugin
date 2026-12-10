@@ -9,7 +9,7 @@ import { runToFiles, stopChild } from "../../../../../scripts/.build/core/exec.j
 import { assertEnvironmentResults } from "../../../../../scripts/.build/core/environment-results.js"
 import { runIsolatedTest } from "../../../../.runtime/common/harness/test-run.js"
 import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
-import { digest } from "../../../../../scripts/.build/core/config-transaction.js"
+import { digest } from "../../../../../scripts/.build/core/fs-safety.js"
 
 it('ISO-01 child DSH destinations are isolated while system package settings are shared', () => environmentCase('ISO-01', async f => {
   const prepared = prepareIsolation(f), before = snapshot(prepared.development), parent = { ...process.env }

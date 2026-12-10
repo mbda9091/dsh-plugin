@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { join, relative } from 'node:path'
 import { sourceState } from './artifacts.js'
 import type { SourceState } from './artifacts.js'
-import { digest, safeConfigPath } from './config-transaction.js'
+import { digest, safeConfigPath } from './fs-safety.js'
 import { expectedPnpm } from './toolchain.js'
 import { discoverPlugins } from './plugins.js'
 

@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { configFixture } from '../harness/local-config.js'
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 import { packageFixture, tarball } from '../harness/artifacts.js'
 import { beginBuild, completeBuild, toolFingerprint } from "../../../../scripts/.build/core/build-record.js"
 import { newBatch, describeArtifact, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
 import { installCache } from "../../../../scripts/.build/core/install-cache.js"
 it('L3 install cache: reuse archive without lib, reuse build without archive, invalidate same-version changes and reject corruption', () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
     const pkg = packageFixture(), dir = join(f.root, 'plugins', 'alpha')
     mkdirSync(join(dir, 'lib'), { recursive: true })

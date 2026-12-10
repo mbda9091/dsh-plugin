@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { loadArtifacts, sourceState } from './artifacts.js'
 import { assertCurrentBuild } from './build-record.js'
 import { toolFingerprint } from './build-record.js'
-import { safeConfigPath } from './config-transaction.js'
+import { safeConfigPath } from './fs-safety.js'
 
 export function installCache(root: string, rebuild = false): { mode: 'reuse-tarball' | 'reuse-build' | 'rebuild'; reason: string; manifest?: string } {
   if (rebuild) return { mode: 'rebuild', reason: '--rebuild' }

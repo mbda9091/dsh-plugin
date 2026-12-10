@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { digest, safeConfigPath } from './config-transaction.js'
+import { digest, safeConfigPath } from './fs-safety.js'
 import { isRecord } from './json.js'
 import { runToFilesAsync } from './exec.js'
 import { checkNode, checkPnpm } from './toolchain.js'

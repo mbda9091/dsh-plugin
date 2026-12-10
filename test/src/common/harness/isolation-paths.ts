@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { safeConfigPath } from '../../../../scripts/.build/core/config-transaction.js'
+import { safeConfigPath } from '../../../../scripts/.build/core/fs-safety.js'
 import { assertSeparatePaths } from '../../../../scripts/.build/core/development.js'
 import type { CommandContext } from '../../../../scripts/.build/core/command-context.js'
 

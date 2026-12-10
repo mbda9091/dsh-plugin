@@ -1,14 +1,12 @@
 import { platformFromNode } from './targets.js'
-import { existsSync, realpathSync } from 'node:fs'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import type { CommandContext } from './command-context.js'
 import { commandEnv, operationTarget } from './command-context.js'
-import type { InstallTarget } from './config.js'
-import { envValue } from './config.js'
 import { assertExternalDsh, requireFile, webDsh } from './config-tools.js'
 import { resolveDsh } from './dsh-cli.js'
 import { assertSeparatePaths, physicalPath } from './development.js'
-import { safeConfigPath } from './config-transaction.js'
+import { safeConfigPath } from './fs-safety.js'
 import { discoverPlugins } from './plugins.js'
 
 export interface TargetIdentity { cli: string; engine: string; entry: string; home: string; profile: string }
@@ -36,32 +34,5 @@ export function inspectTarget(context: CommandContext) {
   const identity: TargetIdentity = { cli: realpathSync(target.dshCli), engine: physicalPath(runner.command), entry: physicalPath(entry), home: physicalPath(target.home), profile: physicalPath(directory) }
   assertSeparatePaths(target.home, identity.cli)
   assertSeparatePaths(target.home, identity.entry)
-  if (target.binding && Object.entries(identity).some(([key, value]) => target.binding![key as keyof TargetIdentity] !== value)) throw new Error('target binding changed real path; inspect and explicitly bind again')
   return { target, runner, directory, identity }
-}
-
-/** Discovery is inventory only: no execution, no first-match selection or config writes. */
-export function discoverTargets(root: string, env: NodeJS.ProcessEnv) {
-  const candidates = (envValue(env, 'PATH') ?? '').split(delimiter).filter(Boolean).flatMap(dir =>
-    (process.platform === 'win32' ? ['dsh.cmd', 'dsh.exe', 'dsh.bat'] : ['dsh']).map(name => join(dir, name)))
-  const local = envValue(env, 'LOCALAPPDATA')
-  if (process.platform === 'win32' && local) candidates.push(join(local, 'Programs/DeepSeek Harness/resources/runtime/cli/bin/dsh.cmd'))
-  if (process.platform === 'darwin') candidates.push('/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh')
-  const seen = new Set<string>(), accepted: { path: string; entry: string; engine: string }[] = [], rejected: { path: string; reason: string }[] = []
-  for (const path of new Set(candidates.map(p => resolve(p)))) {
-    if (!existsSync(path)) continue
-    try {
-      requireFile(path, 'candidate'); assertExternalDsh(path, root, env)
-      const runner = resolveDsh({ env: { ...env, DSH_CLI: path } })
-      if (runner.verbatim) throw new Error('unrecognized wrapper')
-      const entry = physicalPath(runner.build([]).find(arg => isAbsolute(arg)) ?? runner.command)
-      if (!seen.has(entry)) accepted.push({ path, entry, engine: runner.env.ELECTRON_RUN_AS_NODE ? 'electron' : runner.command === process.execPath ? 'node' : 'native' })
-      seen.add(entry)
-    } catch (error) { rejected.push({ path, reason: error instanceof Error ? error.message : 'invalid candidate' }) }
-  }
-  return { candidates: accepted, rejected }
-}
-
-export function targetContext(context: CommandContext, target: InstallTarget): CommandContext {
-  return { ...context, purpose: 'target', target }
 }

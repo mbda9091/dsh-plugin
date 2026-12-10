@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import { dirname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from 'node:path'
 import type { CommandContext } from './command-context.js'
 import { commandEnv, configuredDsh, configuredPnpm } from './command-context.js'
-import { safeConfigPath } from './config-transaction.js'
+import { safeConfigPath } from './fs-safety.js'
 import { isRecord } from './json.js'
 import { runToFiles } from './exec.js'
 import { writePnpmShim } from './pnpm.js'

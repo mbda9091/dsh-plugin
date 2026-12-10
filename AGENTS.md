@@ -7,7 +7,7 @@
 
 > 概念与机制（bundle / patch / profile 的定义、安装与配置流程）见 [docs/dsh-concepts.md](docs/dsh-concepts.md)。本文件只讲规则，那份文档解释"为什么"。
 
-> 内部开发/测试使用 workspace DSH 和受管 home，不读取日常目标；安装独立解析用户环境。不再读取 local.json，不要求 config init/target bind；旧 bootstrap、stable-install 和配置维护命令仅提示迁移。字段和命令见 [环境输入](docs/configuration-v2.md)。固定 tarball 验收保留在内部 pack/verify-artifacts/L4/L5。
+> 内部开发/测试使用 workspace DSH 和受管 home，不读取日常目标；安装独立解析用户环境。不再读取 local.json，不要求 config init/target bind；旧配置初始化/迁移、命名目标管理实现及 `config` / `stable-install` package scripts 已移除；旧 bootstrap 仅提示新入口。字段和命令见 [环境输入](docs/configuration-v2.md)。固定 tarball 验收保留在内部 pack/verify-artifacts/L4/L5。
 
 ## 1. 仓库定位
 
@@ -61,7 +61,7 @@ dsh-plugin/
 │   └── desktop-notify/
 ├── scripts/                         # dev.mjs / install.mjs / git-hooks.mjs 薄入口
 │   ├── src/                         # commands/ 命令；core/ 公共能力
-│   └── config/                      # 历史 schema/fixture，运行不读取 local.json
+│   └── config/                      # 可能留有被忽略的旧本机数据；不读取、不清理
 ├── profiles/web/                    # 受管开发 Web patch 模板
 ├── test/
 │   ├── src/runner/                  # L4/L5/L6、CI 与固定包测试编排

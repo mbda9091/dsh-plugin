@@ -118,7 +118,7 @@ it('test cleanup: a handled in-process L4 interruption cannot publish a normal e
     cpSync(join(repoRoot, 'test/contracts'), join(f.root, 'test/contracts'), { recursive: true })
     cpSync(join(repoRoot, 'scripts/src'), join(f.root, 'scripts/src'), { recursive: true })
     for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-      'scripts/config/schema.json', 'scripts/config/schema.v1.json', 'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
+      'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
       write(path, readFileSync(join(repoRoot, path), 'utf8'))
     }
     write('package.json', readFileSync(join(repoRoot, 'package.json'), 'utf8'))

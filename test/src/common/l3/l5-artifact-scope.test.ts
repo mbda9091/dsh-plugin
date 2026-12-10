@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { artifactFixture, packageFixture, tarball, verificationFixture } from '../harness/artifacts.js'
 import { l5ReportFixture } from '../harness/l5-report.js'
-import { configFixture } from '../harness/local-config.js'
+import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 import { runVerifyArtifacts } from '../../../.runtime/runner/verify-artifacts.js'
 import { scopedPackageCoverage, scopedFeatureCoverage, validateVerification, verificationPath } from '../../../../scripts/.build/core/verification-contract.js'
@@ -13,7 +13,7 @@ import { loadCommandContext } from '../../../../scripts/.build/core/command-cont
 import { resolveTarget } from '../../../../scripts/.build/core/targets.js'
 
 it('L3 fixed artifact check validates exactly the selected feature while installation still requires full package coverage', async () => {
-  const f = configFixture()
+  const f = runtimeFixture()
   try {
     const source = packageFixture(), owner = '@mbda9091/codex-login'
     const manifest = { ...source.manifest, name: owner, exports: { ...source.manifest.exports, './client': './client.js' }, dsh: { ...source.manifest.dsh, client: { platform: 'web' } } }

@@ -60,11 +60,11 @@ it('L3 L6 rejects independent reports, missing members/scenarios, fake applicabi
 })
 
 it('L3 L6 rejects legacy or wrong-host fixed manifests before creating a test profile', async () => {
-  const {configFixture}=await import('../harness/local-config.js')
+  const {runtimeFixture}=await import('../harness/runtime-fixture.js')
   const {loadCommandContext}=await import('../../../../scripts/.build/core/command-context.js')
   const {runL6}=await import('../../../.runtime/runner/l6.js')
   const {existsSync}=await import('node:fs')
-  const f=configFixture()
+  const f=runtimeFixture()
   try {
     const set=artifactFixture(f.root),settings=loadCommandContext({},f.root,f.env,'test')
     await assert.rejects(runL6({keep:false,artifacts:set},settings),/exact declared DSH host/)

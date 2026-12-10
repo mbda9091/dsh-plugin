@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { envValue } from '../core/config.js'
-import type { ConfigOverrides, RepoConfig } from '../core/config.js'
+import type { ConfigOverrides, RuntimeSettings } from '../core/config.js'
 import { requireFile, discoverBrowser } from '../core/config-tools.js'
 import { inspectWebPatch } from '../core/web-patch.js'
 import { startToFiles, stopChild, waitForServerUrl, waitForHttp } from '../core/exec.js'
@@ -48,7 +48,7 @@ export function webArguments(args: readonly string[]): { overrides: ConfigOverri
   return { overrides, forward, help }
 }
 
-export async function openBrowser(config: RepoConfig['web'], url: string, env: NodeJS.ProcessEnv): Promise<void> {
+export async function openBrowser(config: RuntimeSettings['web'], url: string, env: NodeJS.ProcessEnv): Promise<void> {
   let command: string
   let args: string[]
   if (config.browser === 'edge') {
