@@ -40,6 +40,8 @@
 
 - [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 已完成，D0–D4 均已实现、审查与约定验收通过；D4 提交 `177d4d8`。Windows 11／Edge 158.0.4370.45 实机确认单通知、精确撤回、隐藏保留、修后冷点击及刷新不复活；新旧包证据复用边界见正文。追加明确授权后已 push 并安装日常，未自动重启；需重启对应实例并刷新全部页面。不改宿主 UI，缺锁兼容暂缓。
 
+- [CI 轻量化](ci-workflow-optimization-plan.md)：v0.5 草案，未实施。保留全 L1–L3，按功能选 L5、按需加 L4/L6；环境 all 仅完整回归，同次构建复用，GitHub 每平台一次调度。取消首轮 JSON 规则、依赖图和定向报告设计。
+
 - [L4–L6 测试结构重构与功能隔离](archive/l5-feature-isolation-plan.md)：测试实现统一归入 test/，测试命令保留薄入口；L5 明确选功能，L6 同环境安装兼容插件并验证交互，无 --all；含迁移、编译、CI／固定包与报告方案；M0–M3 已完成、审查验收并提交（0b28865、dccecf7、95a3e07、ae7ff01），Linux Web 固定 L4／三个显式 L5／L6 与 v2 回读通过。
 
 - [插件与测试目录整理](repository-layout-plan.md)：活跃插件统一 plugins，共享库放 plugins/common，停更插件放 archive-plugins；测试区分 common 与各插件，再保留 L1–L5 层级。插件/测试目录迁移的完整 CI 已通过；追加共享库移动的冻结安装、类型、L1–L3、fast、L5 和打包对比通过；已提交 `6341f2c`，原工作区安全登记已正常刷新。
