@@ -36,11 +36,17 @@
 
 ## 当前独立调整
 
+- [scripts 职责收敛与轻量重构](<scripts-refactoring-plan.md>)：v0.3 接口草案，六入口方向已确认，参数仍待评估，未实施。§2.5 按 build/install/test/startup/status/ci 各列一张新旧调用对照表，新接口在前、旧接口在后；插件操作以单插件为单位，测试与固定包验收收口，独立 pack/check-targets/dev-install/dev-web 并入对应能力。保持普通脚本，CI 性能优化独立处理。
+
+- [已下线配置系统清理](<legacy-configuration-cleanup.md>)：2026-12-10 已完成，清理实现 `08ba3b8` 已推送；旧初始化、迁移、命名目标管理及静态 schema/example 已删除，现用安全检查和用户数据保留。Linux 类型/构建、L1–L3（509 通过、1 项平台跳过）、fast 28 项、真实 L4 11 步及独立审查通过；完整 CI/L5/L6 未执行。
+
+- [Codex 原生压缩与上下文管理](<codex-native-compaction-plan.md>)：v0.1 初步方案待方向确认；草案以 `8735c85` 提交并推送，尚未实施或功能验收。
+
 - [notify-web 前台可读完成确认修正](<archive/notify-web-active-view-read-plan.md>)：2.3.3 采用 `d84741a` 的实现。独立复审 0 Required，493 项自动检查通过，1 项既有跳过。Windows Edge 已确认后台通知、点击返回及直接返回自动撤回。另有 [macOS Firefox 2.3.2 日常回验](notify-web-read-dismiss-plan.md#10-macos-firefox-后台完成通知修正)。
 
 - [notify-web 跨标签页单通知与状态对齐撤回](<notify-web-read-dismiss-plan.md>)：v0.7 已完成，D0–D4 均已实现、审查与约定验收通过；D4 提交 `177d4d8`。Windows 11／Edge 158.0.4370.45 实机确认单通知、精确撤回、隐藏保留、修后冷点击及刷新不复活；新旧包证据复用边界见正文。追加明确授权后已 push 并安装日常，未自动重启；需重启对应实例并刷新全部页面。不改宿主 UI，缺锁兼容暂缓。
 
-- [CI 轻量化](ci-workflow-optimization-plan.md)：v0.5 草案，未实施。保留全 L1–L3，按功能选 L5、按需加 L4/L6；环境 all 仅完整回归，同次构建复用，GitHub 每平台一次调度。取消首轮 JSON 规则、依赖图和定向报告设计。
+- [CI 轻量化](ci-workflow-optimization-plan.md)：v0.5 草案，已随 `8735c85` 提交并推送，未实施。保留全 L1–L3，按功能选 L5、按需加 L4/L6；环境 all 仅完整回归，同次构建复用，GitHub 每平台一次调度。取消首轮 JSON 规则、依赖图和定向报告设计。
 
 - [L4–L6 测试结构重构与功能隔离](archive/l5-feature-isolation-plan.md)：测试实现统一归入 test/，测试命令保留薄入口；L5 明确选功能，L6 同环境安装兼容插件并验证交互，无 --all；含迁移、编译、CI／固定包与报告方案；M0–M3 已完成、审查验收并提交（0b28865、dccecf7、95a3e07、ae7ff01），Linux Web 固定 L4／三个显式 L5／L6 与 v2 回读通过。
 

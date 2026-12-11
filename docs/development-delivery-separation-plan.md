@@ -178,7 +178,7 @@ pnpm run install-plugins --profile my-web
 
 ### 2026-11-07 实施记录（用户随后授权“实现这个方案”）
 
-以上“未实施”段落为设计阶段历史。当前已拆分 dev.mjs/install.mjs，共享 launch.mjs 编译和底层构建/安装代码；旧 bootstrap 仅提示迁移。运行输入改为内存默认值与参数/环境覆盖，旧 local.json、锁、pending 均不读取或删除。安装保留原缓存策略，构建打包时创建独立工具上下文；去掉命名目标/旧配置快照依赖，保留实际目标身份与 profile 并发修改检查。旧迁移源码和 schema 仅供历史测试与人工恢复参考。（这是当轮保留范围；2026-12-10 后续清理已移除旧实现和静态模板，用户数据仍保留，现行规则见[旧配置处理](configuration-v2.md#旧配置)。）
+以上“未实施”段落为设计阶段历史。当前已拆分 dev.mjs/install.mjs，共享 launch.mjs 编译和底层构建/安装代码；旧 bootstrap 仅提示迁移。运行输入改为内存默认值与参数/环境覆盖，旧 local.json、锁、pending 均不读取或删除。安装保留原缓存策略，构建打包时创建独立工具上下文；去掉命名目标/旧配置快照依赖，保留实际目标身份与 profile 并发修改检查。旧迁移源码和 schema 仅供历史测试与人工恢复参考。（这是当轮保留范围；2026-12-10 后续清理在 `08ba3b8037eab20d3d322a62030d92624d77aedd` 移除旧实现和静态模板，已推送；用户数据仍保留。当轮结果见[清理记录](legacy-configuration-cleanup.md)，现行规则见[旧配置处理](configuration-v2.md#旧配置)。）
 
 已核对安装版本 DSH 的 `dsh-home-paths` 实现：显式 home > DSH_HOME > ~/.dsh，支持波浪号与 cwd 相对路径。DSH 从当前 Node 的 npm 包布局发现，配套 npm 存在时读取其 global prefix，覆盖 Windows AppData 布局；候选歧义或 workspace 别名拒绝。CFG-05 用独立 Node/npm fixture 验证前缀，不读取用户日常 profile。
 

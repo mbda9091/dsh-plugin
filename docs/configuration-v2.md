@@ -67,7 +67,7 @@ home 遵循 DSH 0.2.2-rc.5 的 dsh-home-paths 规则：`--home` > `DSH_HOME` > `
 
 ## 旧配置
 
-旧 local.json、个人 patch、备份、锁和 pending 不被新入口读取，也不自动删除。2026-12-10 已清理旧配置初始化、v1→v2 迁移、命名目标绑定及旧 JSON schema/example 实现；根 package scripts 不再提供 `config` / `stable-install` 别名，旧 bootstrap 仅保留新入口提示。现用的内存设置、环境读取、路径安全检查与哈希能力继续保留。
+旧 local.json、个人 patch、备份、锁和 pending 不被新入口读取，也不自动删除。2026-12-10 已在提交 `08ba3b8037eab20d3d322a62030d92624d77aedd`（已推送）清理旧配置初始化、v1→v2 迁移、命名目标绑定及旧 JSON schema/example 实现；根 package scripts 不再提供 `config` / `stable-install` 别名，旧 bootstrap 仅保留新入口提示。现用的内存设置、环境读取、路径安全检查与哈希能力继续保留。
 
 删除的是仓库实现与静态模板，不是用户数据。旧 JSON 中的 `$schema` 可能因此失去编辑器提示，不为修复提示而改写旧配置。旧事务有残留时，由用户先核对进程、备份 manifest 和哈希，按历史记录人工处理；新流程不认领或迁移旧数据。
 
