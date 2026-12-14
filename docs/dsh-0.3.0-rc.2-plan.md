@@ -1,7 +1,7 @@
 # DSH 0.3.0-rc.2 插件适配方案与迭代记录
 
-> 2026-12-14（北京时间）｜M1、M2 已实现并通过 macOS 隔离自动化，待外部验收｜全轮完成：否
-> 已授权实施 M0、M1、M2；最新 Node 26 LTS、单一 DSH RC、保留四个插件的原有功能、先隔离验证。优先级按用户指定，不按改动量排序。
+> 2026-12-14（北京时间）｜M1、M2、M3 已实现并通过 macOS 隔离自动化，待外部验收｜全轮完成：否
+> 已授权实施 M0、M1、M2、M3；最新 Node 26 LTS、单一 DSH RC、保留四个插件的原有功能、先隔离验证。优先级按用户指定，不按改动量排序。
 
 ## 1. 目标与基线
 
@@ -72,7 +72,7 @@ flowchart TD
 | M0 | P0（前置） | 公共基础设施：Node 24 / DSH `0.2.2-rc.5` | 工具链、RC Web、公共夹具、隔离安装与报告校验放行，完整批次复验通过 | 前置通过，待全量复验 |
 | M1 | P0 | notify-web `2.3.3` | 三类通知、跨页去重、撤回、已读及冷启动导航保持原语义 | 3.0.0 隔离通过，待 OS 实测 |
 | M2 | P0 | codex-login `0.1.0` | 订阅登录和周额度两套功能分别验证，不互相代替 | 0.2.0 两套隔离通过，待真实授权 |
-| M3 | P1 | compaction-count `0.1.0` | 成功事务计数、旧日志重建、分叉、重启及只读显示一致 | 前移类型适配，专项待验 |
+| M3 | P1 | compaction-count `0.1.0` | 成功事务计数、旧日志重建、分叉、重启及只读显示一致 | 0.2.0 macOS 隔离 A4、固定包 L4/L5 通过 |
 | M4 | P2 | role-agent `0.1.0` | 角色隔离、四工具、记忆溯源、审计和有界修订可用 | 前移接口与预设，L4 通过，专项待验 |
 
 M0 先放行，M1 与 M2 是同级的业务 P0，按表推进；共享夹具故障回到 M0 定位。本次单一目标提高宿主要求，包清单和随包说明已改动，按[版本规则](../AGENTS.md#91-插件版本管理必须)分别升至 `3.0.0`、`0.2.0`、`0.2.0`、`0.2.0`。均未对外交付；不声明旧宿主兼容。
@@ -152,7 +152,7 @@ sequenceDiagram
 
 ## 6. M3 · P1 · compaction-count
 
-保留[投影](../plugins/compaction-count/src/projection.ts)与[只读视图](../plugins/compaction-count/src/client/index.ts)。RC 的 `sessionProjections.register` 已代为注册状态，不再额外调用 `sessionData.register`。沿用 `compactionCount`、`stateVersion:1`、`count:number`、`pending:null | {compactionId, stage}`，wire 只下发数值，`summary:false`。只要结构和含义不变就复用旧状态；若不兼容，先确定版本递增和日志重放策略，不静默清零。
+保留[投影](../plugins/compaction-count/src/projection.ts)与[只读视图](../plugins/compaction-count/src/client/index.ts)。RC 的 `sessionProjections.register` 已代为注册状态，不再额外调用 `sessionData.register`。沿用[原键](../plugins/compaction-count/src/projection-key.ts#L14) `mbda9091.conversationCompactionCount`、`stateVersion:1`、`count:number`、`pending:null | {compactionId, stage}`，wire 只下发数值，`summary:false`。只要结构和含义不变就复用旧状态；若不兼容，先确定版本递增和日志重放策略，不静默清零。
 
 | 当前状态 | 已提交事件 | 下一状态 / 结果 |
 |---|---|---|
@@ -290,6 +290,15 @@ macOS arm64、系统 Chrome、普通 Node 26.15.0、pnpm 11.28.5、工作区 DSH
 | 独立 Web | [L4](../.tmp/l4/run-lqKNEc/report.json)、[通知](../.tmp/l5/run-dNdMHP/report.json)、[登录及额度](../.tmp/l5/run-uDonSz/report.json) 均通过 |
 | [四包固定清单](../dist/batches/aef52d92-afe9-4506-b291-f4c2ead1fa7b/manifest.json) | SHA-256 `3937e48d4685a4b780987366f723550dbd962f420465c4efaec66234bd56e1ed`；同清单 [L4](../.tmp/l4/run-BVj0XK/report.json) 包契约、Host 能力与 Web 通过；[L5](../.tmp/l5/run-Axz2hY/report.json) 三套独立基线、安装、交互与清理通过。不是全组合验收。 |
 
+### 9.3 M3 · compaction-count 0.2.0（2026-12-14）
+
+基线 `d7583e5` 加本节同一提交的测试改动，打包时工作区未提交，文档在打包后回写。macOS arm64、Chrome、Node 26.15.0、pnpm 11.28.5、DSH 0.3.0-rc.2。M0 已迁移 locale 和 ToolCallId；本次确认四阶段计数和只读插槽无需更改，不重复注册状态，不改变交付包版本。第 6 节原先的 `compactionCount` 是简写，已按原实现更正，未改键或迁移缓存。
+
+- 夹具从弃用的 `snapshot` 迁到 `getProjections`。RC.2 在单元停止时仍可返回旧值；验收拒绝报错、未注册、版本错误，以及单元位置、快照位置与持久日志末尾不一致。真实注册表回归：两次事务一次读取为 2；注入第二次事务开始时失败，读到的 1 只覆盖 seq 3，而非日志末尾 seq 7。Client 仍仅读取数字，不把帧数当压缩次数。
+- [A4](../.tmp/l4-compaction-count/run-iyA3RT/report.json) 使用统一的测试浏览器配置。同一隔离 home，未装插件先完成一次原生压缩；装入后重建为 1（seq 41），再压缩为 2（seq 58），重启仍为 2（seq 59）。这是 RC.2 下既有日志重建，不是跨宿主数据库升级测试。
+- 四包构建检查通过；[L1–L3](../.tmp/m3/tests.log#L881) 516 项，515 通过、0 失败、1 项 Windows 启动器按平台跳过。M3 定向 10/10。
+- [固定包清单](../dist/batches/d8c6adc3-993c-4617-af3f-9565eeb492a0/manifest.json) SHA-256 `73ff3a08e87e23a0127c11043bcde3d935c7c72f77afffbfccc9e59037c95b75`；[L4](../.tmp/l4/run-WjPLNw/report.json) 和 [M3 L5](../.tmp/l5/run-Vmv9J9/report.json) 通过。13 个浏览器场景覆盖真实 `/compact`、自动压力、空历史、摘要失败重试、父会话 2 次而分叉只继承 1 次、子会话独立压缩、切换刷新、相邻控件、中英文、明暗和 390 px。模型为合成适配器，未请求外部推理；Linux 未测。
+
 ## 10. 下一步
 
-下一项 M3：计数重建、分叉、重启、A4 和浏览器专项；之后 M4。全轮仍需完整 real、同批四套 L5 及 L6、提交基线与其他平台证据。真实 OS 通知展示、聚焦及撤回，真实 Codex 授权、推理、审批、子 Agent、重启与自然刷新均未执行，须另获授权。未改日常 DSH 或 profile，未对外交付。
+下一项 M4：角色隔离、审计回读与成长专项。全轮仍需完整 real、同批四套 L5 及 L6、提交基线与其他平台证据。真实 OS 通知展示、聚焦及撤回，真实 Codex 授权、推理、审批、子 Agent、重启与自然刷新均未执行，须另获授权。未改日常 DSH 或 profile，未对外交付。

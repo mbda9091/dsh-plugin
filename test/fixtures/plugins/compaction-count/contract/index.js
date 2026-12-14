@@ -194,9 +194,16 @@ async function ensureAgent(ctx, sessionId) {
 
 async function inspect(ctx, sessionId) {
   const session = ctx.sessions.get(sessionId)
-  if (session !== undefined) await ctx.sessions.flush(session)
+  if (session !== undefined && !await ctx.sessions.flush(session)) throw new Error('fixture Session did not become durable')
   const persisted = await readPersisted(ctx, sessionId)
-  const snapshot = session === undefined ? undefined : ctx.sessionProjections.snapshot(session, [KEY])
+  const snapshot = session === undefined ? undefined : ctx.sessionProjections.getProjections(session, [KEY])
+  const meta = snapshot?.meta[KEY]
+  // RC.2 can serve an accepted prefix even after a transition threw. A stale
+  // number is not evidence of success, even if the next event was unrelated.
+  if (snapshot && (Object.hasOwn(snapshot, 'error') || meta?.error)) throw new Error('compaction projection stopped')
+  if (meta && (!meta.registered || meta.stateVersion !== 1 || meta.seq !== snapshot.asOfSeq)) {
+    throw new Error('compaction projection registration or watermark mismatch')
+  }
   return {
     sessionId,
     preset: session === undefined ? (persisted.header.agentPreset ?? null) : (ctx.agentPresets.presetForSession(session) ?? null),
@@ -204,7 +211,7 @@ async function inspect(ctx, sessionId) {
     seeded: persisted.header.isSeeded,
     inheritedEventCount: Number(persisted.inheritedEventCount),
     events: persisted.events,
-    ...(snapshot === undefined || snapshot.values[KEY] === undefined ? {} : { projection: snapshot.values[KEY], asOfSeq: snapshot.asOfSeq }),
+    ...(meta === undefined ? {} : { projection: snapshot.values[KEY], asOfSeq: snapshot.asOfSeq, projectionSeq: meta.seq }),
     calls: calls.filter(call => call.sessionId === String(sessionId)),
   }
 }

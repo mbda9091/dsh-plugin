@@ -4,7 +4,11 @@ import { CompactionId } from '@deepseek-ai/dsh-compaction'
 import { compactCheckpointSource } from '@deepseek-ai/dsh-compaction/checkpoint'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm/message'
-import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { Context } from '@deepseek-ai/cordis'
+import { checkSessionLog, SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionData } from '../../../common/harness/session-data.js'
 import type { SessionEvent, SessionHeader, SessionSeq as SessionSeqType } from '@deepseek-ai/dsh-session'
 import {
   COMPACTION_COUNT_PROJECTION_KEY,
@@ -357,6 +361,36 @@ describe('L1 compaction-count session projection', () => {
       const continued = fold(log.events.slice(cut), restored)
       assert.deepEqual(continued, full, `continuation after cut ${cut} differs from full replay`)
       assert.equal(view(continued), view(full))
+    }
+  })
+
+  it('reads the final batch count and distinguishes a stopped prefix at the same log cut', async () => {
+    const log = new LogBuilder()
+    completed(log, 'one')
+    completed(log, 'two')
+    const key = COMPACTION_COUNT_PROJECTION_KEY
+    for (const stop of [false, true]) {
+      const ctx = new Context()
+      const service = new MemorySessionData(ctx)
+      const registry = new SessionProjectionRegistry(ctx)
+      const data = new ArraySessionData(checkSessionLog(HEADER.id, HEADER, log.events, SessionLogOffset(0), 'snapshot'), service)
+      const definition = compactionCountProjectionDefinition
+      const failure = new Error('synthetic transition failure')
+      const handle = await registry.register({ ...definition, apply(state, event) {
+        if (stop && event.seq === 4) throw failure
+        return definition.apply(state, event)
+      } })
+      try {
+        const snapshot = registry.getProjections(data.readonlyView(), [key])
+        assert.equal(snapshot.asOfSeq, 7)
+        assert.equal(snapshot.values[key], stop ? 1 : 2)
+        assert.equal(snapshot.meta[key]?.seq, stop ? 3 : 7)
+        assert.equal(snapshot.meta[key]?.error, stop)
+        assert.equal(snapshot.error, stop ? failure : undefined)
+      } finally {
+        await handle.dispose()
+        await data.close()
+      }
     }
   })
 

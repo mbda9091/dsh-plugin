@@ -30,7 +30,7 @@ import {
 } from '../l5/support.js'
 import type { FixtureEvidence } from '../l5/support.js'
 
-const settings = loadCommandContext({ testBrowser: 'chromium' }, undefined, process.env, 'test')
+const settings = loadCommandContext({}, undefined, process.env, 'test')
 const timeoutMs = 180_000
 const fixtureDirectory = join(repoRoot, 'test/fixtures/plugins/compaction-count/contract')
 const pluginDirectory = join(repoRoot, 'plugins/compaction-count')
@@ -84,10 +84,10 @@ const code = await runIsolatedTest('l4-compaction-count', settings, options, asy
       }]))
       await initProfile(run, 'profile-init', run.home)
       await runDsh(run, 'install-fixture', ['plugin', '--profile', 'web', 'add', fixtureDirectory], run.home)
-      return 'isolated home, Chromium and fixture installed'
+      return 'isolated home, test browser and fixture ready'
     })
 
-    browser = await launchBrowser()
+    browser = await launchBrowser(settings.env)
     mkdirSync(evidencePath, { recursive: true })
 
     await run.step('phase-1-compact-before-plugin', async () => {
@@ -99,13 +99,6 @@ const code = await runIsolatedTest('l4-compaction-count', settings, options, asy
         assert.equal(created.projection, undefined)
         await openSession(page, createdId)
         for (let index = 1; index <= 3; index += 1) {
-          if (index === 1) {
-            await fixtureCall<FixtureEvidence>(page, 'turn', {
-              sessionId: createdId,
-              text: `A4 phase one turn ${index}. ${'Synthetic pressure padding. '.repeat(6)}`,
-            })
-            continue
-          }
           await fixtureCall<FixtureEvidence>(page, 'turn', {
             sessionId: createdId,
             text: `A4 phase one turn ${index}. ${'Synthetic pressure padding. '.repeat(6)}`,

@@ -39,6 +39,7 @@ export interface FixtureEvidence {
   readonly events: readonly FixtureEvent[]
   readonly projection?: number
   readonly asOfSeq?: number
+  readonly projectionSeq?: number
   readonly calls?: readonly FixtureCall[]
   readonly command?: CommandOutcome | null
   readonly childId?: string
@@ -78,10 +79,10 @@ declare global {
   }
 }
 
-export async function launchBrowser(): Promise<Browser> {
-  return process.env['DSH_E2E_BROWSER'] === 'firefox'
-    ? await firefox.launch({ headless: true, executablePath: process.env['CHROME_PATH'] || undefined })
-    : await chromium.launch({ headless: true, executablePath: process.env['CHROME_PATH'] || undefined })
+export async function launchBrowser(env: NodeJS.ProcessEnv = process.env): Promise<Browser> {
+  return env['DSH_E2E_BROWSER'] === 'firefox'
+    ? await firefox.launch({ headless: true, executablePath: env['CHROME_PATH'] || undefined })
+    : await chromium.launch({ headless: true, executablePath: env['CHROME_PATH'] || undefined })
 }
 
 export function collectBrowserErrors(page: Page, errors: string[]): void {
@@ -270,6 +271,8 @@ export function assertCompactionEvidence(
   expectedCompleted: number,
   expectedFailed = 0,
 ): CompactionTransaction[] {
+  assert.equal(evidence.asOfSeq, evidence.events.at(-1)?.seq ?? -1, 'snapshot must cover the durable log')
+  assert.equal(evidence.projectionSeq, evidence.asOfSeq, 'count must cover the full snapshot')
   const complete = compactionTransactions(evidence.events)
   const failed = failedCompactions(evidence.events)
   assert.equal(complete.length, expectedCompleted, `expected ${expectedCompleted} complete compaction(s), got ${complete.length}`)
