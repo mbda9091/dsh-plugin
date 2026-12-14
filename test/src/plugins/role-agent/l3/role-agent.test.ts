@@ -8,6 +8,7 @@ import Storage from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { apply, type RoleRuntime } from '@mbda9091/role-agent'
 import { MemorySessionData } from '../../../common/harness/session-data.js'
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { createUserMessage, createAssistantMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -250,6 +251,101 @@ it('a correction immediately filters remote hits, removes derived beliefs, and r
     await h.engine.drain(); assert.ok(h.removed.includes(ep.documentId))
   } finally { await h.close() }
 })
+it('a late reflection after unload cannot commit, and restart retains the attempt', async () => {
+  const h = await setup()
+  try {
+    turn(h.session, 1, 'first'); turn(h.session, 2, 'second')
+    await h.engine.capture(h.session.id)
+    let closing!: Promise<void>
+    const original = h.ports.reflect
+    h.ports.reflect = async () => {
+      h.ports.reflect = original
+      closing = h.engine.close()
+      return { auditId: 'late', proposal: { updates: [] } }
+    }
+    const work = h.engine.enqueue(() => h.engine.drain())
+    await assert.rejects(work, { name: 'AbortError' }); await closing
+    await h.reopen()
+    const job = Object.values(h.engine.record.jobs)[0]!
+    assert.equal(job.phase, 'pending'); assert.equal(job.attempts, 1)
+    assert.ok(job.episodes.every(id => !h.engine.record.episodes[id]?.processed))
+    await h.engine.drain()
+    assert.equal(h.engine.record.jobs[job.id]?.phase, 'committed')
+    assert.equal(h.engine.record.jobs[job.id]?.attempts, 2)
+  } finally { await h.close() }
+})
+
+for (const fault of ['prefix', 'checkpoint', 'stream', 'close'] as const) {
+  it(`failed reflection ${fault} releases audit data and keeps the original error and retry budget`, async () => {
+    const h = await setup()
+    const cleanup = new Set<() => unknown>()
+    try {
+      turn(h.session, 1, 'synthetic source')
+      await h.engine.capture(h.session.id); await h.engine.unbind(h.session.id)
+      await h.table.update('lan', r => ({ ...r, episodes: Object.fromEntries(Object.entries(r.episodes).map(([id, ep]) => [id, { ...ep, indexed: true }])) }))
+      const failure = new Error(`synthetic ${fault}`)
+      const lifecycle: string[] = []
+      let auditId!: SessionId
+      let runtime!: RoleRuntime
+      let checkpoints = 0
+      const ctx = {
+        get: () => ({ startedBundles: ['@deepseek-ai/dsh-web-app'] }),
+        agents: { list: () => [] }, on: () => {}, logger: { warn: () => {} },
+        storageDomain: { open: async () => ({ table: () => h.table, close: async () => {} }) },
+        provide: (_key: string, value: RoleRuntime) => { runtime = value },
+        effect: (start: () => () => unknown) => {
+          const stop = start(); cleanup.add(stop)
+          return () => { cleanup.delete(stop); return stop() }
+        },
+        sessionPersistence: { open: async (id: string) => ({
+          read: async (offset: number, length: number) => ({ events: h.logs.get(id)!.slice(offset, offset + length) }), close: async () => {},
+        }) },
+        sessionData: { create: async (id: SessionId) => {
+          auditId = id
+          const data = await h.ctx.sessionData.create(id, { cwd: process.cwd() })
+          const close = data.close.bind(data)
+          data.flush = async () => { if (fault === 'prefix') throw failure }
+          data.close = async () => { lifecycle.push('close'); await close(); if (fault === 'close') throw failure }
+          return data
+        } },
+        sessions: {
+          get: () => undefined, prepare: h.ctx.sessions.prepare.bind(h.ctx.sessions), announce: h.ctx.sessions.announce.bind(h.ctx.sessions),
+          enter: (s: Session) => {
+            const detach = h.ctx.sessions.enter(s)
+            return () => { lifecycle.push('detach'); return detach() }
+          },
+          flush: async () => {
+            if (++checkpoints === 2) {
+              if (fault === 'checkpoint') throw failure
+              if (fault === 'stream') throw new Error('secondary checkpoint failure')
+            }
+            return true
+          },
+        },
+        llm: { prepareCall: async () => ({ config: { provider: 'contract', model: 'test' }, async *stream() {
+          if (fault === 'stream') throw failure
+          yield { type: 'text-delta', text: '{"updates":[]}' }; yield { type: 'finish', reason: { kind: 'stop' } }
+        } }) },
+      }
+      await apply(ctx as unknown as Context, { batchTurns: 1, maxAttempts: 1 })
+      await assert.rejects(runtime.retry(), error => error === failure)
+      assert.deepEqual(lifecycle, fault === 'prefix' ? ['close'] : ['detach', 'close'])
+      assert.equal(h.ctx.sessions.get(auditId), undefined)
+      assert.equal(checkpoints, fault === 'prefix' ? 0 : 2)
+      assert.equal(h.logs.get(auditId)?.filter(e => e.type === 'turn/end').length ?? 0, fault === 'prefix' ? 0 : 1)
+      await assert.rejects(runtime.retry(), /retry budget exhausted/)
+      const job = Object.values(h.engine.record.jobs)[0]!
+      assert.equal(job.phase, 'pending'); assert.equal(job.attempts, 1)
+      assert.equal(job.auditId, fault === 'prefix' ? undefined : auditId)
+      assert.equal(h.engine.record.revision, 0)
+      assert.ok(job.episodes.every(id => !h.engine.record.episodes[id]?.processed))
+    } finally {
+      for (const stop of [...cleanup].reverse()) await stop()
+      await h.close()
+    }
+  })
+}
+
 it('reflection is isolated, evidence is complete, duplicate commit cannot grow twice', async () => {
   const h = await setup()
   try {

@@ -267,6 +267,7 @@ export class RoleEngine {
       if (!route) throw new Error('No recorded reflection model route')
       try {
         const output = await this.ports.reflect({ job, record: this.record, evidence, route }, this.abort.signal)
+        this.abort.signal.throwIfAborted()
         const proposal = proposalSchema.parse(output.proposal)
         validateProposal(this.record, job, proposal)
         await this.change(state => ({ ...state, jobs: { ...state.jobs, [job.id]: { ...job, phase: 'proposed', proposal, auditId: output.auditId, usage: output.usage, error: undefined } } }))
@@ -285,6 +286,7 @@ export class RoleEngine {
   }
   async commit(jobId: string): Promise<void> {
     await this.change(r => {
+      this.abort.signal.throwIfAborted()
       const job = r.jobs[jobId]
       if (!job || job.phase === 'committed') return r
       if (!job.proposal || job.phase !== 'proposed') throw new Error('No durably audited proposal')

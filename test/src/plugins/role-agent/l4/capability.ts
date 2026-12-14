@@ -10,9 +10,24 @@ export async function checkRoleAgentCapability(context: WebHarness): Promise<rea
   await runDsh(context, 'install-role-contract', ['plugin', '--profile', 'web', 'add', join(repoRoot, 'test/fixtures/plugins/role-agent/contract')], context.home)
   const required = ['dedicated-preset', 'scoped-persona', 'scoped-context', 'four-role-tools', 'ordinary-mode-unchanged', 'subagent-excluded', 'durable-binding', 'synthetic-model-only', 'real-tool-execution-unavailable-not-empty', 'runtime-context-deduplicated', 'durable-conversation-log', 'blank-mode-switch-in-and-out']
   required.push('standard-tool-parity','standard-schema-parity','no-delegation-tools','native-files-search-shell','native-web-provider-contract','native-jobs-schedule','native-skill-todo-goal-present-question','native-plan-isolation')
+  required.push('reflection-audit-exact-log', 'reflection-audit-closed-reopen', 'reflection-audit-no-reentry')
+  required.push('revoked-tool-step-denied', 'source-feedback-correction')
   const previousPatch = context.webPatch
   const patch = join(context.runDir, 'role-m5-contract.patch.yml')
-  writeFileSync(patch, (previousPatch ? readFileSync(previousPatch, 'utf8')+'\n' : '') + "- id: web\n  config:\n    searchProvider: m5-test\n    fetchProvider: m5-test\n- id: role-agent-contract\n  config:\n    m5Proof: true\n")
+  writeFileSync(patch, (previousPatch ? readFileSync(previousPatch, 'utf8')+'\n' : '') + `- id: web
+  config:
+    searchProvider: m5-test
+    fetchProvider: m5-test
+- id: role-agent
+  config:
+    batchTurns: 2
+    maxAttempts: 1
+    reflection: { provider: role-contract, model: synthetic }
+- id: role-agent-contract
+  config:
+    auditProof: true
+    m5Proof: true
+`)
   context.webPatch = patch
   let checks: string[] | undefined
   try { await serveAndCheck(context, 'role-agent-capability', async (url, stderr) => {
