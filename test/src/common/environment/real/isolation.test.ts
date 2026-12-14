@@ -37,13 +37,15 @@ it('ISO-03 real lifecycle success keep startup install timeout and handled inter
   const other = createServer((_req, res) => res.end('unrelated'))
   await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve))
   const address = other.address(); assert.ok(address && typeof address !== 'string')
-  const evidence = []
+  const evidence: { mode: string; report: string; cleanup: string }[] = []
   try {
-    for (const mode of ['success', 'keep', 'start-fail', 'install-fail', 'timeout', 'interrupt']) {
-      const report = await (await isolationWorker(f.root, prepared, mode, mode)).finish()
-      assert.equal(report.ok, ['success', 'keep'].includes(mode), JSON.stringify(report))
+    for (const mode of ['success', 'keep', 'start-fail', 'install-fail', 'timeout', 'interrupt', 'retry']) {
+      const expectedSuccess = ['success', 'keep', 'retry'].includes(mode)
+      const report = await (await isolationWorker(f.root, prepared, mode, mode === 'retry' ? 'success' : mode)).finish()
+      assert.equal(report.ok, expectedSuccess, JSON.stringify(report))
       if (mode === 'timeout') { assert.equal(report.steps.at(-1).name, 'serve'); assert.match(report.steps.at(-1).detail, /within 1ms/) }
-      if (report.home) assert.equal(existsSync(report.home), mode !== 'success')
+      if (report.home) assert.equal(existsSync(report.home), !expectedSuccess || mode === 'keep')
+      assert.ok(!evidence.some(previous => previous.report === join(report.runDir, 'report.json')))
       assert.equal(await (await fetch(`http://127.0.0.1:${address.port}`)).text(), 'unrelated')
       evidence.push({ mode, report: join(report.runDir, 'report.json'), cleanup: report.cleanup })
     }

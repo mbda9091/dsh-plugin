@@ -110,7 +110,11 @@ interface OwnedTree {
 }
 const ownedTrees = new WeakMap<ChildProcess, OwnedTree>()
 const unstopped = new Set<ChildProcess>()
-export const hasUnstoppedOwnedProcesses = () => unstopped.size !== 0
+// A worker's detached descendants are not visible in this process's registry.
+// If it cannot attest to their exit, keep the enclosing work lock for inspection.
+let unconfirmedWorkerExit = false
+export const noteUnconfirmedWorkerExit = () => { unconfirmedWorkerExit = true }
+export const hasUnstoppedOwnedProcesses = () => unconfirmedWorkerExit || unstopped.size !== 0
 
 /** Start a long-running command with stdout/stderr redirected to files. */
 export function startToFiles(command: string, args: readonly string[], options: RunOptions): StartedProcess {

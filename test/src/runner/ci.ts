@@ -4,8 +4,7 @@ import { errorMessage, writeText } from '../../../scripts/.build/core/json.js'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
 import { safeConfigPath } from '../../../scripts/.build/core/fs-safety.js'
 import { redactLaunchTokens } from '../../../scripts/.build/core/redaction.js'
-import { runBuild } from '../../../scripts/.build/commands/build.js'
-import { runTest } from '../../../scripts/.build/commands/test.js'
+import type { CiTasks } from '../../../scripts/.build/core/test-contract.js'
 import { runL4 } from './l4.js'
 import { runL5 } from './l5.js'
 import { runL6 } from './l6.js'
@@ -15,7 +14,6 @@ import { workspaceDsh } from '../../../scripts/.build/core/toolchain.js'
 import { resolveTarget } from '../../../scripts/.build/core/targets.js'
 import { configuredPnpm, loadCommandContext } from '../../../scripts/.build/core/command-context.js'
 import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
-import { runTestEnv } from '../../../scripts/.build/commands/test-env.js'
 import { assertEnvironmentResults, environmentIds } from '../../../scripts/.build/core/environment-results.js'
 import type { TestReport, L5Report, L6Report, CiOptions } from '../../../scripts/.build/core/test-contract.js'
 import { assertL5Report, selectedSuiteIds } from '../../../scripts/.build/core/l5-contract.js'
@@ -24,11 +22,12 @@ import { assertTestReport } from '../common/harness/test-run.js'
 import { failureAnnotation } from '../../../scripts/.build/core/github-annotations.js'
 
 /** Explicit feature scope and separately requested integration, never an all-suite loop. */
-export async function runCi(options: CiOptions, context: CommandContext = loadCommandContext({}, undefined, undefined, 'test')): Promise<number> {
+export async function runCi(options: CiOptions, context: CommandContext = loadCommandContext({}, undefined, undefined, 'test'), tasks: CiTasks): Promise<number> {
   const reason = options.noL5Reason?.trim()
   if (options.noL5Reason !== undefined && !reason) throw new Error('--no-l5-reason must be nonempty')
   if (options.noL5Reason !== undefined && options.suites?.length) throw new Error('--no-l5-reason cannot be combined with --suite')
   const suites = reason ? [] : selectedSuiteIds(options.suites ?? [])
+  const { runBuild, runTest, runTestEnv } = tasks
   const sourceSuites = suites.length ? resolveL5Suites(suites) : []
   const testOptions = { keep: options.keep, timeoutMs: options.timeoutMs ?? context.config.test.timeoutMs }
   const base = join(repoRoot, '.tmp/ci'); mkdirSync(base, { recursive: true })
@@ -47,8 +46,8 @@ export async function runCi(options: CiOptions, context: CommandContext = loadCo
     { name: 'type-check', run: ()=>runBuild({check:true},context) },
     { name: 'l1-l3', run: ()=>runTest({kinds:[],build:true},context) },
     { name: 'l4', run: ()=>runL4({...testOptions,home:undefined,skipTarball:false},context,collect) },
-    { name: 'l5', run: ()=>suites.length ? runL5({...testOptions,suites},context,collect) : Promise.resolve(0) },
-    ...(options.integration ? [{name:'l6',run:()=>runL6(testOptions,context,collect)}] : []),
+    { name: 'l5', run: ()=>suites.length ? runL5({...testOptions,suites},context,collect,runBuild) : Promise.resolve(0) },
+    ...(options.integration ? [{name:'l6',run:()=>runL6(testOptions,context,collect,runBuild)}] : []),
   ]
   let exitCode=0
   try {

@@ -1,11 +1,11 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { safeConfigPath } from './fs-safety.js'
-import { errorMessage, isRecord } from './json.js'
+import { isRecord } from './json.js'
 import { hasUnstoppedOwnedProcesses, sleep } from './exec.js'
 
-export const FAILURE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 const stateFile = 'cleanup-state.json'
 const fixtureName = /^repo 中文 space-[\w-]+$/
 const fixtureData = ['node_modules', 'checkout/node_modules', 'store', 'cache', 'home', '.formal-home', '.formal-host', '.local/dsh-dev/home',
@@ -14,7 +14,7 @@ let handledInterruptions = 0
 export const handledTestInterruptionCount = () => handledInterruptions
 export const noteTestInterruption = () => { handledInterruptions++ }
 
-interface CleanupState {
+export interface CleanupState {
   version: 1; root: string; run: string; started: string; ended: string | null
   status: 'passed' | 'failed'; complete: boolean; keep: boolean; paths: string[]
 }
@@ -28,7 +28,7 @@ function writeState(root: string, run: string, state: CleanupState): void {
   finally { rmSync(temporary, { force: true }) }
 }
 
-function readState(root: string, run: string): CleanupState {
+export function readState(root: string, run: string): CleanupState {
   safeConfigPath(root, join(run, stateFile))
   const value: unknown = JSON.parse(readFileSync(join(run, stateFile), 'utf8'))
   if (!isRecord(value) || value.version !== 1 || value.root !== root || value.run !== basename(run)
@@ -133,6 +133,20 @@ export function usesEnvironmentPaths(root: string, paths: readonly (string | und
   return consumerPaths(root, paths).some(path => /^run-[\w-]+(?:[\\/]|$)/.test(relative(base, path)))
 }
 
+// Nested adapters in one request share ownership. A concurrent top-level call
+// (even in this process) must still contend for the filesystem lock.
+const session = new AsyncLocalStorage<{ root: string; active: boolean }>()
+export async function withTestSession<T>(root: string, body: () => Promise<T>): Promise<T> {
+  root = realpathSync(root)
+  const current = session.getStore()
+  if (current?.active && current.root === root) return body()
+  const owner = { root, active: true }
+  return (await withTestWorkLock(root, 'test', async () => {
+    try { return await session.run(owner, body) }
+    finally { owner.active = false }
+  }))!
+}
+
 /** One command-level lock. Cleanup never waits; commands may wait for cleanup. */
 export async function withTestWorkLock<T>(root: string, kind: 'test' | 'cleanup', body: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
   root = realpathSync(root)
@@ -173,54 +187,4 @@ export async function withTestWorkLock<T>(root: string, kind: 'test' | 'cleanup'
     if (readFileSync(path, 'utf8') !== bytes) throw new Error('test/cleanup lock ownership changed')
     unlinkSync(path)
   }
-}
-
-/** Diagnose conservatively: package assets are not screenshots; command evidence is. */
-function hasEvidence(path: string, dependency: boolean): boolean {
-  const stat = lstatSync(path)
-  if (stat.isSymbolicLink()) return false // Only unlink this entry, never traverse its target.
-  if (stat.isDirectory()) return readdirSync(path).some(name =>
-    (!dependency && ['logs', 'artifacts', 'screenshots', 'traces', 'dist'].includes(name)) || hasEvidence(join(path, name), dependency))
-  return /^(report|results|manifest|.*-details|.*\.report)\.json$|\.(jsonl|log|out|err|tgz)$|^trace\.zip$/i.test(basename(path))
-    || (!dependency && /\.(png|jpe?g|webp|zip)$/i.test(path))
-}
-
-export async function cleanupEnvironmentTests(root: string, apply: boolean, now = Date.now()): Promise<CleanupResult> {
-  root = realpathSync(root)
-  const result = await withTestWorkLock(root, 'cleanup', async (): Promise<CleanupResult> => {
-    const items: CleanupItem[] = []
-    const report: CleanupResult = { status: apply ? 'passed' : 'preview', items }
-    try {
-      const base = join(root, '.tmp/environment-tests'); safeConfigPath(root, base)
-      if (existsSync(base)) for (const name of readdirSync(base).filter(value => /^run-[\w-]+$/.test(value)).sort()) {
-        const run = join(base, name)
-        let state: CleanupState
-        try { state = readState(root, run) }
-        catch { items.push({ path: run, action: 'skip', reason: 'legacy or invalid record; verify separately' }); continue }
-        const age = state.ended === null ? -1 : now - Date.parse(state.ended)
-        const reason = state.keep ? 'keep' : !state.complete || age < 0 || Date.parse(state.ended!) < Date.parse(state.started)
-          ? 'unfinished or exit unconfirmed' : state.status === 'failed' && age < FAILURE_RETENTION_MS ? 'failure retained for seven days' : ''
-        if (reason) { items.push({ path: run, action: 'retain', reason }); continue }
-        for (const candidate of state.paths) {
-          const path = join(run, candidate)
-          // Ancestors must stay ordinary directories. The leaf may be an owned link.
-          safeConfigPath(root, dirname(path))
-          let exists = true
-          try { lstatSync(path) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') exists = false; else throw error }
-          if (!exists) { items.push({ path, action: 'skip', reason: 'already absent' }); continue }
-          if (hasEvidence(path, candidate.endsWith('/node_modules'))) { items.push({ path, action: 'retain', reason: 'contains diagnostic or artifact evidence' }); continue }
-          const item: CleanupItem = { path, action: 'remove', reason: state.status === 'passed' ? 'completed success data' : 'failure ended at least seven days ago' }
-          items.push(item)
-          if (apply) { rmSync(path, { recursive: true, force: true }); item.removed = true }
-        }
-      }
-    } catch (error) { report.status = 'failed'; report.error = errorMessage(error) }
-    if (apply) {
-      const path = join(root, '.tmp/environment-tests/last-cleanup.json'); safeConfigPath(root, path)
-      mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, JSON.stringify({ ...report, ended: new Date().toISOString() }, null, 2))
-    }
-    return report
-  })
-  return result ?? { status: 'skipped', items: [], error: 'test/cleanup command is running or its lock needs verification' }
 }

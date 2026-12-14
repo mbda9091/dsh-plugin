@@ -25,7 +25,6 @@ for (const failure of ['malformed-success', 'partial-failure', 'extra-bundle'] a
         fs.mkdirSync(process.env.DSH_E2E_ARTIFACTS,{recursive:true});fs.writeFileSync(path.join(process.env.DSH_E2E_ARTIFACTS,'results.json'),${JSON.stringify(JSON.stringify(browser))});
         fs.writeFileSync(${JSON.stringify(join(f.root,'browser-started'))},'started');process.exitCode=${failure==='partial-failure'?1:0};
       `)
-      write('scripts/.build/commands/build.js','export async function runBuild(){return 0}')
       write('test/.runtime/common/harness/web.js',`
         import fs from 'node:fs';import path from 'node:path';
         export function ensurePnpmShim(){}
@@ -41,7 +40,7 @@ for (const failure of ['malformed-success', 'partial-failure', 'extra-bundle'] a
       `)
       write('entry.mjs',`
         import {runL6} from './test/.runtime/runner/l6.js';import {loadCommandContext} from './scripts/.build/core/command-context.js';
-        process.exitCode=await runL6({keep:false},loadCommandContext({testBrowser:'chromium'},undefined,process.env,'test'));
+        process.exitCode=await runL6({keep:false},loadCommandContext({testBrowser:'chromium'},undefined,process.env,'test'),undefined,async()=>0);
       `)
       const result=runToFiles(process.execPath,[join(f.root,'entry.mjs')],{timeoutMs:10000,stdoutPath:join(f.root,'out.log'),stderrPath:join(f.root,'err.log')})
       assert.equal(result.status,1,result.stderr)

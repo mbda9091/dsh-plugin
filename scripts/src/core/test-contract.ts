@@ -21,6 +21,15 @@ export interface WebHarness {
   webPatch?: string | undefined
 }
 export type HostCapabilityCheck = (context: WebHarness, set: ArtifactSet) => Promise<string>
+export interface TestOptions { readonly kinds: readonly string[]; readonly build: boolean }
+export type BuildTask = (input: { check: boolean }, settings: CommandContext) => Promise<number>
+export type EnvironmentTask = (suite: string, keep: boolean, pnpmScript?: string, only?: string,
+  onReport?: (path: string) => void, browser?: { browser?: string | undefined; browserPath?: string | null | undefined }) => Promise<number>
+export interface CiTasks {
+  runBuild: BuildTask
+  runTest: (input: TestOptions, settings: CommandContext) => Promise<number>
+  runTestEnv: EnvironmentTask
+}
 export interface L4Options {
   readonly keep: boolean
   readonly home?: string | undefined

@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path'
 import { runToFilesAsync, sleep, startToFiles, stopOwnedTree, tail, waitForHttp, waitForHttpClosed, waitForServerUrl } from '../../../../scripts/.build/core/exec.js'
 import type { RunResult } from '../../../../scripts/.build/core/exec.js'
 import { repoRoot } from '../../../../scripts/.build/core/repo.js'
-import { commandEnv, configuredPnpm } from '../../../../scripts/.build/core/command-context.js'
+import { commandEnv, configuredPnpm, isolatedWebEnv } from '../../../../scripts/.build/core/command-context.js'
 import { writePnpmShim } from '../../../../scripts/.build/core/pnpm.js'
 import { freshTestHome } from './isolation-paths.js'
 
@@ -18,16 +18,10 @@ export function freshHome(runDir: string, requested?: string): string {
 }
 
 export function childEnv(context: WebHarness, home: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {
+  const env = isolatedWebEnv({
     ...commandEnv(context.settings),
     ...context.runner.env,
-  }
-  for (const key of Object.keys(env)) {
-    if (/^DSH_/i.test(key) && !['DSH_E2E_BROWSER'].includes(key.toUpperCase())) delete env[key]
-  }
-  env.DSH_HOME = home
-  env.DSH_PROFILE = WEB_PROFILE
-  env.DSH_PROFILE_DIR = join(home, 'profiles', WEB_PROFILE)
+  }, home)
   if (context.pnpmDir !== undefined) {
     env['PATH'] = env['PATH'] === undefined ? context.pnpmDir : `${context.pnpmDir}${delimiter}${env['PATH']}`
   }

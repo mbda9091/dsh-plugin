@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { checkTestBrowser, commandEnv, loadCommandContext } from '../../../scripts/.build/core/command-context.js'
+import { checkTestBrowser, commandEnv, isolatedTestEnv, loadCommandContext } from '../../../scripts/.build/core/command-context.js'
 import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
 import { runToFilesAsync } from '../../../scripts/.build/core/exec.js'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
@@ -10,12 +10,12 @@ import type { L5Options, L5Report, L5SuiteEvidence } from '../../../scripts/.bui
 import { childEnv, ensurePnpmShim, initProfile, runDsh, serveAndCheck } from '../common/harness/web.js'
 import { runIsolatedTest } from '../common/harness/test-run.js'
 import { validateTestRoot } from '../common/harness/isolation-paths.js'
-import { runBuild } from '../../../scripts/.build/commands/build.js'
+import type { BuildTask } from '../../../scripts/.build/core/test-contract.js'
 import { artifactPrerequisites, installArtifactPackages, checkArtifactInstallations } from '../common/harness/artifact-install.js'
 import { resolveL5Suites } from './l5-suites.js'
 
 /** Each explicitly requested feature owns its home, server, browser and fixture. */
-export async function runL5(input: L5Options, settings: CommandContext = loadCommandContext({}, undefined, undefined, 'test'), onReport?: (report: L5Report) => void): Promise<number> {
+export async function runL5(input: L5Options, settings: CommandContext = loadCommandContext({}, undefined, undefined, 'test'), onReport?: (report: L5Report) => void, runBuild?: BuildTask): Promise<number> {
   const selected = resolveL5Suites(input.suites, input.artifacts)
   const timeoutMs = input.timeoutMs ?? settings.config.test.timeoutMs
   const base = join(settings.root, '.tmp/l5'); validateTestRoot(settings, base); mkdirSync(base, { recursive: true })
@@ -33,12 +33,15 @@ export async function runL5(input: L5Options, settings: CommandContext = loadCom
         const { step } = context
         await step(input.artifacts ? 'package-contracts' : 'build', async () => {
           if (input.artifacts) return artifactPrerequisites(context, input.artifacts)
-          if (!built) { if (await runBuild({ check: false }, settings) !== 0) throw new Error('build failed'); built = true }
+          if (!built) {
+            if (!runBuild || await runBuild({ check: false }, settings) !== 0) throw new Error('build failed')
+            built = true
+          }
           return 'current source built'
         })
         if (definition.compileBrowser) await step('compile-browser', async () => {
           const result = await runToFilesAsync(process.execPath, [join(repoRoot, 'node_modules/typescript/bin/tsc'), '-p', join(repoRoot, 'test/tsconfig.browser.json')], {
-            env: commandEnv(settings), signal: context.signal, timeoutMs,
+            env: isolatedTestEnv(commandEnv(settings), context.runDir), signal: context.signal, timeoutMs,
             stdoutPath: join(context.logDir, 'compile.out.log'), stderrPath: join(context.logDir, 'compile.err.log'),
           })
           if (result.status !== 0 || result.timedOut) throw new Error(`browser compilation failed: ${result.stdout}\n${result.stderr}`)

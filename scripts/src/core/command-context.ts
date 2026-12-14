@@ -1,5 +1,6 @@
 import { platformFromNode } from './targets.js'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { envValue } from './config.js'
 import type { ConfigOverrides, InstallTarget } from './config.js'
 import { checkNode, checkPnpm, workspaceDsh } from './toolchain.js'
@@ -34,6 +35,31 @@ export function loadCommandContext(
   return { ...context, env: commandEnv(context) }
 }
 
+/** The caller owns the home (including an explicitly reserved Web test home).
+ * Never forward per-session DSH variables, even from a runner overlay. */
+export function isolatedWebEnv(parent: NodeJS.ProcessEnv, home: string): NodeJS.ProcessEnv {
+  const env = { ...parent }
+  for (const key of Object.keys(env)) if (/^DSH_/i.test(key)) delete env[key]
+  const browser = envValue(parent, 'DSH_E2E_BROWSER')
+  if (browser) env.DSH_E2E_BROWSER = browser
+  env.DSH_HOME = home
+  env.DSH_PROFILE = 'web'
+  env.DSH_PROFILE_DIR = join(home, 'profiles/web')
+  return env
+}
+
+/** Compiler and test workers may run before a harness exists. Provide a unique
+ * destination without creating directories for commands that never use DSH. */
+export function isolatedTestEnv(parent: NodeJS.ProcessEnv, runDir = join(repoRoot, '.tmp/children', randomUUID())): NodeJS.ProcessEnv {
+  if (!isAbsolute(runDir)) throw new Error('test run directory must be absolute')
+  const home = join(runDir, 'worker-home')
+  safeConfigPath(runDir, join(home, 'profiles/web'))
+  const env = isolatedWebEnv(parent, home)
+  const pnpm = envValue(parent, 'DSH_PNPM')
+  if (pnpm) env.DSH_PNPM = pnpm
+  return env
+}
+
 /** Export only resolved supported values; avoid Windows Path/PATH duplicates. */
 export function commandEnv(context: CommandContext): NodeJS.ProcessEnv {
   const env = { ...context.env }
@@ -52,6 +78,9 @@ export function commandEnv(context: CommandContext): NodeJS.ProcessEnv {
   if (context.config.tools.pnpmScript !== null) env.DSH_PNPM = context.config.tools.pnpmScript
   if (context.config.test.browserPath !== null) env.CHROME_PATH = context.config.test.browserPath
   env.DSH_E2E_BROWSER = context.config.test.browser
+  if (context.purpose === 'tools' || context.purpose === 'test') {
+    return isolatedTestEnv(env, resolve(context.root, '.tmp/children', randomUUID()))
+  }
   return env
 }
 

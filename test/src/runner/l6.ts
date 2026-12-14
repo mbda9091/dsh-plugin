@@ -10,7 +10,7 @@ import { discoverPlugins } from '../../../scripts/.build/core/plugins.js'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
 import { runToFilesAsync } from '../../../scripts/.build/core/exec.js'
 import { writeText } from '../../../scripts/.build/core/json.js'
-import { runBuild } from '../../../scripts/.build/commands/build.js'
+import type { BuildTask } from '../../../scripts/.build/core/test-contract.js'
 import { runIsolatedTest } from '../common/harness/test-run.js'
 import { childEnv, ensurePnpmShim, initProfile, runDsh, serveAndCheck } from '../common/harness/web.js'
 import { artifactPrerequisites, installArtifactPackages, checkArtifactInstallations } from '../common/harness/artifact-install.js'
@@ -18,7 +18,7 @@ import { assertRow, parseRows } from '../common/l4/profile.js'
 import { integrationMembers } from './l6-scenarios.js'
 
 /** One installation, one live application, one browser context for the whole combination. */
-export async function runL6(input: L6Options, settings: CommandContext = loadCommandContext({}, undefined, undefined, 'test'), onReport?: (report: L6Report) => void): Promise<number> {
+export async function runL6(input: L6Options, settings: CommandContext = loadCommandContext({}, undefined, undefined, 'test'), onReport?: (report: L6Report) => void, runBuild?: BuildTask): Promise<number> {
   const expectedHost = declaredDshVersion(settings.root)
   if (input.artifacts && input.artifacts.manifest.tools.dsh !== expectedHost) throw new Error('L6 requires a fixed manifest bound to the exact declared DSH host')
   const target = resolveTarget({ surface: 'web' }), members = integrationMembers(input.artifacts, target)
@@ -31,7 +31,7 @@ export async function runL6(input: L6Options, settings: CommandContext = loadCom
     host = workspaceDsh(settings.root).version
     await step(input.artifacts ? 'package-contracts' : 'build', async () => {
       if (input.artifacts) return artifactPrerequisites(context, input.artifacts)
-      if (await runBuild({ check: false }, settings) !== 0) throw new Error('build failed')
+      if (!runBuild || await runBuild({ check: false }, settings) !== 0) throw new Error('build failed')
       return 'current source built'
     })
     await step('prerequisites', async () => {

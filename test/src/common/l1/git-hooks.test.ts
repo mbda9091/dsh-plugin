@@ -23,6 +23,7 @@ function fixture() {
   git(['add', '.gitignore', 'package.json']); git(['commit', '-m', 'fixture'])
   git(['init', '--bare', remote]); git(['remote', 'add', 'fixture', remote])
   cpSync(join(repoRoot, 'scripts/.build'), join(root, 'scripts/.build'), { recursive: true })
+  cpSync(join(repoRoot, 'test/.runtime/runner/cleanup.js'), join(root, 'test/.runtime/runner/cleanup.js'))
   for (const name of ['git-hooks.mjs', 'dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'scripts', name), join(root, 'scripts', name))
   // Exercise the real thin launcher and compiled CLI without compiling the
   // entire project inside every tiny Git fixture. Fresh-install QA uses real tsc.
@@ -161,6 +162,7 @@ it('Git hooks: a linked worktree push only cleans the initiating worktree', () =
     const other = join(f.root, 'linked-worktree')
     f.git(['worktree', 'add', '-b', 'linked', other])
     cpSync(join(f.root, 'scripts'), join(other, 'scripts'), { recursive: true })
+    cpSync(join(f.root, 'test'), join(other, 'test'), { recursive: true })
     setupGitHooks(f.root)
     const original = f.data()
     const run = join(other, '.tmp/environment-tests/run-linked'), home = join(run, 'repo 中文 space-one/.formal-home')

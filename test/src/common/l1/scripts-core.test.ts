@@ -6,7 +6,7 @@ import { profileDir, profileName, readProfileManifest, resolveInstallMode } from
 import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
 import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/core/json.js"
 import { compare, discoverPlugins } from "../../../../scripts/.build/core/plugins.js"
-import { collectTests } from '../../../../scripts/.build/commands/test.js'
+import { collectTests } from '../../../.runtime/runner/quick.js'
 import {
   formatPluginTarget,
   isTargetCompatible,

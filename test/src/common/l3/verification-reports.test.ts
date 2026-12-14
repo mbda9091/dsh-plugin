@@ -144,7 +144,10 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
       `)
       write(root, 'entry.mjs', `
         import { runCi } from './test/.runtime/runner/ci.js';
-        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, ${failure === 'no-l5' ? "noL5Reason:'Host-only orchestration change'" : "suites:['notify-web']"},integration:${integration} });
+        import { runBuild } from './scripts/.build/commands/build.js';
+        import { runTest } from './scripts/.build/commands/test.js';
+        import { runTestEnv } from './scripts/.build/commands/test-env.js';
+        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, ${failure === 'no-l5' ? "noL5Reason:'Host-only orchestration change'" : "suites:['notify-web']"},integration:${integration} }, undefined, {runBuild,runTest,runTestEnv});
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
         env: { ...process.env, DSH_PNPM: join(root, 'pnpm/bin/pnpm.cjs'), TEST_TRACE: join(root, 'trace.jsonl') }, timeoutMs: 10_000,
@@ -228,7 +231,7 @@ for (const phase of ['build', 'compile-browser', 'prerequisites'] as const) {
         const { runL5 } = await import('./test/.runtime/runner/l5.js');
         const { loadCommandContext } = await import('./scripts/.build/core/command-context.js');
         const context = loadCommandContext({ testBrowser: 'chromium' }, undefined, process.env, 'test');
-        process.exitCode = await runL5({ keep: false, timeoutMs: 1000, suites: ['notify-web'] }, context);
+        process.exitCode = await runL5({ keep: false, timeoutMs: 1000, suites: ['notify-web'] }, context, undefined, (await import('./scripts/.build/commands/build.js')).runBuild);
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
         env: { ...process.env, DSH_CLI: phase === 'prerequisites' ? join(root, 'missing-dsh') : process.execPath },
@@ -272,7 +275,6 @@ for (const failure of ['owned process group still has executable members', 'Web 
       manifest.dsh.targets.platforms = ['linux', 'mac', 'windows']
       write(root, 'plugins/codex-login/package.json', JSON.stringify(manifest))
       installStubHost(root)
-      write(root, 'scripts/.build/commands/build.js', 'export async function runBuild(){return 0}')
       write(root, 'test/.runtime/common/harness/web.js', `
         import {UnconfirmedTestExit} from './failure.js';
         export function childEnv(){return {}}
@@ -290,7 +292,7 @@ for (const failure of ['owned process group still has executable members', 'Web 
       write(root, 'entry.mjs', `
         import {runL5} from './test/.runtime/runner/l5.js';
         import {loadCommandContext} from './scripts/.build/core/command-context.js';
-        try { process.exitCode=await runL5({keep:false,suites:['codex-login','codex-quota']},loadCommandContext({testBrowser:'chromium'},undefined,process.env,'test')); } finally { await (await import('./test/.runtime/common/harness/web.js')).disposeFixture(); }
+        try { process.exitCode=await runL5({keep:false,suites:['codex-login','codex-quota']},loadCommandContext({testBrowser:'chromium'},undefined,process.env,'test'),undefined,async()=>0); } finally { await (await import('./test/.runtime/common/harness/web.js')).disposeFixture(); }
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], { timeoutMs: 10000, stdoutPath: join(root, 'out.log'), stderrPath: join(root, 'err.log') })
       assert.equal(result.status, 1, result.stderr)

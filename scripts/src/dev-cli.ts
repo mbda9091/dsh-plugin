@@ -16,7 +16,7 @@ import { runPack } from './commands/pack.js'
 import { runInstall } from './commands/install.js'
 import { runVerifyArtifacts } from './commands/verify-artifacts.js'
 import { artifactLock, loadArtifacts } from './core/artifacts.js'
-import { keepEnvironmentPaths, withTestWorkLock } from './core/test-storage.js'
+import { keepEnvironmentPaths, withTestSession } from './core/test-storage.js'
 import { repoRoot } from './core/repo.js'
 import { runTestEnvClean } from './commands/test-env-clean.js'
 
@@ -45,7 +45,7 @@ export async function main(argv: string[]): Promise<number> {
       return await runTestEnvClean(values.apply === true)
     }
     const protectedCommand = !(command === 'l5' && argv.includes('--list')) && ['test', 'test-env', 'ci', 'l4', 'l5', 'l6', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
-    return protectedCommand ? (await withTestWorkLock(repoRoot, 'test', () => dispatch(argv)))! : await dispatch(argv)
+    return protectedCommand ? await withTestSession(repoRoot, () => dispatch(argv)) : await dispatch(argv)
   } catch (error) { console.error(`error: ${errorMessage(error)}`); return 1 }
 }
 

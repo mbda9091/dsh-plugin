@@ -3,6 +3,7 @@
 //
 // Used by dev.mjs and install.mjs.
 import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,9 +24,15 @@ export function compileScripts() {
     process.exit(1)
   }
 
+  // The first compiler runs before the typed command context is available.
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) if (/^DSH_/i.test(key)) delete env[key]
+  env.DSH_HOME = join(repo, '.tmp/children', randomUUID(), 'worker-home')
+  env.DSH_PROFILE = 'web'
+  env.DSH_PROFILE_DIR = join(env.DSH_HOME, 'profiles/web')
   // stdio must be inherited: DSH's sandbox denies piped child stdio (EPERM).
   const compiled = spawnSync(process.execPath, [tsc, '-p', join(here, 'tsconfig.json')], {
-    stdio: 'inherit',
+    stdio: 'inherit', env,
   })
   if (compiled.error) {
     console.error(`cannot run tsc: ${compiled.error.message}`)
