@@ -33,7 +33,7 @@ declare global {
 }
 
 const PACKAGE = '@mbda9091/notify-web'
-const VERSION = '3.0.0'
+const VERSION = '3.0.1'
 const SDK = declaredDshVersion(repoRoot)
 const LIVE_ROOT = '.tmp/native-a11'
 
