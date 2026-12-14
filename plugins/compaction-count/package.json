@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/compaction-count",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Read-only completed compaction count beside the Web conversation composer",
@@ -24,9 +24,39 @@
     "profile.defaults.patch.yml",
     "README.md"
   ],
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.json --noEmit"
+  "scripts": { "build": "wireit", "check": "wireit", "test:fast": "wireit" },
+  "wireit": {
+    "test:fast": {
+      "command": "node ../../test/.runtime/runner/plugin-quick.js",
+      "dependencies": ["build"],
+      "files": ["lib/**", "../../test/src/plugins/compaction-count/l1/**", "../../test/src/plugins/compaction-count/l3/**", "../../test/src/common/harness/**", "../../test/src/runner/plugin-quick.ts", "../../test/src/runner/node-tests.ts", "../../test/tsconfig*.json", "../../scripts/src/**"],
+      "output": [".fast-result/**"],
+      "packageLocks": ["pnpm-lock.yaml"]
+    },
+    "build": {
+      "command": "node ../../scripts/.build/package-work.js build",
+      "files": [
+        "src/**",
+        "package.json",
+        "tsconfig*.json",
+        "build.json",
+        "../../tsconfig.base.json",
+        "../../package.json",
+        "../../pnpm-workspace.yaml",
+        "../../scripts/src/package-work.ts",
+        "../../scripts/src/core/**",
+        "../../scripts/tsconfig.json"
+      ],
+      "output": [
+        "lib/**"
+      ],
+      "packageLocks": [
+        "pnpm-lock.yaml"
+      ]
+    },
+    "check": {
+      "command": "node ../../scripts/.build/package-work.js check"
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0",

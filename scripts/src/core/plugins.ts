@@ -19,11 +19,12 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'common'])
 /**
  * Only plugins/ participates. Archived packages and repository tools never do.
  */
-export function discoverPlugins(repo: string): Plugin[] {
+export function discoverPlugins(repo: string, only?: string): Plugin[] {
   const plugins: Plugin[] = []
   const base = join(repo, 'plugins')
   if (!existsSync(base)) return plugins
   for (const entry of readdirSync(base, { withFileTypes: true })) {
+    if (only !== undefined && entry.name !== only) continue
     if (!entry.isDirectory()) continue
     if (entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue
 
@@ -52,6 +53,12 @@ export function discoverPlugins(repo: string): Plugin[] {
 
   // Directory order is filesystem-dependent; catalog rows need stable ordering.
   return plugins.sort((left, right) => compare(left.dirName, right.dirName))
+}
+
+export function requirePlugin(repo: string, id: string): Plugin {
+  const [plugin] = discoverPlugins(repo, id)
+  if (!plugin || plugin.packageName !== `@mbda9091/${id}`) throw new Error(`unknown plugin: ${id}`)
+  return plugin
 }
 
 /** Code-unit comparison, so results never depend on the host locale. */

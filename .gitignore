@@ -7,6 +7,9 @@ scripts/.build/
 test/.build/
 test/.build-env/
 test/.runtime/
+.wireit/
+.pack-stage/
+.fast-result/
 .local/
 /scripts/config/.local-maintenance*
 /scripts/config/.local-backups/

@@ -5,6 +5,7 @@ import { repoRoot } from '../../../scripts/.build/core/repo.js'
 import { commandEnv, configuredPnpm, isolatedTestEnv } from '../../../scripts/.build/core/command-context.js'
 import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
 import type { BuildTask, TestOptions } from '../../../scripts/.build/core/test-contract.js'
+import { runNodeTests } from './node-tests.js'
 
 /** Test layers implemented as `node:test` files under `test/src/`. */
 export const TEST_KINDS = ['l1', 'l2', 'l3'] as const
@@ -47,23 +48,7 @@ export async function runTest(options: TestOptions, context: CommandContext, run
   if (files.length === 0) throw new Error(`no compiled tests found for ${kinds.join(', ')} under ${buildDir}`)
 
   console.log(`test: ${files.length} file(s) for ${kinds.join(', ')}`)
-  const result = spawnSync(
-    process.execPath,
-    [
-      '--test',
-      // The sandbox denies piped child stdio (EPERM), so the runner must stay
-      // in-process; one file at a time also keeps process-level stubs isolated.
-      '--test-isolation=none',
-      '--test-concurrency=1',
-      '--test-reporter=spec',
-      ...(env.GITHUB_ACTIONS === 'true' ? ['--test-reporter-destination=stdout',
-        `--test-reporter=${new URL('../../../scripts/.build/core/github-reporter.js', import.meta.url).href}`, '--test-reporter-destination=stderr'] : []),
-      ...files.map((file) => relative(repoRoot, file)),
-    ],
-    { cwd: repoRoot, stdio: 'inherit', env },
-  )
-  if (result.error) throw new Error(`cannot run node --test: ${result.error.message}`)
-  return result.status ?? 1
+  return runNodeTests(files, env)
 }
 
 function parseKinds(values: readonly string[]): TestKind[] {

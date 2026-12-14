@@ -19,9 +19,8 @@ interface TargetListResult {
  * Called by `build`, including `build --check`; run it directly when adding or
  * changing a plugin, because errors point at the exact file to update.
  */
-export function runCheckTargets(): number {
+export function runCheckTargets(plugins = discoverPlugins(repoRoot)): number {
   const errors: string[] = []
-  const plugins = discoverPlugins(repoRoot)
   if (plugins.length === 0) throw new Error('No plugin packages found.')
 
   for (const plugin of plugins) {

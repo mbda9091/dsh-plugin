@@ -4,11 +4,13 @@ import { parseArgs } from 'node:util'
 import { errorMessage } from './core/json.js'
 import { configuredPnpm, loadCommandContext } from './core/command-context.js'
 import { runBuild } from './commands/build.js'
+import { requirePlugin } from './core/plugins.js'
+import { runPackageTask } from './core/package-task.js'
 import { runCatalog } from './commands/catalog.js'
 import { runCheckTargets } from './commands/check-targets.js'
 import { runL4 } from './commands/l4.js'
 import { runL5 } from './commands/l5.js'
-import { runTest } from './commands/test.js'
+import { runPluginTest, runTest } from './commands/test.js'
 import { runCi } from './commands/ci.js'
 import { runTestEnv } from './commands/test-env.js'
 import { runWeb } from './commands/web.js'
@@ -26,8 +28,8 @@ const TEST_OPTIONS = {
 } as const
 const USAGE = `Usage: node scripts/dev.mjs <command> [options]
 Development/testing only; no local.json or external installation target.
-Commands: build [--check], test, ci --suite ID, l4, l5 --suite ID | --list, l6, test-env, dev-web,
-          dev-install, pack, verify-artifacts, check-targets, catalog,
+Commands: build [plugin ID] [--check], test [plugin ID], ci --suite ID, l4, l5 --suite ID | --list, l6, test-env, dev-web,
+          dev-install [ID], pack, verify-artifacts, check-targets, catalog,
           test-env-clean [--dry-run | --apply].
 Tools: pnpm is discovered automatically (npm/Corepack); --pnpm-script or DSH_PNPM optionally overrides it.
 Tests: --test-browser chrome|chromium|firefox, --test-browser-path PATH, --timeout MS.
@@ -44,7 +46,7 @@ export async function main(argv: string[]): Promise<number> {
       if (values.apply && values['dry-run']) throw new Error('--apply and --dry-run are mutually exclusive')
       return await runTestEnvClean(values.apply === true)
     }
-    const protectedCommand = !(command === 'l5' && argv.includes('--list')) && ['test', 'test-env', 'ci', 'l4', 'l5', 'l6', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
+    const protectedCommand = !(command === 'l5' && argv.includes('--list')) && ['build', 'test', 'test-env', 'ci', 'l4', 'l5', 'l6', 'verify-artifacts', 'pack', 'dev-install'].includes(command)
     return protectedCommand ? await withTestSession(repoRoot, () => dispatch(argv)) : await dispatch(argv)
   } catch (error) { console.error(`error: ${errorMessage(error)}`); return 1 }
 }
@@ -69,6 +71,12 @@ async function dispatch(argv: string[]): Promise<number> {
       }
       case 'dev-web': return await runWeb(rest)
       case 'build': {
+        if (rest[0] === 'plugin') {
+          const { values, positionals } = parseArgs({ args: rest.slice(1), allowPositionals: true, options: { ...TOOL_OPTIONS, check: { type: 'boolean' } } })
+          if (positionals.length !== 1) throw new Error('build plugin requires one plugin id')
+          const plugin = requirePlugin(repoRoot, positionals[0]!)
+          return runCheckTargets([plugin]) || await runPackageTask(plugin, values.check ? 'check' : 'build', settings(values))
+        }
         const { values } = parseArgs({ args: rest, options: { ...TOOL_OPTIONS, check: { type: 'boolean', default: false } } })
         return await runBuild({ check: values.check }, settings(values))
       }
@@ -83,16 +91,24 @@ async function dispatch(argv: string[]): Promise<number> {
         return await runVerifyArtifacts({ manifest: values.manifest, check: values.check, keep: values.keep, suites: values.suite, integration: values.integration }, settings(values, 'test'))
       }
       case 'dev-install': {
-        const { values } = parseArgs({ args: rest, options: {
+        const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
           ...TOOL_OPTIONS, 'dry-run': { type: 'boolean', default: false },
           'skip-build': { type: 'boolean', default: false }, all: { type: 'boolean', default: false },
         } })
+        if (positionals.length > 1 || positionals[0] === '' || (positionals.length && values.all)) throw new Error('dev-install expects one plugin id or --all')
         return await runInstall({
+          ...(positionals.length ? { developmentPlugin: positionals[0]! } : {}),
           mode: 'link', all: values.all,
           skipBuild: values['skip-build'], dryRun: values['dry-run'],
         }, settings(values, 'development'))
       }
       case 'test': {
+        if (rest[0] === 'plugin') {
+          const { values, positionals } = parseArgs({ args: rest.slice(1), allowPositionals: true, options: TOOL_OPTIONS })
+          if (positionals.length !== 1) throw new Error('test plugin requires one plugin id')
+          const plugin = requirePlugin(repoRoot, positionals[0]!)
+          return runCheckTargets([plugin]) || await runPluginTest(plugin, settings(values, 'test'))
+        }
         const { values } = parseArgs({ args: rest, options: {
           ...TOOL_OPTIONS, only: { type: 'string' }, 'skip-build': { type: 'boolean', default: false },
         } })

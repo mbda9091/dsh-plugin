@@ -1,6 +1,6 @@
 import { workspaceDshVersion } from '../../harness/dsh-version.js'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { environmentTest as it } from '../../harness/environment.js'
 import { runWeb } from "../../../../../scripts/.build/commands/web.js"
@@ -35,6 +35,11 @@ it('DEV-03 real link, loaded revisions, restart/reset persistence (DEV-01/04/05 
   const context = loadCommandContext({}, f.root, d.env, 'development')
   assert.equal(await runInstall({ mode: 'link', dryRun: false, skipBuild: true, all: false }, context), 0)
   verifyDevelopmentLinks(context, [plugin])
+  const linked = join(p.profile, 'node_modules', plugin.packageName)
+  const beforeRepeat = lstatSync(linked, { bigint: true })
+  assert.equal(await runInstall({ mode: 'link', developmentPlugin: 'm3-fixture', dryRun: false, skipBuild: true, all: false }, context), 0)
+  verifyDevelopmentLinks(context, [plugin])
+  assert.equal(lstatSync(linked, { bigint: true }).ctimeNs, beforeRepeat.ctimeNs, 'a valid link must not be reinstalled')
   assert.deepEqual(inspectWebPatch(p.patch, f.root).roots, [join(plugin.dir, 'lib')])
   const patch = readFileSync(p.patch)
   writeFileSync(join(p.home, 'debug-session'), 'keep me')

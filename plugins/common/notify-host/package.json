@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/notify-host",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Host notification trigger logic for notify-web",
@@ -17,8 +17,34 @@
     "lib/**/*.d.ts.map"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.json --noEmit"
+    "build": "wireit",
+    "check": "wireit"
+  },
+  "wireit": {
+    "build": {
+      "command": "node ../../../scripts/.build/package-work.js build",
+      "files": [
+        "src/**",
+        "package.json",
+        "tsconfig*.json",
+        "build.json",
+        "../../../tsconfig.base.json",
+        "../../../package.json",
+        "../../../pnpm-workspace.yaml",
+        "../../../scripts/src/package-work.ts",
+        "../../../scripts/src/core/**",
+        "../../../scripts/tsconfig.json"
+      ],
+      "output": [
+        "lib/**"
+      ],
+      "packageLocks": [
+        "pnpm-lock.yaml"
+      ]
+    },
+    "check": {
+      "command": "node ../../../scripts/.build/package-work.js check"
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0",

@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { commandEnv, configuredDsh, configuredPnpm, loadCommandContext, operationTarget } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
-import { discoverPlugins } from '../core/plugins.js'
+import { discoverPlugins, requirePlugin } from '../core/plugins.js'
+import { runPackageTask } from '../core/package-task.js'
+import { runCheckTargets } from './check-targets.js'
 import { writePnpmShim } from '../core/pnpm.js'
 import { formatPluginTarget, isTargetCompatible, resolveTarget } from '../core/targets.js'
 import type { TargetOptions } from '../core/targets.js'
@@ -12,6 +14,7 @@ import { acquireDevelopmentLock, initializeDevelopment, recordDevelopmentLinks, 
 import { runArtifactInstall } from './install-artifacts.js'
 
 export interface InstallOptions extends TargetOptions {
+  readonly developmentPlugin?: string
   readonly mode: 'link' | 'tarball'
   readonly dryRun: boolean
   readonly skipBuild: boolean
@@ -41,13 +44,14 @@ async function install(options: InstallOptions, context: CommandContext): Promis
   const profile = selectedTarget.profile
   const target = resolveTarget(selectedTarget)
   const directory = join(selectedTarget.home, 'profiles', profile)
-  const plugins = discoverPlugins(context.root)
+  const plugins = options.developmentPlugin ? [requirePlugin(context.root, options.developmentPlugin)] : discoverPlugins(context.root)
   if (!plugins.length) throw new Error('No plugin packages found.')
   const selected = plugins.filter(plugin => options.all || isTargetCompatible(plugin, target))
   console.log(`target: ${target.surface}/${target.platform}; profile: ${profile} (${options.mode} mode)`)
   for (const plugin of plugins.filter(plugin => !selected.includes(plugin))) {
     console.log(`· skip ${plugin.packageName}: requires ${formatPluginTarget(plugin)}`)
   }
+  if (!selected.length && options.developmentPlugin) throw new Error(`incompatible development plugin: ${options.developmentPlugin}`)
   if (!selected.length) { console.log('no compatible plugins; nothing changed'); return 0 }
   const runner = configuredDsh(context, target.surface === 'web')
   const pnpm = configuredPnpm(context)
@@ -62,13 +66,25 @@ async function install(options: InstallOptions, context: CommandContext): Promis
   }
   if (options.mode === 'link') {
     if (!options.skipBuild) {
-      const code = await runBuild({ check: false }, context)
+      const code = options.developmentPlugin
+        ? runCheckTargets(selected) || await runPackageTask(selected[0]!, 'build', context)
+        : await runBuild({ check: false }, context)
       if (code !== 0) return code
     }
     requireBuilt(selected)
     initializeDevelopment(context)
     recordDevelopmentLinks(context, selected)
   }
+  const manifest = join(directory, 'package.json')
+  const bundles = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).dsh?.profile?.bundles : undefined
+  const pending = plan.filter(({ plugin }) => {
+    if (!Array.isArray(bundles) || !bundles.includes(plugin.packageName)) return true
+    try { verifyDevelopmentLinks(context, [plugin]) }
+    catch { return true } // Missing or stale link: repair through the normal add/update path.
+    console.log(`· linked ${plugin.packageName}; no reinstall`)
+    return false
+  })
+  if (!pending.length) return 0
   const scratch = join(context.root, '.tmp/install')
   mkdirSync(scratch, { recursive: true })
   const runDir = mkdtempSync(join(scratch, 'run-'))
@@ -82,7 +98,7 @@ async function install(options: InstallOptions, context: CommandContext): Promis
     env.DSH_PROFILE = profile
     env.DSH_PROFILE_DIR = directory
     env.PATH = `${runDir}${delimiter}${env.PATH ?? ''}`
-    for (const item of plan) {
+    for (const item of pending) {
       console.log(`· add ${item.plugin.packageName}`)
       const installed = runInherited(runner.command, runner.build(['plugin', '--profile', profile, 'add', item.location]), context.root, env, runner.verbatim)
       if (installed !== 0) return installed
@@ -94,6 +110,6 @@ async function install(options: InstallOptions, context: CommandContext): Promis
   } finally {
     rmSync(runDir, { recursive: true, force: true })
   }
-  console.log(`installed ${selected.length} plugin(s); restart DSH if loaded Host code changed`)
+  console.log(`installed ${pending.length} plugin(s); restart DSH if loaded Host code changed`)
   return 0
 }
