@@ -1,351 +1,411 @@
-# scripts 职责收敛与轻量重构方案（v0.3）
+# scripts 重构方案：研发自动化与用户安装（v0.8）
 
-> 设计阶段：接口细化中；六入口与职责收口方向已确认，具体参数和默认值仍为草案。
-> 状态：草案。完成：否。
-> 更新日期：2026-12-11（Asia/Shanghai；按六个重构后入口整理新旧调用对照表）。
-> 本轮范围：独立 build/install/test/startup/status/ci 入口，插件操作默认单插件，测试命令收口，统一安装与环境启动；不建设新的工具平台。
-> 方向依据：用户要求 build/test/install 单独拆出且不能默认全仓，L1–L6 与固定包验收并入 test，pack 并入 build/install，dev-install 并入 install，dev-web 改为区分日常／开发／测试目标的 startup，check-targets 并入 build/install；本次只授权整理接口文档，不实施。
-> 调研基线：`8735c858e86539dd8f3ea4dfb59985fab0f039dd`；工作区另有七份文档状态同步改动，没有源码变化。
-> 实现 commit：不适用，仅编写方案，尚未实施。
-> 验收基线：尚未建立；不以旧清理或历史 CI 的通过结果代替本轮重构验收。
+> 阶段：M0 基线。状态：实施中。完成：否。未归档。
+> 选型结论：Wireit 负责可重复任务的依赖顺序、增量跳过与本地输出恢复。仓库不再自研通用任务缓存，仍负责真实构建、交付发布、隔离和验收。详见 §6.3–6.5。
+> 用户已授权在 `refactor/scripts-wireit` 分支按 M0–M4 分阶段实施、验收和提交。
+> 阅读顺序：§1–4 为整体背景，§5–8 说明设计，§9 按 A1–A8 验收实际使用路径，§10 记录决策与未完成事项。安装接口与开发启动取舍仍为提案；现有行为纳入回归。
+> 更新日期：2026-12-15（Asia/Shanghai）。调研基线：`0c83c93c0b63bc6d5065dbe1dc2d1a379297d796`。
+> 实施和验收进度见 §9–10。拟议示例不是当前使用指南。
 
-## 1. 目标与现状对比
+**scripts 主要负责把仓库研发中重复、容易出错的操作自动化。对使用插件的人，只提供一条把指定插件安装到已有 profile 的路径。** 两者复用构建和打包能力，不要求用户走一遍研发流程。
 
-**核心方向：不把每条命令变成一个工具项目，而是按职责删除混杂和重复。** 脚本可以有参数、循环、工具调用与退出码处理；有状态、安全约束或独立业务规则的部分，才需要内聚模块。
+先问“谁要得到什么结果”，再决定是否需要命令。只有能独立完成一件事、值得反复调用的操作才考虑公开。中间步骤由调用方自动完成；已有工具能直接完成、仓库又没有额外规则的操作，不再包装。
 
-旧配置初始化、迁移及命名目标已在 `08ba3b8037eab20d3d322a62030d92624d77aedd` 清理，见[清理记录](<legacy-configuration-cleanup.md>)。这是本轮已具备的前提，不再列为待实施事项，也不恢复旧系统。
+## 1. 现状与主要问题
 
-| 方面 | 当前行为／问题 | 拟议变化 | 收益与代价 |
+- [安装流程](<../scripts/src/commands/profile-install.ts#L27-L65>)已能按缓存决定是否构建，但选中的插件没有传入打包步骤。用户只装一个插件，也可能因为另一个插件编译失败而装不上。
+- [快速测试](<../scripts/src/commands/test.ts#L29-L54>)先构建，再编译整套测试，最后才选测试文件。只缩小最后一步，开发者仍然要等待全仓准备。
+- [开发链接](<../scripts/src/commands/install.ts>)、[开发 Web](<../scripts/src/commands/web.ts>)和[真实环境测试](<../test/src/runner/>)的目的不同。把它们连同日常安装做成任意环境、模式和动作的组合，反而需要大量参数来排除不合理用法。
+
+因此，重构的衡量标准是减少实际操作、重复工作和无关依赖，而不是减少入口文件数量。
+
+## 2. 研发主线：以修改 notify-web 为例
+
+开发者改完代码后，可以只做快速验证，也可以直接进入调试，两者不是必经的串行步骤。准备交付时，对真实安装包做完整验收；涉及共享代码或插件组合时，再扩大验证范围。
+
+| 开发者此刻想做什么 | 脚本代办什么 | 到哪里停止 |
+|---|---|---|
+| 尽快知道改动有没有问题 | 只检查 notify-web 及其依赖；按所选测试需要生成产物、编译相关测试并执行快速回归 | 给出具体失败项；不启动 Web、不修改 profile。只查类型时不生成插件 JS |
+| 在开发 Web 中手动调试 | 首次准备受管开发环境并链接该插件；后续源码改动只需更新构建产物，链接未变不重复安装 | 启动开发 Web 是独立操作，不隐式安装。明确提示何时需要刷新或重启，不自动接管服务 |
+| 确认实际交付包可用 | 制作一次固定包，在一次性 profile 中检查包内容、真实加载和适用的功能；浏览器验证按插件实际能力选择 | 报告对应的包和证据。复验指定包时不重新编译或换包，不触碰用户 profile |
+| 验证跨插件行为或仓库整体 | 明确组合成员或选择全仓；CI 复用前述操作，补齐环境、公共契约及必要集成检查 | 区分单插件、组合与全仓结论；不把局部通过算成整仓通过，不自动提交或发布 |
+
+例如只改 notify-web 的通知文案，不应编译 codex-login 的测试。若改的是共享通知库，则要验证实际使用它的插件；影响范围不确定时明确安排全仓验证，不能把单插件命令偷偷改为全仓运行。
+
+**开发者选择验证对象和目的。** L1–L6 仅作迁移、排障和历史报告标签，不再决定执行顺序。仓库自测和现场清理不塞进插件快速反馈。正式验证不降低覆盖。
+
+## 3. 用户路径：一次安装
+
+假设用户已有仓库源码、按仓库要求准备好的工具链与依赖、兼容的 DSH 和现成的 Web profile。日常调用只表达两件事：**装什么、装到哪里**。
+
+```sh
+# 拟议示例，尚未实现
+node scripts/install.mjs notify-web --profile my-web
+```
+
+1. **先检查目标。** 确认插件、已有 profile、宿主版本及平台兼容。缺少依赖给出准备提示；目标不合法就停止，不先做无用构建，不创建用户环境。
+2. **按需准备可安装包。** 安装只向打包模块要包。源码路径由 Wireit 按依赖顺序准备所选插件，复用或恢复有效输出；交付模块单独检查正式包。无需手工编译，也不为跳过一次 Wireit 调用而另写缓存。详见 §6.4。任何失败都不退回旧包。
+3. **安装或更新。** 沿用外部归档、目标身份复核、锁和安装内容校验。通过宿主安装，保留已有配置，只补缺失默认项，不覆盖 profile 根配置。
+4. **告诉用户结果。** 输出目标、插件版本、安装结果、配置是否需显式加载及重启提示。部分失败要说明已完成的修改和下一步；安装成功不等于已加载或功能验收通过。
+
+用户不选环境、链接方式、缓存策略、测试层级或归档流程。安装不启动服务、不跑 CI、不管理用户日常 DSH。预览和非标准路径等有明确用途的选项作为例外评估，不要求普通用户填写。当前操作仍以[指定 profile 安装指南](<profile-install.md>)为准。
+
+## 4. 哪些能力值得独立存在
+
+| 设计取舍 | 理由 |
+|---|---|
+| 保留独立构建、类型检查和按需产出安装包的能力，不要求安装或测试前先手工构建 | 开发者有时只想看编译错误或拿到一个包；其他流程自行准备所需产物 |
+| 分开开发链接与用户安装，不设计通用环境切换器 | 前者面向可反复更新的工作目录，后者面向可追溯、独立于仓库的固定包。共享底层操作即可 |
+| 只提供仓库需要的开发启动；自动测试自己管理临时实例 | 日常启动交还用户。没有独立需求前，不新增通用启停、重置和手工测试实例管理 |
+| 安装直接返回结果，暂不扩建独立状态中心 | 后续查询若宿主已能满足就复用；先核实现有只读查询的独有价值和调用方，再决定去留 |
+| 测试规则归测试，CI 只组织执行 | 测试负责用例、临时环境、证据与清理；安装不依赖测试判定，CI 不复制一套构建、打包或验收实现 |
+
+**复用的核心是同一份插件产物，而不是同一个万能命令。** 构建只关心选中的源码及必要依赖，打包只关心可交付内容。源码或共享依赖变化应使受影响的构建失效；只改随包文档时应更新包，不必重编译；无关插件变化不应使本插件失效。固定包验收直接使用指定字节，不走源码复用逻辑。
+
+沿用现有编译、打包、摘要、归档和锁机制，调整其工作范围。只引入 Wireit，不再叠加第二套调度器、缓存服务或独立缓存管理命令。测试专属规则不沉入公共模块。
+
+## 5. 验证按对象分流，不按层级爬梯
+
+**仓库线验证工具能否可靠交付；插件线验证交付物能否工作。** 将真实插件换成最小样例后，原断言若仍成立，优先归仓库。必须观察具体业务行为的归插件。组合是插件线的一种范围，不是第三套执行器。以断言为单位迁移，不按目录整体搬家。
+
+### 5.1 从现状到目标
+
+| 现有验证及依据 | 仓库流程线 | 插件开发线 | 去重与保留 |
 |---|---|---|---|
-| 命令与能力 | CLI 除解析参数，还选择测试契约、保护测试路径、加载固定包并管理部分锁 | CLI 保留参数校验、调用、输出与退出码；操作所需锁和生命周期由能力入口完整负责 | 同一能力直接调用或经 CLI 调用都有完整保护；不能简单把锁删掉 |
-| 构建与打包 | 构建调用 tsc/esbuild 并检查元数据，pack 调用包管理器并记录批次；默认处理全部活跃插件 | build 以单插件为单位，支持类型检查和目录／tgz 输出；删除独立 pack，install 复用打包能力；必要目标声明检查内聚到 build/install | 仍是普通脚本，不增加构建框架或独立 npm 包 |
-| 测试归属 | L4–L6/CI 主体已在 test，但 L1–L3 与环境测试执行、测试契约、共享测试宿主和清理政策还分散在 scripts | L1–L6、环境测试、固定包验收统一经 test 进入；CI 独立编排；测试执行、断言、报告和资源保留归 test，不再保留一组独立层级命令 | 依赖方向清楚；需要同时处理编译入口及现用引用，不能只搬文件 |
-| 日常交付 | profile 安装、缓存、归档、默认配置、状态与固定包验收代码有混合；安装实现仍导入测试证据校验器 | 一个内聚安装模块负责目标和修改操作；测试验收先验证证据，再调用中立安装能力 | 日常安装不需要测试策略；固定包验收仍严格，不降低门禁 |
-| 安装与启动 | dev-install 负责受管开发 link，dev-web 启动会自动初始化但不会构建／链接；日常目前无脚本启动入口 | dev-install 并入单插件 install，通过环境参数选目标；startup 统一日常／开发／手工测试的 profile 级启动，不隐式构建或安装 | 区分安装和启动；保留受管生命周期，不承诺 watcher，也不恢复旧 JSON launcher |
-| 公共帮助 | 进程、路径、工具定位等确有复用，但与测试政策同处 core | 只留真正共用的机制；专属规则回到所属业务 | 不新增 platform/tooling 大框架；不要求所有函数都抽成公共接口 |
+| [L1、L3](<../test/README.md#L7-L22>) 同时含脚本与业务测试 | 工具定位、配置、锁、安装、报告、清理、Git hook | 通知逻辑与协议、角色准入、额度并发、压缩投影 | 合为各自的快速反馈；纯函数和模拟宿主只在前置条件及断言相同时合并 |
+| [L2](<../test/src/common/l2/contracts.test.ts#L134-L155>) 全仓发现并逐包检查 | 插件发现、目录与目录清单一致性、样例、校验器负例 | 当前真实包的声明、资源、导出和解包导入 | [声明检查](<../scripts/src/commands/check-targets.ts#L57-L72>)同一输入只做一次；保留独立消费者，不能用生成器自证 |
+| [源码 L4](<../test/src/runner/l4.ts#L62-L109>) 混合链接、目标错配与业务 | 链接更新、错配拒绝、服务存活、安装机制 | [固定包 L4](<../test/src/runner/l4.ts#L39-L58>)加载、HTTP、SSE、登录路由、Host 能力 | 真实链接和 tgz 不是同一断言。原链接下的业务探针保留为插件链接回归，证明等价前不删除 |
+| [L5](<../test/src/runner/l5.ts#L26-L48>) 按功能独立运行 | 执行器失败处理与证据校验 | 实际浏览器操作；登录、额度、通知按功能报告 | 同包不等于同功能。只测额度不能推出登录通过；一个功能失败不能冒充不适用 |
+| [L6](<../test/src/integration/l6/browser.mjs#L91-L113>) 同页共存 | 缺成员、错摘要、伪造结果的拒绝逻辑 | 保留完整兼容组合 I1–I4，验证同会话内的干扰 | 不循环全套 L5；保留建立组合前提的最小断言。部分成员不报完整组合通过 |
+| [环境套件](<../scripts/src/commands/test-env.ts#L24-L54>) fast / real | 工具链、冷安装、开发生命周期、目标隔离、产物证据 | 仅提供真实样本，不在插件快速路径重跑环境套件 | 冷安装本身就是测试对象，不复用已准备的安装结果 |
 
-关键源码依据：
+### 5.2 开发者如何发起验证
 
-- [开发 CLI](<../scripts/src/dev-cli.ts#L79-L138>) 包含固定包与测试准备；[启动器](<../scripts/launch.mjs#L10-L43>) 当前在每次调用前编译 scripts，包括帮助和只读命令。
-- [L1–L3 执行器](<../scripts/src/commands/test.ts#L29-L74>)、[环境执行器](<../scripts/src/commands/test-env.ts#L25-L75>) 仍在 scripts；[CI 执行器](<../test/src/runner/ci.ts#L3-L24>) 导入 scripts 私有编译目录及命令模块，[测试加载器](<../scripts/src/core/test-entry.ts#L19-L38>) 又反向编译和加载 test。这是职责与编译耦合，不据此断言存在实际 ESM 循环。
-- [CI 适配器](<../scripts/src/commands/ci.ts#L6-L10>) 已经很薄，不需要为它再建转发层。
-- [安装编排](<../scripts/src/commands/profile-install.ts#L21-L66>)、[安装与证据混合点](<../scripts/src/commands/install-artifacts.ts#L80-L112>)、[测试证据策略](<../scripts/src/core/verification-contract.ts#L14-L25>) 体现交付和测试规则的边界问题。公开 install 现在不以功能验收通过为前置，本轮不偷偷增加此门槛。
+以下为拟议调用，沿用开发入口，不另建一组层级命令。当前命令见[测试指南](<../test/README.md#L26-L49>)。
 
-## 2. 实现思路与选择理由
-
-### 2.1 先归位，再删重复，不先建新工程
-
-建议沿用当前仓库和 Node/TypeScript 工具链，只做三类调整：
-
-1. **归位测试。** 将仍留在 scripts 的测试执行、契约和环境管理归入现有 test；薄适配负责进入测试入口，测试内部不反过来调用 CLI 私有命令。测试可以验证 CLI，也可以调用明确的构建／安装能力，这两者不等于运行时依赖 CLI 分发器。
-2. **收拢安装。** 在现有源码中形成一个安装模块，包含目标检查、缓存、归档、包安装、默认配置补全与状态查询。它可以有少量职责文件，不按每个步骤拆一个项目。内部固定包验收负责测试策略，中立交付负责包、目标和写入安全。
-3. **统一启动。** 在已有受管生命周期上提供 startup，区分日常／开发／手工测试目标；只负责 profile 启动与自有实例管理，不隐式构建、安装或测试。此前“一次操作构建＋链接＋启动”的初步提议不再作为当前设计；用户需要时组合调用独立能力。
-
-构建、目录生成、打包和安全 hook 保持普通脚本；不用把它们也迁到一个总称 tooling 的大目录，制造另一个 core。安装逻辑不是插件运行能力，不为了“放业务里”塞进 plugins。
-
-### 2.2 目标职责分布，不是新增项目列表
-
-| 归属 | 负责 | 不负责／复用 |
+| 拟议示例 | 运行范围 | 明确不做 |
 |---|---|---|
-| scripts 的 CLI 与普通任务脚本 | 六个业务入口的参数、单插件构建／打包、必要元数据检查、catalog 与 hook 接线 | 不保留独立 pack/check-targets，不放插件功能断言，不编写通用任务引擎 |
-| test | L1–L6、环境测试、CI 组合、固定包验收、报告、fixture、测试数据保留与清理政策 | 调用明确能力，不依赖 CLI 私有输出布局；不拥有日常安装规则 |
-| 安装模块，留在现有仓库源码内 | 外部目标、归档、配置补全、安装／状态及失败报告 | 不读取测试 suite/插件特定断言；不新增服务、npm 工具或 DSH 插件 |
-| startup 与生命周期 | profile 级启动、自有实例状态／停止；受管 dev 与手工 test 的初始化／显式重置 | 日常启动是拟新增能力，只用显式目标，不接管其他进程、不重置日常数据，不另建平台 |
-| 少量共享机制 | 文件摘要、路径安全、工具定位、子进程及必要锁原语 | 不携带某个插件的通过标准、测试保留天数等专属政策 |
+| `node scripts/dev.mjs test plugin notify-web` | 默认快速反馈：类型、相关逻辑和模拟宿主；仅在测试导入产物时准备构建 | 不查全仓目录，不打交付包，不启 Web |
+| `node scripts/dev.mjs test plugin codex-login --accept` | 该包真实交付验收，默认覆盖登录与额度；可用 `--suite codex-quota` 缩到单功能并标部分覆盖 | 不暗含源码快速测试或其他插件 |
+| `node scripts/dev.mjs test repo` | 仓库公共逻辑、工具契约、样例及 fast；追加 `--real` 时补真实环境 | 不把仓库样例成功算作业务通过 |
+| `node scripts/dev.mjs test integration` | 当前平台全部兼容插件，同批安装，独立执行组合场景 | 不自动把组合成功算成各功能成功 |
+| `node scripts/dev.mjs verify-artifacts --manifest <清单> --suite notify-web` | **已有入口**。保持清单范围，套件只限定功能；完整兼容批次自动执行 L6。`--check` 只核证据 | 不选择最近批次、不替换指定包、不回退源码 |
+| `node scripts/dev.mjs ci --suite notify-web --suite codex-login --suite codex-quota --integration` | **已有完整调用**。两线结果取并集，按 §8 去重。无 CI 上游的本地执行自带全部环境验证 | 不依赖上一次成功记录 |
 
-这几项是代码职责，不是五个包。具体目录和导出边界留到详细设计；仅有一个调用点的小函数优先留在使用处。
+`plugin` 只接受一个活跃插件 ID；该模式的 `--suite` 仅限验收且必须归属所选插件。未知对象、空选择、混用参数在构建前失败。无浏览器功能的插件仍须履行已登记的非 UI 契约；未知契约不得自动标为不适用。开发者按需选择反馈或验收；正式 CI 同时要求两者。
 
-### 2.3 粗粒度推进顺序
+完整性按[受信组合成员](<../test/src/runner/l6-scenarios.ts#L8-L15>)判断，不按包数量猜测。仅有一个兼容成员且清单满足全部条件时，仍触发完整批次规则；场景缺前提不能记通过。判定只读成员声明，不编译其他插件。显式请求组合而缺包时直接拒绝，不从源码补齐。
 
-1. **先处理依赖边界。** 区分中立的构建／包／安装能力与测试策略，确定可直接调用的最小入口；一并明确测试编译、加载和仓库根目录解析，避免移动后靠原目录深度凑路径。
-2. **再归位测试和安装实现。** 消除测试执行器依赖 CLI 命令内部实现、日常安装依赖测试策略的情况；按职责删除旧转发与重复准备，不把同样逻辑搬完就算完成。
-3. **最后统一启动与调用说明。** 按六入口替换调用和帮助，明确安装状态与实例状态、自有 stop/reset 及旧接口迁移；不为保持旧命令而暗中恢复全量行为。
+```mermaid
+flowchart TD
+    A[解析目标与验证目的] --> B{范围和环境有效?}
+    B -->|否| X[拒绝并说明原因]
+    B -->|是| K{只核验已有报告?}
+    K -->|是| V[只读核对范围、批次与证据并返回结果]
+    K -->|否| C[取得工作锁并分配本次目录]
+    C --> D{验证对象}
+    D -->|仓库| R[公共逻辑与样例 / 真实环境]
+    D -->|插件源码| P[解析依赖和测试入口]
+    P --> Q[局部编译与快速反馈，按条件复用]
+    D -->|交付或组合| F{已有指定批次?}
+    F -->|是| G[验证清单与包摘要]
+    F -->|否| H[请求所选包，按需编译或打包] --> G
+    G --> I[在独立实例执行适用契约]
+    R --> Z[收集证据并清理本次现场]
+    Q --> Z
+    I --> Z
+    Z --> Y{覆盖完整且收尾成功?}
+    Y -->|是| T[仅报告请求范围通过]
+    Y -->|否| N[失败或受阻并保留诊断]
+```
 
-不新增一个全仓库配置文件、任务注册表或自动依赖图。若迁移中确实需要共同入口，只公开现有用例需要的少量函数，不预先设计一套扩展框架。
+图中为单项路径，完整 CI 组合多项。工作锁获取失败时不启动任务；取得后所有异常、中断和超时都进入收尾，失败时不再调度后续依赖项。只读核验不启动实例。
 
-### 2.4 核心行为与边界
+## 6. 解耦边界与增量复用
 
-本节保留已核对的行为基线及当前重构边界；具体新旧调用见 §2.5。构建静态检查、功能测试和安装完整性核验是三类不同检查，不能互相替代。v0.1/v0.2 的预览组合及全仓默认提议已按后续讨论修正，不是当前接口要求。
+### 6.1 代码落点与依赖方向
 
-#### 2.4.1 构建、打包、静态校验
-
-| 操作 | 包括的行为 | 产物与边界 |
+| 现有位置 | 拟议调整 | 边界检查 |
 |---|---|---|
-| 当前静态门禁（现状） | 检查插件平台声明、locale 场景前缀、README 适用场景、生成目录是否过期；执行 TypeScript 类型检查 | 不是拟议的统一大检查步骤；必要声明校验融入 build/install，类型检查归 build --check，文档约定不再与构建混为一谈 |
-| 构建 | 执行静态检查 → 编译共享库 → 编译 Host → 检查适用的 Client 类型 → 按声明调用 esbuild 并内联共享代码 → 保存成功构建记录 | 生成 Host JS／声明与适用的 Client bundle；完整构建成功后才保存记录 |
-| 打包 | 默认先构建，或核验已有构建 → 调用 pnpm pack → 核对包名、版本、包内容 → 生成批次清单与 SHA-256 | 生成 tarball 与 manifest；不安装、不启动、不自动执行功能验收 |
-| catalog | 根据插件元数据生成目录文档，或只检查现有文档是否一致 | 只生成／检查文档，不运行插件 |
+| [开发 CLI](<../scripts/src/dev-cli.ts#L42-L48>)、[测试加载器](<../scripts/src/core/test-entry.ts#L19-L39>) | CLI 只转换参数、注入工具和产物准备函数、返回退出码。加载器只编译最小调度入口，保留普通 Node 与 tsc | 帮助、构建、用户安装不加载验证运行时；不引入常驻进程或第二套任务框架 |
+| `scripts/src/commands/test.ts`、`test-env.ts`、`test-env-clean.ts` | 将用例发现、环境报告判定、保留与清理规则迁入 `test/src/runner/` 和 `test/src/common/harness/`。现有薄适配器只转发 | pre-push 继续只使用已准备输出；不在 hook 执行 tsc，不改变清理失败不阻断推送的约定 |
+| [CI](<../test/src/runner/ci.ts#L7-L18>)、L5、L6 | 去掉对 `scripts/.build/commands` 的直接调用。执行器只接收准备好的输入或注入的准备函数；CLI 与 CI 共用同一个选择逻辑 | 禁止运行器逆向导入命令或递归启动 CLI；测试 CLI 本身的隔离用例除外 |
+| `scripts/src/core/` 与 `test/contracts/` | 共享现有路径、进程、锁、摘要和只读清单能力；构建打包从命令中提取可直接调用的函数。测试选择、报告覆盖校验归 test | 不把测试策略放到通用工具。用户安装只查目标、包和安装一致性，不以测试报告为前置 |
 
-- build --check 不生成插件 JS，但允许共享库声明输出。
-- 构建记录用于判断产物能否复用，不等于功能测试通过；打包期间源码或输出变化时拒绝该批次。
-- 当前 pack 默认处理全部活跃插件；拟删除独立 pack，build/install 的产品构建和打包都限定到指定插件。单插件输入／输出记录也要同步收窄，不能只过滤最终安装名单。
-- 保持普通脚本，直接调用编译器／包管理器，不新增构建平台。
+依赖采用普通参数传递，不新增容器。先把运行器需要的接口放在中立类型模块，以 `import type` 使用；现有共享机制由启动端提供。测试侧不得在模块加载时扫描所有插件。被测脚本的黑盒测试与运行器自身依赖分开检查。
 
-现状依据：[构建](<../scripts/src/commands/build.ts#L149-L201>)、[静态场景检查](<../scripts/src/commands/check-targets.ts#L22-L88>)、[打包](<../scripts/src/commands/pack.ts#L25-L59>)。
+### 6.2 单插件范围必须贯穿编译
 
-#### 2.4.2 测试执行、断言、报告、清理政策
+1. **先选根，再编译。** 当前[快速项目](<../test/tsconfig.json#L12-L29>)和[执行器项目](<../test/tsconfig.runtime.json#L17-L31>)都广泛包含源码；[L4 静态导入](<../test/src/runner/l4.ts#L9-L12>)还会拉入未选探针。按 `plugins/<id>` 与 `test/src/plugins/<id>` 约定选测试根；用既有功能归属与受信契约选择探针，按需加载编译后的模块。不能仅靠 `exclude` 排除静态依赖。
+2. **限定编译根。** 用派生 TS 项目显式指定 `files`、清空继承的 `include`，继承原类型选项与 `rootDir`。仅编译选中根及其实际导入；快速、执行器、浏览器分开。保持现有输出深度和相对导入解析，持锁使用各自输出区，只运行本次生成清单内的文件。失败不加载陈旧文件。用 `tsc --listFilesOnly` 和实际进程记录核对范围。
+3. **限定构建根。** [当前构建](<../scripts/src/commands/build.ts#L149-L168>)把全仓声明、目录检查和插件遍历捆在一起。拆出全仓目录检查；按插件直接及传递 workspace 依赖准备共享库，公共代码变化检查反向消费者。未知依赖、循环或越界导入要报出路径；不能静默扩大单插件请求。影响范围不明时另行要求全仓验证。
+4. **分离批次。** 全仓 CI 在同一源码快照上准备各包一次；单插件功能只安装所属包和必要夹具，组合取完整成员。全仓清单的单功能视图不能改写清单身份。固定输入不读当前插件构建结果补缺；仅编译测试工具。用户安装的旧全仓缓存不得据局部成功更新。
 
-**执行的检查：**
+### 6.3 Wireit 管任务，仓库管交付和验证
 
-| 类型 | 验证什么 |
+**已选定 [Wireit](https://github.com/google/wireit)，拟锁定调研版本 [0.15.0](https://registry.npmjs.org/wireit/0.15.0)。** 仅在根开发依赖安装一次，不装入用户 profile。接入后由现有 Node 入口在选定插件目录用 `process.execPath` 执行 `--run <任务名>`，用户无需操作 Wireit。插件和共享库通过各自包脚本声明任务，不引入 Turborepo 或 Nx。
+
+**为什么选择它。** 本仓库只有四个活跃插件、两个共享库。[notify-web 实际导入](<../plugins/notify-web/src/questions.ts#L8-L9>)两个共享库，但依赖目前在[根清单](<../package.json#L25-L35>)，不在[插件清单](<../plugins/notify-web/package.json#L27-L42>)。Wireit 可直接声明跨目录任务边，不必先重组整个工作区。代价是新增、删除共享依赖时要同步调整任务边；仓库线检查实际导入与声明，不能只靠人工记忆。
+
+2026-12-15 的临时 Node 26.15.0 样例中，Wireit 与配置了 `dependencyOutputs` 的 Turbo 2.11.14 均能在只改注释、输出未变时只执行上游。两者也都能恢复被替换的模拟输出。此结果只说明机制可行，不是本仓库接入或性能验收。按用户的完全权限开发环境设计，不把受限沙箱作为选型门槛；保留父进程环境保护、标准流约定与日常数据隔离，不顺带删除现有适配。
+
+| 谁负责 | 具体工作 | 不负责 |
+|---|---|---|
+| Wireit | 按任务声明排序，比较输入指纹，跳过未变化任务或恢复本地中间输出 | 不选择业务用例、不判断正式包可信、不决定用户是否已安装 |
+| scripts | 解析插件范围、调用单包工作函数、执行 tsc 与 esbuild、校验并发布不可变批次、安装与归档 | 不再另算通用任务键、维护跨次命中表或递归调度共享库 |
+| test | 决定测试归属、准备隔离现场、核对覆盖范围和证据，区分复用与实测 | 不从 Wireit 日志推断某个业务功能通过 |
+
+#### 拟议任务图（以 notify-web 为例）
+
+```mermaid
+flowchart LR
+    A[notify-core 构建] --> C[notify-web 编译与 Host、Client 构建]
+    B[notify-host 构建] --> C
+    C --> D[确定性快速测试组]
+    C --> E[候选 tgz]
+    E --> F[仓库校验并发布正式批次]
+    F --> G[指定 profile 安装]
+    F --> H[隔离环境真实验收]
+    I[显式固定批次] --> J[独立核验包字节] --> H
+```
+
+箭头表示前置关系，不是每次全部运行。CLI 只调所需末端任务。完整 CI 只准备一次构建与候选包，后续检查直接消费同一份输出。显式固定包绕过源码准备。虚拟的任务名仅用于下表说明，尚未配置。
+
+| 拟议内部任务 | 依赖及输入 `files` | 独占输出 `output` 与用途 |
+|---|---|---|
+| 两个共享库各自的 `build` | 本库源、清单、继承的 TS 配置和构建工具 | 各自 `lib/**`；不得写其他包目录 |
+| 插件 `build` | `../common/notify-core:build`、`../common/notify-host:build`；本插件源、TS 与 [构建声明](<../plugins/notify-web/build.json>)、影响编译的清单、根配置、工作函数及其依赖 | 本包 `lib/**`。复用[真实构建流程](<../scripts/src/commands/build.ts#L168-L200>)抽出的单包函数，不能沿用只跑 tsc 的旧命令；清理只由一处负责 |
+| `pack:stage` | `build` 完成后读取实际入包文件、声明、资源、文档、默认配置、打包器及其配置 | 本包 `.pack-stage/**`，只含可重新生成的候选包和必要校验信息；不含批次号、时间、正式清单和指针 |
+| `test:fast`（仅符合 §6.5 的本地组） | 实际读取的源码或 `lib`、用例、夹具、测试工具、选项和受控环境。仅导入编译结果的组依赖 `build` | 本包 `.fast-result/<组>/**`，保留可检查的原始结果；不包含浏览器状态、凭据或可写 home |
+
+#### 任务配置与调用边界
+
+**关键配置示例**（仅展示 `pack:stage` 的依赖与输入片段，不是可运行配置）：
+
+```json
+{
+  "dependencies": [{ "script": "build", "cascade": false }],
+  "files": ["lib/**", "package.json", "cordis.patch.yml", "profile.defaults.patch.yml", "locale/**", "icon.svg", "README.md", "../../scripts/src/**"],
+  "output": [".pack-stage/**"],
+  "packageLocks": ["pnpm-lock.yaml"]
+}
+```
+
+- 只有完整列出下游实际读取的输出才关闭[依赖级联](https://github.com/google/wireit#execution-cascade)。遗漏输入会误用旧包。共享库到插件先保留默认级联。打包前核对包的文件声明与输入集，新增资源未纳入时拒绝复用；环境变量、pnpm 版本及影响结果的工具配置也要显式纳入。输入无法枚举的任务直接执行。
+- `node --run` 默认跟踪 npm 锁，因此每个缓存任务都显式指定 [packageLocks](https://github.com/google/wireit#package-locks) 为 pnpm 锁。先接受根锁变化导致的保守失效，不自研锁文件切片。无关插件仅改源码不应触发本包。
+- 单包工作函数不得再次调用外层 CLI、全仓构建或再次获取父任务持有的工作锁。派发端负责顶层互斥；输出目录互不重叠。包内任务名避免使用安装、发布生命周期钩子。忽略 `.wireit/`、候选包和快速结果目录，同时校验它们未进 tgz、源码快照和正式归档。
+- 开发仅用[本地缓存](https://github.com/google/wireit#local-caching)，不启用远程缓存或跨工作树共享。正式验收直接调用测试执行器，不能把 `WIREIT_CACHE=none` 当作强制重跑：关闭缓存恢复与关闭增量跳过是两回事。
+
+**接口只传本步所需信息。** CLI 传插件、目的和必要选项。沿用[现有测试选项](<../scripts/src/core/test-contract.ts#L24-L34>)传清单、功能范围和 `check`。源码链接探针由完整 CI 与原 `l4` 源码分支调用，不作为所有请求的开关。测试内部用独占 `runDir` 关联父运行与子报告，不能用目录名代替所有权校验。预期用例由请求和受信规则独立生成，不能从实际通过项反推。CI 汇总已有 ID、状态、原因、证据和耗时，不再维护第二份产物元数据。
+
+### 6.4 再次请求一个包，哪些步骤会真正执行？
+
+```mermaid
+flowchart TD
+    A[请求 notify-web 的安装包] --> B{指定固定批次?}
+    B -->|是| C[核验指定清单与包字节]
+    C -->|通过| Z[返回只读包]
+    C -->|失败| X[停止并说明原因]
+    B -->|否| D[Wireit 确保所选插件 build 输出就绪]
+    D -->|成功| E[按实际打包输入跳过、恢复或生成候选包]
+    D -->|失败| X
+    E -->|失败| X
+    E -->|成功| F{候选内容及当前正式记录检查}
+    F -->|不一致或损坏| X
+    F -->|同包且批次满足请求| C
+    F -->|无批次或合法输入变化| G[发布新批次并原子更新对应指针]
+    G -->|成功| C
+    G -->|失败| X
+```
+
+1. **源码请求只走一条准备路径。** 从插件目录调用 `node --run pack:stage`。Wireit 先确保上游可用，再决定是否执行打包。缺少 `lib` 时可能恢复或重新编译，即使已有正式包；接受这点成本，换取不维护第二套源码命中算法。显式固定包不走此路径。
+2. **按下游的真实输入重新判断。** 修改注释导致重编译，若包括声明、映射文件在内的所有入包内容均未变，可继续使用原包。原清单保留真实生成来源；本次结果引用原批次和新构建的等价输出，不伪造新包。源码 CI 生成正式验收批次时，若原清单未绑定当前源码快照或成员不同，将所需的已核验包复制进新批次并复核摘要，记录新来源和原包出处，不重打包、不继承旧验收结论。显式指定批次时绝不改绑。
+3. **区分缓存命中与交付合格。** Wireit 可清理或恢复的只有中间目录。仓库在任务成功后核对候选包身份、版本、实际文件、导出、资源及与构建输出的一致性，再检查正式记录。已有批次须独立复核原字节，不能用缓存副本覆盖损坏的正式包。若内容改变且版本未按仓库规则提升，阻止正式交付。
+4. **发布不缓存。** 来源和工具链信息用于追溯，不解析 Wireit 私有指纹。持锁核对准备前后源码快照，变化时终止；在新批次目录写入包与清单，验证通过后原子更新指针。未发布目录不可被选中。路径越界、清单非法、同批包被替换、指定包缺失或消费中变更直接失败；中断不回退旧包冒充本次成功。
+
+**兼容迁移。** [现有安装缓存](<../scripts/src/core/install-cache.ts#L8-L31>)按全仓判断；[当前清单加载与消费复查](<../scripts/src/core/artifacts.ts#L70-L104>)还要求当前指针、源码及构建代次匹配。拟把“当前源码候选选择”和“指定批次完整性检查”分开，后者从读取、复制到消费后复核都固定同一清单摘要，不能只在首次读取关闭当前性检查。保留路径、身份、摘要、工具和目标约束。旧全仓记录仅按原范围读取，不拆成单插件命中；按插件保存的新记录及指针与旧全仓指针分开。新增必填字段时升对应记录版本；缺字段不补造，未知版本拒绝。已发布批次和外部归档不原地迁移。
+
+### 6.5 测试结果的复用边界
+
+**一次运行内先传结果，再考虑跨次缓存。** 同次 CI 由调用方准备一次，直接传给各消费者。任务内部依赖由 Wireit 处理，不再增加进程内缓存表。不同阶段可以共用只读包，但不能共用可写 profile 或把不同断言算作同一项。
+
+| 对象 | 下次执行的默认行为 | 失效或禁止复用的条件 |
+|---|---|---|
+| 本地快速验证中的确定性单元、模拟用例 | 仅对已证明输入可枚举、无外部副作用的用例复用成功结果；未分类默认执行 | 测试代码、断言、夹具、运行环境或被测输入变化；证据缺失、上次失败或中断；存在未受控时间、随机数、网络或外部状态 |
+| 真实 DSH、浏览器、组合与隔离验证 | 每次重新执行，仍可复用有效包。同次同条件下只调度一次 | 不从历史通过推断当前环境可用。冷安装、故障注入、现场清理必须实际执行 |
+| 正式 CI、显式重验 | 执行本次要求的全部检查；不取历史测试成功代替新证据 | 包相同、源码相同或上次全绿都不是跳过门禁的理由 |
+| `verify-artifacts --check` | 只读核验指定范围的已有证据，报告“证据有效” | 必须匹配原批次、宿主、平台、功能与覆盖；不创建本次实测结果 |
+
+本地快速验证按**独立任务组**复用，不另存“最近通过”索引。执行器实际运行时把本次唯一标识、用例集合、状态和必要证据写进独占输出；标识只用于辨认来源，不计入任务指纹。调用方核对预期集合与结果：来源为当前运行才记实测，否则明确标为复用并列出原来源。缺失或无法验证时直接调用同一测试函数重跑，不解析终端日志、不用旧成功兜底。无法可靠地区分来源或无法保留证据的组不接入缓存。
+
+`passed` 仅代表实际执行通过；复用不是新的通过记录。`failed` 为断言或收尾失败；`blocked` 为缺失前提；`not-run` 为未到达；`not-applicable` 须由受信规则证明。只有已证明不适用的项可排除在必需集合外。退出码 0 表示请求范围完整满足；本地快速验证可含合规复用，正式 CI 只能计入本次实测。
+
+## 7. 复用只读输入，隔离所有可写状态
+
+### 7.1 运行时序与恢复
+
+```mermaid
+sequenceDiagram
+    participant C as CLI 或 CI
+    participant T as 验证运行器
+    participant P as 产物准备函数
+    participant W as 一次性实例
+    C->>T: 传入请求与已解析工具
+    T->>T: 校验范围、取得工作锁、创建 run
+    alt 指定固定包
+        T->>T: 校验清单、目标及包字节，不回退源码
+    else 源码交付
+        T->>P: 请求所选插件的安装包
+        P->>P: 持产物锁准备并核验不可变快照
+        P-->>T: 返回包与摘要，释放产物锁
+    end
+    loop 每个独立功能或整个组合
+        T->>W: 创建独立 home、profile、工作区，安装已核验副本
+        W-->>T: 返回实际成员、断言和证据
+        T->>W: 停止所属进程并确认退出
+        alt 成功且无需保留
+            T->>T: 校验归属后清理可写数据
+        else 失败、中断或 keep
+            T->>T: 保留现场，标明原因，失败时停止后续调度
+        end
+    end
+    T->>T: 核对覆盖与清理，持久化结果并按所有权解锁
+    T-->>C: 返回退出码与报告位置
+```
+
+工作锁由一次顶层操作获取，嵌套测试传递本次所有权，不能重新抢锁。清理与运行互斥；保留 pack、开发安装与清理的既有互斥。需要两把锁时先工作锁后产物锁，逆序释放。读取固定包也在保护下取得私有快照；各实例安装前和消费后都核对字节，固定包不使用源码链接。链接专用回归在隔离工作副本内运行。不能确认进程退出时保留保护记录并阻止冲突清理，不按 PID 抢锁。
+
+| 状态 | 可进入的下一状态 | 失败与重试 |
+|---|---|---|
+| 已选择 | 已预留目录 | 前提无效直接拒绝，不创建目标 profile |
+| 已预留目录 | 输入就绪 | 失败进入收尾，未完成产物不对外可见 |
+| 输入就绪 | 执行中或收尾中 | 摘要或目标变化即失败，直接进入收尾，不换包 |
+| 执行中 | 收尾中 | 取消后停止派发，终止自有进程树，不以端口杀进程 |
+| 收尾中 | 通过、失败或受阻 | 证据缺失、报告写入或清理失败均不得通过；keep 也要先停进程 |
+| 已结束 | 无（终态） | 重试新建 run，不复用可写现场。固定包重验先撤销同一批次、平台与范围的旧报告作为当前通过依据的资格，不改包与清单；只读核验不改变结果。本地快速组另按 §6.5 处理 |
+
+### 7.2 日常环境的防污染边界
+
+| 对象 | 现状与改动 | 必须拒绝 |
+|---|---|---|
+| 普通测试、编译、浏览器子进程 | [当前环境过滤](<../scripts/src/core/command-context.ts#L37-L55>)会删日常变量，但 tools 分支没有指定测试 home；[运行时编译](<../scripts/src/core/test-entry.ts#L20-L29>)未显式传环境。统一在启动子进程前复制并清理 DSH 变量，设置运行专属 `DSH_HOME`、`DSH_PROFILE=web`、`DSH_PROFILE_DIR`；不改父进程 | 继承日常 Web URL、用户 profile、真实凭据或默认回退路径。此处是预防性修正，不声称已发生污染 |
+| 真实 Web 与外部安装测试 | 复用[新目录预留](<../test/src/common/harness/test-run.ts#L63-L82>)和[Web 子环境](<../test/src/common/harness/web.ts#L20-L34>)。外部目标、归档、收据、备份、补丁全部指向本次临时树；真实外部宿主安装可独立复用，用户数据不可复用 | 指向开发 home、日常目录、已有目录或经链接越界。创建、写入、删除前复核真实祖先及所有权 |
+| 功能与组合 | 每个功能独立浏览器上下文、会话、工作区与临时 profile；仅同一组合内部共享。使用回环地址和自有端口，模拟业务授权，不读取个人登录 | 连接日常浏览器、持久用户目录或接管已有服务 |
+| 包管理与共享宿主 | 继续使用系统 registry、代理、证书、缓存与 store；复用宿主按原平台锁和指纹规则，冷安装反例除外 | 不清理共享包管理数据，不用修改全局 HOME 代替 DSH 隔离，不将共享宿主当共享 profile |
+
+用临时假日常目录放置无敏感信息的哨兵，注入模拟父变量；记录受控文件访问、子进程参数和前后摘要。摘要只能证明未改写，不能证明未读取；读访问还需探针或系统跟踪，未覆盖的子进程标明受阻。禁止用真实个人目录验收。这是应用状态隔离，不声称提供操作系统沙箱。
+
+## 8. 消除重复，不删除独有证据
+
+### 8.1 三个优先点
+
+| 成功完整路径上的静态计数 | 当前 → 目标 | 实施条件 |
+|---|---|---|
+| 每个平台每套环境测试 | 2 → 1 | [工作流](<../.github/workflows/tests.yml#L12-L83>)单跑 fast、real，[CI](<../test/src/runner/ci.ts#L39-L51>)再跑 all。按 §8.2 单点调度 |
+| 带 L5、L6 的源码 CI 主线完整构建 | 冷态 3 → 1，暖态允许 0 | [快速测试](<../scripts/src/commands/test.ts#L34-L37>)、[L5](<../test/src/runner/l5.ts#L32-L38>)、[L6](<../test/src/runner/l6.ts#L29-L35>)分别触发。统一传递已准备输入；类型检查、冷安装与故障样例另计。L5 内已跨套件复用，不重复计数 |
+| ART-04-real 与 ART-06 的真实通知验收准备 | 2 → 1 | [错目标拒绝](<../test/src/common/environment/real/artifacts.test.ts#L62-L67>)和[持久证据](<../test/src/common/environment/real/artifacts.test.ts#L91-L100>)共享一次真实 L4/L5 输出；保留两个 ID、独立断言和原因。删除临时目录的操作仅作用于私有副本；任一单跑可自行准备 |
+
+三项单位不同，不能相加或直接换算节省比例。ART-01 无源码回退、ART-02 换包、ART-05 并发和消费中篡改保留独立现场。共享准备失败，记录根因和所有受阻消费者，不生成通过报告。L2 [缺 lib 反例](<../test/src/common/l2/contracts.test.ts#L237-L257>)只有在不同导出形态的故障对照等价后才能减为代表样例，真实包逐包检查不减。
+
+### 8.2 CI 的最小改法
+
+优先**每个平台一个完整执行任务**：复用现有 CI 的 `environment=all`，移除同平台额外 fast、real 调度，而非增加跨任务报告下载或跳过环境的参数。macOS、Ubuntu 分开运行，保留既有 Node、pnpm、Chromium、冻结安装、安全前置和触发事件。本地完整 CI 同样自跑一次。沿用[当前报告复核](<../test/src/runner/ci.ts#L39-L51>)，预期环境 ID 必须与 fast、real 并集一致，检查重复、遗漏、平台、工具版本、提交和本次时间范围。
+
+当前[受信环境清单](<../scripts/src/core/environment-results.ts#L5-L25>)为 fast 28 项、real 14 项，合计 42 个不同 ID。按清单核验，不硬编码数量。现有[环境运行器](<../scripts/src/commands/test-env.ts#L63-L75>)在同进程写环境变量；迁入独立子进程，通过显式环境传值。特别注意独立任务默认清理，而主任务传 `--keep`：合并后环境套件默认执行真实清理，保留行为另用定向用例验证，不能仅凭 ID 相同删除另一种行为。
+
+合并前核对分支保护所需检查名、并行任务的独立诊断、失败短路和 45 分钟超时。若外部仍要求独立检查名，先保留旧工作流，待维护者确认迁移；不能增加永远成功的占位任务。原独立任务与 all 若存在互补条件，先补入同一运行的独立环境用例。合并导致关键路径退化时回退调度改动，保留其他去重。原始日志、截图和 trace 不自动上传。
+
+复用[固定包验收编排](<../test/src/runner/verify-artifacts.ts#L26-L66>)时只允许一个调用方调度同一组合；完整批次自动 L6 后不再手工追加。保留源码链接专属断言。独立的 [CI 轻量化草案](<ci-workflow-optimization-plan.md>)还涉及按路径缩减覆盖，本轮不采用该策略，不改变其历史状态。
+
+## 9. 实施依赖、回退与验收
+
+### 9.1 里程碑（进度见 §10）
+
+| 阶段 | 交付及依赖 | 回退点 |
+|---|---|---|
+| M0 基线 | 用 §9.4 对照现有入口和断言，记录场景、证据及合并理由。两平台采集功能及执行次数，主平台另按 A8 计时 | 不改变执行路径，未确认等价不删旧断言 |
+| M1 边界 | M0 后先统一运行上下文、隔离、锁和异常收尾；将现有执行逻辑迁入 test，旧命令仍走相同范围 | 保留旧适配器；隔离失败立即停止，不降级到用户环境 |
+| M2 Wireit 接入 | M1 后提取单包工作函数，固定根开发依赖、更新锁文件与忽略项。先接 notify-web 和两个共享库，核对完整 Host/Client 输出，再扩至其余插件 | 回退到同一单包工作函数直接执行，不另写缓存；不可暗转全仓 |
+| M3 去重 | M2 后接入候选包、同次构建和 ART 证据共享。故障对照通过后才接入确定性快速组；最后调整 Actions | 任一反例漏检、证据不一致或耗时退化，停用对应任务复用，恢复独立执行 |
+| M4 收口 | 逐项迁移根别名、CI、测试、文档及 hooks；核对验收矩阵后再移除无调用者的重复实现 | 保留旧参数到调用方迁完；不能无提示改变旧 `test`、`--only`、固定包和报告语义 |
+
+不改插件业务。接入时修改随包清单属于交付内容变化，受影响插件须按仓库规则随实现升版。迁移期保留[旧构建记录](<../scripts/src/core/build-record.ts#L29-L51>)服务旧流程；调用方迁完后移除旧全仓命中分支，不保留双重缓存。M1 先验证 A7，M2 跑通 A1–A3，M3 核对 A4–A8；M4 用同一实现版本复核全部场景的证据。开发调试和用户安装均为完成条件，不等新命令定稿才验证。
+
+### 9.2 按使用场景验收
+
+**A1–A8 是重构完成的判断依据，不是八套新增测试，也不是每次提交都跑八遍。** 优先引用同次现有用例和 CI 的证据，缺什么补什么。用例只在满足以下至少一条时纳入：有实际调用路径、有历史故障依据、属于本次变更引入的风险，或会导致数据丢失、错误交付。仅理论上可构造且无上述依据的组合不测。
+
+| 场景 | 实际操作与通过条件 | 用什么证明 | 状态 |
+|---|---|---|---|
+| A1 首次准备 | 在独立干净检出冻结安装，直接执行公开入口，完成全仓构建和打包。无需本机私有配置；Host、Client、声明及随包资源齐全；运行时不依赖共享库源码 | 沿用 [TOOL-04](<../test/src/common/environment/real/tools.test.ts#L11-L20>)，核对工具版本、包清单与解包导入 | 未执行 |
+| A2 插件研发 | 以 notify-web 单独查类型、构建、快速测试、取包。类型检查不生成插件 JS；快速路径不启动 Web、不做交付。无关插件出错不阻塞本插件，全仓能捕获。在临时副本增删一个合规插件，发现、目录清单、构建和测试选择同步变化 | 编译文件表、任务启动记录、插件列表及 §9.3 对照 | 未执行 |
+| A3 开发调试 | 首次准备并链接，单独启动开发 Web；改代码、重建、按需刷新或重启，观察新行为。重复准备不重装未变链接；停止再启动仍保留开发数据，不触碰日常环境 | 复用 [DEV-03](<../test/src/common/environment/real/development.test.ts#L16-L61>)，补看链接目标、安装次数和两次实际加载结果 | 未执行 |
+| A4 用户安装 | 在临时外部宿主的已有 Web profile 完成首装、更新、重复安装及旧链接替换。预览和无效目标不写入；配置只补缺失项。清理仓库生成物后，仍能从外部归档加载已安装插件 | [TGT 真实安装](<../test/src/common/environment/real/targets.test.ts#L46-L90>)、实际安装字节、收据、配置差异和独立加载结果 | 未执行 |
+| A5 插件交付 | 单包验收覆盖适用能力。codex-login 默认验证登录与额度，单选额度只报部分通过；role-agent 必须有真实 Host 能力证据。复验指定批次不读源码补包、不调用 Wireit 构建插件。只读复核不启动实例、不重写报告 | 清单与包摘要、各功能证据、Host 结果、只读复核前后报告摘要 | 未执行 |
+| A6 仓库与集成 | 仓库快速检查不依赖浏览器；定向用例可单跑。macOS、Ubuntu 完整 CI 覆盖环境、类型、公共与插件用例、真实加载、适用功能和同批组合 I1–I4。预热后正式检查仍实际执行；缺成员、缺功能、旧报告或错批次不能通过 | 同一提交的两平台报告、受信预期与实际 ID、组合成员、当前运行证据 | 未执行 |
+| A7 隔离与恢复 | 失败后修复并重跑，不能沿用旧成功。中断真实 Web 后只停自有进程。正常清理、失败保留、`--keep`、手动预览与清理按约定执行；运行中清理不得抢占。写报告或清理失败不报通过 | [ISO-03](<../test/src/common/environment/real/isolation.test.ts#L35-L51>)、§7 哨兵与访问记录、退出状态、保留清单和重跑报告 | 未执行 |
+| A8 重构效果 | 在等价覆盖下达到 §8 三项去重目标。主平台比较单插件反馈、全流程机器总时长和关键路径；其他平台核对功能和执行次数，不重复整套计时 | 复用 A1–A7 轨迹，附冷暖原始数据、中位数、覆盖差异及原因 | 未执行 |
+
+**A4 走公开安装入口。** [TGT-04](<../test/src/common/environment/real/targets.test.ts#L46-L59>)从已有固定包开始，不能证明源码自动准备有效。用一个代表插件补齐以下连续流程，不为每个插件重复执行：
+
+1. 没有构建产物时，不存在的 profile 和不兼容宿主均在构建前拒绝。对合法目标先预览再首装，确认自动构建、打包和安装。
+2. 不改输入重装，复用包但仍复核目标。修改源码并升版后直接安装，确认更新为新字节，保留已有配置。仅有编译结果时补打包的分支沿用 A2 的独立构建现场验证。
+3. 清理受控检出的构建和打包输出，保留外部归档，由测试显式启动临时宿主并验证加载。安装器本身不启动服务。
+
+旧链接替换沿用原用例。保留的 `status` 只读；旧多包入口仍可用期间验证部分失败如实报告，不把多包能力强加给拟议单包接口。
+
+### 9.3 增量复用只测本仓库的配置
+
+下表复用 A2、A4 的操作和轨迹，按实际请求观察任务，不要求快速测试顺带打包。每个对照从已知成功状态出发，记录**实际启动的工作函数**与输出摘要，不以工具日志作为执行证据。输入变化样例在临时副本完成；只改文档的对照止于候选包，正式交付仍须按规则升版。
+
+| 变化 | 预期行为 |
 |---|---|
-| L1–L3 | 纯逻辑、真实包契约、组件协作，以及正常／异常／边界行为 |
-| L4 | 真实 DSH 加载、link／tarball 安装、兼容过滤、已登记 Host 能力 |
-| L5 | 明确选定功能的独立验收；需要 Client 交互时包含浏览器验证 |
-| L6 | 多个兼容插件共同运行与相互影响，不替代各功能的独立 L5 |
-| 环境测试 | 工具定位、输入隔离、开发生命周期、安装保护和清理机制自身 |
-| 固定包验收 | 消费确定批次的 tarball，校验哈希与功能证据；不能重建后冒称同一批包 |
-| CI | 独立组合既有检查并汇总结果；显式选择单插件或全仓范围，不建设流水线框架，也不借改名减少必要门禁 |
-
-**执行前后还包括：**
-
-1. 解析测试层级／suite，编译测试；必要时调用既有构建能力。
-2. 准备 fixture、临时 home/profile、shim 与所需测试宿主。
-3. 执行测试并断言结果、错误与边界行为。
-4. 保存范围、通过／失败原因、日志、清理状态；适用时保存截图／trace，绑定包哈希与宿主信息。
-5. 停止自有进程，清理本次可删除数据。
-6. 按政策保留失败、keep、中断或未确认退出的现场；历史清理由明确入口／hook 按既有规则执行，不在每次测试前后扫描历史。
-
-缺报告、skip、清理失败或未确认退出不能算通过。测试可以调用构建／安装能力，但测试通过政策不应反过来成为普通安装依赖。通用锁、路径保护与进程机制继续复用；测试清理不删除源码、共享 store、归档或日常 profile。环境测试不是每次预览的必经前置。
-
-现状依据：[L1–L3 执行](<../scripts/src/commands/test.ts#L29-L74>)、[环境执行](<../scripts/src/commands/test-env.ts#L25-L75>)、[CI 组合](<../test/src/runner/ci.ts#L27-L88>)、[既有清理政策](<../scripts/src/core/test-storage.ts>)。
-
-#### 2.4.3 安装与状态
-
-**当前外部 tarball 安装按以下行为串联；拟议统一 install 保留必要保护，但改为显式单插件和目标选择，具体调用见 §2.5.2：**
-
-1. **确认目标：**解析外部 DSH、home、显式 profile；检查宿主版本、已有 profile、本机 Web 与平台兼容性。
-2. **安全预检：**拒绝越界、链接重定向、源码与目标重叠；记录并在操作期间复检真实路径身份。
-3. **选择插件：**默认选择兼容项；显式 only 必须为唯一、已知且兼容的插件。
-4. **准备产物：**选择复用 tarball、复用构建后打包，或重新构建打包；不自动执行功能验收。
-5. **规划配置：**读取包内默认行，保留已有值和禁用状态，只补缺项；dry-run 展示目标、插件、缓存与配置计划，不执行产品构建打包或交付写入，仍做必要只读预检。
-6. **执行交付：**归档确定的包到仓库外 → DSH plugin add → pnpm update。
-7. **核验结果：**核对实际路径、安装字节、依赖指向、bundle 与 lockfile，防止仍指向源码或残留旧链接。
-8. **记录结果：**逐包保存收据；补全默认 patch 并按需要备份；部分失败时区分已安装、失败和未尝试。
-
-**状态查询包括：**查看是否安装、link／tarball 方式、bundle 登记、平台兼容性；指定 manifest 时，比对实际安装内容。不构建、不安装、不修改目标。
-
-**边界：**状态查询不是运行健康检查，不证明插件已加载或功能正常。默认 patch 子目录不会自动加载，仍由用户显式引用；不自动 remove 链接目标、不回滚、不重启日常 DSH。内部固定包验收由测试侧严格把关，不给普通安装增加同样前置门槛。
-
-现状依据：[安装编排](<../scripts/src/commands/profile-install.ts#L21-L66>)、[交付与收据](<../scripts/src/commands/install-artifacts.ts#L125-L197>)、[状态查询](<../scripts/src/commands/status.ts#L25-L72>)。
-
-#### 2.4.4 startup：统一环境启动，不隐式构建或安装
-
-拟议 startup 启动的是指定环境的 **profile**，不是单个插件。开发 link 归 install，编译归 build；startup 只准备必要受管环境、启动与管理自有实例。
-
-| 行为 | 当前拟议边界 |
-|---|---|
-| 日常启动 | 新增能力，使用明确已有的日常 profile 与外部普通 Node DSH，不恢复旧 JSON launcher，不导入或重写个人配置 |
-| 开发启动 | 复用受管开发 home/web profile 和 workspace DSH，可按需初始化；不自动 build/install |
-| 手工测试启动 | 先 init 创建独立手工 run，再由 install/startup/status 显式传同一运行 ID；不接管自动测试 runner 的现场 |
-| 就绪与停止 | 前台启动，检查端口、等待 HTTP 就绪，按参数打开浏览器；Ctrl+C 或 stop 只停止身份可验证的自有实例 |
-| 重置 | 仅 dev 与明确手工 test run；默认预览，--yes 才处理受管数据；不删除源码或共享 store，daily 不提供 reset |
-
-当前 dev-web start 已自动初始化但不会构建／链接。本轮把它改为统一 startup，而不是自动串联构建和安装。profile 内已有其他插件时，启动后它们仍可能加载；只安装一个插件不代表获得单插件隔离环境。
-
-不新增自动下载工具、依赖安装、源码 watcher、后台 daemon、抢占端口或自动重启。自动测试 run 仍由 test 负责创建、报告和收尾，公共启动器只复用中立启动机制。
-
-现状依据：[开发链接安装](<../scripts/src/commands/install.ts#L38-L98>)、[受管启动](<../scripts/src/commands/web.ts#L107-L167>)、[辅助操作](<../scripts/src/commands/web.ts#L73-L105>)。
-
-### 2.5 六入口调用与参数对照
-
-**阅读规则：左列为重构后的拟议接口，右侧为当前已有接口；左列全部尚未实现，不能按现有命令执行。** 以下使用具体插件名举例，不再用字母占位符表示插件。`<产物清单路径>`、`<报告路径>`、`<手工测试运行ID>` 等尖括号内容是需要替换的说明性占位值。
-
-- build/install 与 L1–L5 test 默认都要求明确一个插件；不传插件不会自动操作全仓。插件可写目录 ID 或完整包名，不用路径代替身份。
-- 源码模式要求项目存在；给定固定包或查询已安装项时，不要求仓库仍有该插件源码。包内身份必须与参数匹配。
-- install/startup/status 显式选择 `--env daily|dev|test`。daily 必须 `--profile`，可用 `--home`、`--dsh-cli` 覆盖，home 优先级保持显式值 > DSH_HOME > 用户默认 home；dev 固定受管 home/web 和 workspace DSH，不接受这些重定向；手工 test 通过运行 ID 定位，使用 workspace DSH 与固定 web。install/status 的 `--platform` 如保留，只确认当前系统，不提供跨平台安装。
-- `--artifact` 接受单包 tgz 或批次 manifest，按内容验证，不只看后缀。只消费指定插件／显式组合的固定字节，不重建替换、不缺包回源，也不因另一插件的新批次使已有包凭空失效。
-- `--pnpm-script` 保留可选覆盖；Node 仍由调用者选择，包管理设置／缓存／store 沿用系统。不恢复旧 JSON、命名目标或任意参数透传。
-- 右列常是全仓／固定多插件范围，左列多为单插件；这是迁移对应关系，不是无损的字符串替换。范围变化逐行注明，不能用较窄运行冒称原覆盖全部通过。
-
-#### 2.5.1 build
-
-普通脚本负责指定插件的类型检查、编译与包输出。默认 `--format dir`；`tgz` 在构建后生成固定包、manifest 和 SHA-256，仍可能保留标准构建目录作为中间产物。Host ESM／Client IIFE 由插件声明决定，不另提供任意 bundler 格式选择。
-
-| 重构后接口（拟议） | 重构前接口（当前） | 参数与行为变化 |
-|---|---|---|
-| `node scripts/build.mjs notify-web` | `node scripts/dev.mjs build` | 从全部活跃插件改为 notify-web 及必要共享构建输入，不编译其他插件 |
-| `node scripts/build.mjs notify-web --check` | `node scripts/dev.mjs build --check` | 只检查该插件声明和类型；允许必要共享库声明输出，不生成插件 JS／包或成功构建记录 |
-| `node scripts/build.mjs notify-web --format dir` | `node scripts/dev.mjs build` | dir 为默认值，生成标准 lib 布局，不等于复制一个独立安装目录 |
-| `node scripts/build.mjs notify-web --format tgz` | `node scripts/dev.mjs pack` | 删除 pack 入口，只打所选插件包；保留内容／身份／来源核验 |
-| `node scripts/build.mjs notify-web --format tgz --no-build` | `node scripts/dev.mjs pack --skip-build` | 统一参数名；必须有该插件当前有效成功构建记录，不能只看文件存在 |
-| `node scripts/build.mjs notify-web --format tgz --out-dir "<包输出目录>"` | 当前 pack 没有用户可选输出目录参数 | 拟新增；仅 tgz 可用，不改变插件 exports/lib 路径；该位置的 manifest 可直接供 test/install 消费 |
-| `node scripts/build.mjs notify-web --pnpm-script "<pnpm脚本路径>"` | `node scripts/dev.mjs build --pnpm-script "<pnpm脚本路径>"` | 保留可选工具覆盖，默认自动发现 |
-| `node scripts/build.mjs notify-web` 内部进行必要目标声明校验 | `node scripts/dev.mjs check-targets`；当前 build 也会调用它 | 删除独立 check-targets；复用声明规则。README 标题、locale 展示约定与全仓 catalog 不再统称类型检查，其门禁去向不靠本表悄悄决定 |
-
-`--check` 与显式 `--format`、`--out-dir`、`--no-build` 互斥；`--no-build` 在 build 下仅用于 tgz。构建记录与缓存要按插件及共享／工具输入收窄，不能表面选一个插件、内部仍构建全仓或受无关插件产物牵连。
-
-#### 2.5.2 install
-
-统一安装入口，目标由环境参数选择，安装模式不随环境暗中改变。拟默认 `--mode tgz`；没有固定输入时，按该插件缓存决定是否构建／打包；有固定输入时绝不重建。开发 link 不是另一套安装器。
-
-| 重构后接口（拟议） | 重构前接口（当前） | 参数与行为变化 |
-|---|---|---|
-| `node scripts/install.mjs notify-web --env daily --profile my-web` | `node scripts/install.mjs install --profile my-web --only @mbda9091/notify-web` | 删除 install 子命令和多插件 only 选择；位置参数明确单插件，保留已有 profile 要求与必要时构建打包 |
-| `node scripts/install.mjs notify-web --env dev --mode link` | `node scripts/dev.mjs dev-install` | 开发安装并入 install；原命令默认多个兼容插件，新命令只链接 notify-web |
-| `node scripts/install.mjs notify-web --env dev --mode tgz` | 当前没有同等公开调用；dev-install 固定 link | 同一开发目标也可验看固定包安装，不把 dev 硬编码为 link |
-| `node scripts/install.mjs notify-web --env test --run "<手工测试运行ID>" --mode link` | 当前测试 runner 内部准备隔离安装，无对应公开命令 | 新增手工目标；运行 ID 必须来自 startup init，不能附着自动测试 runner 的现场 |
-| `node scripts/install.mjs notify-web --env daily --profile my-web --artifact "<tgz或产物清单路径>"` | 当前公开 install 不接受 manifest | 拟新增固定输入；只安装匹配插件，不重新 build/pack，不扩大到清单其他包 |
-| `node scripts/install.mjs notify-web --env daily --profile my-web --dry-run` | `node scripts/install.mjs install --profile my-web --only @mbda9091/notify-web --dry-run` | 预检并显示目标、产物、缓存与配置计划；不触发产品构建、打包或交付写入 |
-| `node scripts/install.mjs notify-web --env daily --profile my-web --rebuild` | `node scripts/install.mjs install --profile my-web --only @mbda9091/notify-web --rebuild` | 强制重新准备该插件产物，不执行全仓重建或功能验收 |
-| `node scripts/install.mjs notify-web --env dev --mode link --no-build` | `node scripts/dev.mjs dev-install --skip-build` | 统一命名并收紧核验：必须有该插件当前有效构建，不只是必要文件存在 |
-| `node scripts/install.mjs notify-web --env daily --profile my-web --archive-root "<外部归档绝对目录>"` | `node scripts/install.mjs install --profile my-web --only @mbda9091/notify-web --archive-root "<外部归档绝对目录>"` | 仅 tgz；日常默认仓库外归档，dev/test 默认各自受管位置，不污染日常归档 |
-| `node scripts/install.mjs notify-web --env daily --profile my-web --home "<DSH home>" --dsh-cli "<普通Node版DSH入口>"` | `node scripts/install.mjs install --profile my-web --only @mbda9091/notify-web --home "<DSH home>" --dsh-cli "<普通Node版DSH入口>"` | 保留显式外部目标覆盖；不把 daily 参数用于 dev/test 重定向 |
-| `node scripts/install.mjs notify-web --env daily --profile my-web` 内部进行目标声明及兼容检查 | `node scripts/dev.mjs check-targets`；当前 install 自身也有兼容判断 | build/install 复用必要声明规则，install 另验证与实际目标匹配；不再暴露独立检查入口 |
-
-`--artifact` 与 link、`--rebuild`、`--no-build` 冲突；`--rebuild` 与 `--no-build` 冲突；link 不接受 `--archive-root`。所有源码模式的 `--no-build` 都要求有效构建记录。保留路径／身份／字节／lockfile 核验、默认配置补缺与收据，不自动测试、启动、回滚或重启。
-
-日常 link 是否开放仍待确认，本版不默认为其解除当前限制；统一入口不等于取消保护。默认 patch 子目录仍不会自动加载，需要日常启动时显式引用。
-
-#### 2.5.3 test
-
-统一 L1–L6、固定包验收、环境测试与清理。源码默认 L1–L3；固定包默认 L2＋L4＋适用 L5。L6 是显式组合例外，必须单独选择，不能与单包层级混成一个通过结论。`--suite` 只选择该插件功能，不等于插件选择。
-
-| 重构后接口（拟议） | 重构前接口（当前） | 参数与行为变化 |
-|---|---|---|
-| `node scripts/test.mjs notify-web` | `node scripts/dev.mjs test` | 默认该插件 L1–L3；不运行其他插件业务测试，不是旧全仓运行的完整等价替代 |
-| `node scripts/test.mjs notify-web --level l1,l3` | `node scripts/dev.mjs test --only l1,l3` | 层级筛选统一为 level，逗号分隔；不接受未知／重复层级 |
-| `node scripts/test.mjs notify-web --no-build` | `node scripts/dev.mjs test --skip-build` | 先核验该插件有效构建；仍可编译测试代码，不能借此跳过完整性检查 |
-| `node scripts/test.mjs notify-web --level l4` | `node scripts/dev.mjs l4` | 验证该插件加载／安装路径；旧 L4 的固定多插件与 fixture 场景需拆归相应公共、插件或组合测试 |
-| `node scripts/test.mjs notify-web --level l5 --suite notify-web` | `node scripts/dev.mjs l5 --suite notify-web` | suite 必须属于 notify-web；重复 suite 参数可选择多个功能 |
-| `node scripts/test.mjs codex-login --level l5 --suite codex-login --suite codex-quota` | `node scripts/dev.mjs l5 --suite codex-login --suite codex-quota` | 展示一个插件可以拥有多个功能 suite，不能把 suite ID 当成插件 ID |
-| `node scripts/test.mjs notify-web --level l6 --with compaction-count,role-agent` | `node scripts/dev.mjs l6` | 新范围是主插件加显式 with 成员，不自动补全全部兼容插件；无适用组合场景不能算通过 |
-| `node scripts/test.mjs notify-web --level l4 --artifact "<产物清单路径>"` | `node scripts/dev.mjs l4 --manifest "<产物清单路径>"` | 固定输入只选择 notify-web，不让清单中无关包扩大本次范围 |
-| `node scripts/test.mjs notify-web --level l5 --suite notify-web --artifact "<产物清单路径>"` | `node scripts/dev.mjs l5 --suite notify-web --manifest "<产物清单路径>"` | 对同一固定包执行选定功能，不从源码补包 |
-| `node scripts/test.mjs notify-web --level l6 --with compaction-count,role-agent --artifact "<产物清单路径>"` | `node scripts/dev.mjs l6 --manifest "<产物清单路径>"` | manifest 必须覆盖明确组合全部成员；不再以全仓兼容集作为隐式组合 |
-| `node scripts/test.mjs notify-web --artifact "<产物清单路径>" --suite notify-web` | `node scripts/dev.mjs verify-artifacts --manifest "<产物清单路径>" --suite notify-web` | 固定包默认验收范围含适用 L5；删除独立 verify-artifacts，不因为清单完整就自动执行全仓 L6 |
-| `node scripts/test.mjs notify-web --artifact "<tgz路径>"` | 当前公开固定包验收要求 manifest，无裸 tgz 输入 | 拟新增单包固定输入；核验内容与身份，不凭文件名猜版本；L6 不接受单个 tgz |
-| `node scripts/test.mjs notify-web --artifact "<产物清单路径>" --verify-report "<报告路径>"` | `node scripts/dev.mjs verify-artifacts --manifest "<产物清单路径>" --check` | 只核验指定报告的包哈希、宿主、目标、范围与证据，不执行测试、不猜 last-report |
-| `node scripts/test.mjs --list`；`node scripts/test.mjs notify-web --list` | `node scripts/dev.mjs l5 --list` | 拟扩展为列插件、层级、功能和组合能力；可只查看一个插件，均不执行测试 |
-| `node scripts/test.mjs common --level l1,l2,l3` | 当前 `node scripts/dev.mjs test` 内混合运行公共测试 | 公共工具／共享逻辑／harness 回归有明确入口；插件参数化包契约仍限定所选插件 |
-| `node scripts/test.mjs env --suite fast` | `node scripts/dev.mjs test-env --suite fast` | 环境套件支持 fast/real/all，默认 fast，不接受测试 timeout 覆盖 |
-| `node scripts/test.mjs env --case "<用例ID>" --keep` | `node scripts/dev.mjs test-env --only "<用例ID>" --keep` | 环境用例筛选改为可重复 case；keep 语义不变 |
-| `node scripts/test.mjs clean`；`node scripts/test.mjs clean --apply` | `node scripts/dev.mjs test-env-clean`；`node scripts/dev.mjs test-env-clean --apply` | 默认预览，显式 apply 才执行；只保留既有窄清理范围，不扫描删除全部测试目录 |
-| `node scripts/test.mjs notify-web --level l5 --keep --browser chromium --timeout 120000` | `node scripts/dev.mjs l5 --suite notify-web --keep --test-browser chromium --timeout 120000` | 新调用未给 suite 时运行该插件全部已登记适用 L5；统一 browser 命名；keep 默认 false，timeout 默认 120000ms，为操作超时而非整套总时限 |
-| `node scripts/test.mjs notify-web --level l5 --browser-path "<浏览器路径>"` | `node scripts/dev.mjs l5 --suite notify-web --test-browser-path "<浏览器路径>"` | 保留显式浏览器路径；浏览器优先级保持参数 > 白名单环境覆盖 > 默认 chrome |
-
-源码未选 L5 时给 `--suite` 报错，不暗中加层级；固定包默认包含适用 L5，可直接筛选 suite。`--with` 仅用于 L6，组合至少含主插件和一个其他成员；不允许未知、重复或不兼容成员。固定包不接受源码 L1/L3、`--no-build`，也不缺包回源。
-
-`--verify-report` 不与执行／现场控制参数混用；显式 level/suite/with 必须匹配报告作用域。缺能力契约、缺报告、skip、清理失败或未确认退出不能报通过。默认范围中的不适用项要有依据，显式选择不存在能力则报错。common/env/clean 为保留子命令；若以后有同名插件，使用完整包名消歧。
-
-旧 L4 的 `--home` 不迁移成外部目标参数，测试仍创建隔离 run，保留现场用 keep；旧 `--skip-tarball` 不保留为模糊跳过开关。源码 L4 验证所需安装路径，固定包模式验证指定包。报告必须区分本次单插件、公共 fixture 和组合覆盖，不给单包结果贴“全批次通过”。
-
-#### 2.5.4 startup
-
-启动操作的对象是 profile。默认动作为 start，前台运行，默认不打开浏览器；不构建、不安装、不执行测试。daily 使用明确已有的用户目标；dev 复用受管环境；手工 test 先 init 再传明确运行 ID，不接管自动 test runner。
-
-| 重构后接口（拟议） | 重构前接口（当前） | 参数与行为变化 |
-|---|---|---|
-| `node scripts/startup.mjs --env dev` | `node scripts/dev.mjs dev-web --no-open` | 新默认不弹浏览器；仍可按需初始化开发环境，不额外执行 build/install |
-| `node scripts/startup.mjs start --env dev --open` | `node scripts/dev.mjs dev-web --open` | 显式打开浏览器；start 为可省略默认动作 |
-| `node scripts/startup.mjs init --env dev` | `node scripts/dev.mjs dev-web init` | 复用开发环境准备，不恢复旧 JSON 初始化 |
-| `node scripts/startup.mjs status --env dev` | `node scripts/dev.mjs dev-web status` 的实例状态部分 | 安装情况另由 status 查询，避免进程存在被当作插件功能正常 |
-| `node scripts/startup.mjs stop --env dev` | `node scripts/dev.mjs dev-web stop` | 只停止身份可验证的自有实例，保留数据 |
-| `node scripts/startup.mjs reset --env dev` | `node scripts/dev.mjs dev-web reset` | 默认预览重置范围，不执行删除 |
-| `node scripts/startup.mjs reset --env dev --yes` | `node scripts/dev.mjs dev-web reset --yes` | 明确确认后才处理受管开发数据，不删除源码或共享 store |
-| `node scripts/startup.mjs --env daily --profile my-web` | 当前仓库无日常脚本启动入口 | 拟新增；使用外部普通 Node DSH 与已有 profile，不恢复旧 daily-launcher，不重置日常数据 |
-| `node scripts/startup.mjs --env daily --profile my-web --patch "<用户显式选择的patch路径>"` | 当前由用户自行启动 DSH 并显式加载 patch，无仓库等价入口 | patch 可重复；不自动加载安装器生成的子目录 patch，不重写用户根 patch |
-| `node scripts/startup.mjs init --env test` | 当前没有手工测试 run 初始化入口 | 拟新建独立手工环境并打印运行 ID，不启动 Web，不复用 last-report 或自动测试现场 |
-| `node scripts/startup.mjs --env test --run "<手工测试运行ID>"` | 当前只有 test runner 内部的一次性启动，无公开等价入口 | 同一运行 ID 与 install/status 配套；test start 缺 ID 报错，不悄悄新建另一个空环境 |
-| `node scripts/startup.mjs stop --env test --run "<手工测试运行ID>"`；`node scripts/startup.mjs reset --env test --run "<手工测试运行ID>" --yes` | 当前无手工 test run 的公开停止／重置入口 | 仅处理明确手工 run 与自有实例，不扫描历史；daily 不支持 init/reset |
-| `node scripts/startup.mjs --env dev --host 127.0.0.1 --port 3081 --timeout 30000` | `node scripts/dev.mjs dev-web --no-open --host 127.0.0.1 --port 3081 --startup-timeout 30000` | timeout 统一命名，默认 30000ms；dev/test 默认 port=0，daily 沿用 DSH 默认；显式端口占用即失败，不抢占或静默换端口 |
-| `node scripts/startup.mjs --env dev --open --browser edge --browser-path "<浏览器路径>"` | `node scripts/dev.mjs dev-web --open --browser edge --browser-path "<浏览器路径>"` | 保留浏览器覆盖；拟默认 browser=default，仅在 open 时有效，browser-path 要求 edge |
-
-首版只支持 loopback Web，不新增后台 daemon、自动 restart、任意 DSH 参数透传或外部进程接管。Ctrl+C 只停自己的实例，跨终端 stop 需要 owner／运行身份吻合，不能按端口或 PID 杀未知进程。手工 test 数据不自动删除，按显式 reset 处理；自动 test run 的清理仍由 test 负责。
-
-#### 2.5.5 status
-
-只读查询目标 profile 的插件安装情况，不负责进程状态或功能验收。插件参数可省略；默认查询 bundle 登记与插件安装记录的并集，不扫描全部普通 npm 依赖，也不再靠仓库源码猜安装清单。
-
-| 重构后接口（拟议） | 重构前接口（当前） | 参数与行为变化 |
-|---|---|---|
-| `node scripts/status.mjs --env daily --profile my-web` | `node scripts/install.mjs status --profile my-web` | 从遍历仓库插件改为目标安装记录；输出实际版本、spec、来源、解析路径、bundle、兼容性及异常 |
-| `node scripts/status.mjs notify-web --env daily --profile my-web` | 当前 status 没有单插件筛选参数 | 拟新增；只查询 notify-web，不要求仓库仍有该插件源码 |
-| `node scripts/status.mjs @mbda9091/notify-web --env daily --profile my-web` | 当前不能直接按已安装包身份独立查询 | 完整包名可用于无源码查询；link manifest 可沿安装引用读取，不等于全仓源码扫描 |
-| `node scripts/status.mjs notify-web --env daily --profile my-web --artifact "<tgz或产物清单路径>"` | `node scripts/install.mjs status --profile my-web --manifest "<产物清单路径>"` | 只比对指定插件，扩展接受单包 tgz；不是运行健康检查 |
-| `node scripts/status.mjs --env dev` | `node scripts/dev.mjs dev-web status` 的安装情况部分 | 与 startup status 分开；前者看安装、后者看实例 |
-| `node scripts/status.mjs notify-web --env test --run "<手工测试运行ID>"` | 当前无手工 test 目标的公开安装查询入口 | 显式查询该手工测试环境，不自动寻找或接管自动测试现场 |
-| `node scripts/status.mjs notify-web --env daily --profile my-web --json` | 当前没有结构化输出模式 | 拟新增；stdout 只输出结构化结果，诊断写 stderr，方便其他脚本消费 |
-
-未安装、断链、缺 bundle、spec 与实际不符要分别显示；runtime loaded、配置已加载、能力正常仍为未确认。不给 artifact 时不猜安装内容应该等于当前仓库版本。“只读”指不修改目标 profile，不承诺脚本自身运行缓存零写入。
-
-#### 2.5.6 ci
-
-独立编排，不重新定义测试层级。必须显式选择一个插件或全仓；本表只定调用与报告范围，不借接口改名减少现有环境检查／必要门禁，也不纳入独立 CI 性能优化草案。
-
-| 重构后接口（拟议） | 重构前接口（当前） | 参数与行为变化 |
-|---|---|---|
-| `node scripts/ci.mjs notify-web` | `node scripts/dev.mjs ci --suite notify-web` | 新默认明确主插件，使用该插件全部已登记适用功能；旧 CI 的环境与其他层级范围较广，非字面等价 |
-| `node scripts/ci.mjs codex-login --suite codex-login --suite codex-quota` | `node scripts/dev.mjs ci --suite codex-login --suite codex-quota` | 功能筛选必须属于主插件；只代表本次选择范围，不冒称所有功能通过 |
-| `node scripts/ci.mjs notify-web --with compaction-count,role-agent` | `node scripts/dev.mjs ci --suite notify-web --integration` | 原 integration 触发全兼容组合；新调用显式指明主插件加其他成员，保留独立 L6 报告 |
-| `node scripts/ci.mjs --all` | 当前全仓 CI 使用 `node scripts/dev.mjs ci --suite "<适用功能ID>" --integration` 等明确功能调用，没有 --all 参数 | 拟新增显式全仓入口，包含公共回归、各插件适用功能及完整适用组合；不能只把旧所选 suite 改名成全量结论 |
-| `node scripts/ci.mjs role-agent --no-l5-reason "无适用L5，执行已登记Host能力契约"` | `node scripts/dev.mjs ci --no-l5-reason "无适用L5，执行已登记Host能力契约"` | 保留可核实的不适用说明；不算通过，也不能借理由跳过已要求的功能契约 |
-| `node scripts/ci.mjs notify-web --keep --browser chromium --timeout 120000` | `node scripts/dev.mjs ci --suite notify-web --keep --test-browser chromium --timeout 120000` | 复用 test 的 keep/browser/browser-path/timeout；timeout 是测试操作上限，不是整套 CI 总时限 |
-| `node scripts/ci.mjs notify-web --pnpm-script "<pnpm脚本路径>"` | `node scripts/dev.mjs ci --suite notify-web --pnpm-script "<pnpm脚本路径>"` | 继续自动发现 pnpm，保留必要显式覆盖；不新增任务注册表／steps／pipeline 参数 |
-
-插件与 `--all` 二选一；`--all` 与 `--with`、`--suite`、`--no-l5-reason` 互斥，避免“全量”被隐式缩小。单插件模式的 suite 与 no-l5-reason 互斥；组合成员和单包报告分开记录。CI 不自动 commit、push、部署或重启用户环境。
-
-**六表之外的维护命令：**catalog 仍是仓库级低频维护，暂保留 `node scripts/dev.mjs catalog [--check] [--output PATH]`，不塞进单插件构建；Git hook 与安全扫描保持原职责。这里是六个业务入口，不声称仓库只能有六个脚本。
-
-**共同失败语义（拟议）：**裸命令／help 显示帮助；缺必填值、未知参数或冲突组合在产品副作用前拒绝，退出码 2；请求范围完成为 0，执行／验收失败为 1，Ctrl+C 为 130。status 可正常报告未安装，指定 artifact 比对不一致则返回 1；无 owner 证据的 stop 拒绝操作。旧全仓命令不静默转发为“默认所有插件”。
-
-当前调用依据：[开发参数分发](<../scripts/src/dev-cli.ts#L60-L143>)、[安装参数分发](<../scripts/src/install-cli.ts#L12-L47>)、[Web 参数与动作](<../scripts/src/commands/web.ts#L17-L48>)、[状态事实来源](<../scripts/src/commands/status.ts#L25-L72>)、[固定包验收](<../test/src/runner/verify-artifacts.ts#L19-L78>)、[L6 成员范围](<../test/src/runner/l6-scenarios.ts#L8-L14>)。具体参数、默认值和新增能力仍待评估；未将用户要求整理表格视为逐项参数批准或实施授权。
-
-## 3. 本轮范围与不做事项
-
-### 本轮包含
-
-- 命令入口、测试实现、安装实现和公共帮助之间的职责与依赖整理。
-- 配套的编译／运行衔接，不能让删除旧编译输出或从非仓库 cwd 启动时失效。
-- 六个业务入口、新旧调用与参数合同；必要的 package scripts、CI、hook 及使用说明迁移。
-- startup 区分日常／开发／手工测试目标；日常启动为本轮新提议，不恢复旧 JSON launcher，不把启动和构建／安装混在一起。
-
-### 本轮不做
-
-- 不改变插件业务、默认配置值、宿主版本或系统包管理设置；daily 的现有目标解析优先级保留。dev/test 的目标选择仅按本文显式规则扩展。
-- 不更换测试框架，不做逐文件影响分析、通用依赖图、增量编译引擎或跨次测试通过缓存。单插件操作隔离不是这些优化的替代名称。
-- CI 的选择范围按六入口重新明确，但不因改名删除环境 all/L4 或必要 suite 门禁，不更改 GitHub job 调度。已有 [CI 轻量化草案](<ci-workflow-optimization-plan.md>) 独立保留；重复产品构建的性能优化不在本轮顺带承诺。
-- 固定包报告、源快照、构建记录与缓存需要适配单插件／显式组合范围；内部 schema 尚未冻结。全仓 commit/dirty 保留追溯，但不能让无关插件变更牵连本插件构建；哈希、契约、失败校验和既有证据保留，不伪造全批次通过。
-- 不增加自动回滚、自动重启或日常部署，不读取和清理旧个人配置／备份。
-- 不把所有大文件都当作必须拆分，也不要求代码必须降到一个任意行数。
-
-## 4. 前提、风险与待确认项
-
-### 必须保留的约束
-
-- **隔离与配置保护：**开发和测试不继承日常目标，外部安装仍要求明确已有 profile；默认配置保留已有和禁用行，必要时备份，不重写根 patch。
-- **路径与目标身份：**保留越界／链接拒绝、源码与 home 隔离、操作前后宿主真实路径复检；迁移到新模块不削弱这些安全边界。
-- **进程与锁：**复用当前文件式子进程输出、超时／中断清理和进程所有权；通用锁机制与测试保留政策分开，但 pack、安装、预览与清理之间的现有互斥保护不能因“测试代码归 test”而丢失。
-- **证据与交付：**固定包测试继续绑定同一批 tarball 和哈希；缺能力、缺报告、跳过、失败或未确认退出不能报通过。普通 install 不被改成必须先做功能验收。
-
-### 待验证前提与代价
-
-- 当前 [repoRoot](<../scripts/src/core/repo.ts#L4-L7>) 与编译目录深度有关，测试也有多套输出目录。需要选定稳定调用和编译方式，不能承诺只改 import 就完成归位。本阶段不预先锁定项目引用、独立包或打包器方案。
-- [test-storage](<../scripts/src/core/test-storage.ts>) 同时涉及锁和测试清理，安装实现也同时服务日常与内部验收。应拆专属政策与中立机制，不能按文件名整块移动或删除。
-- startup 的环境解析、重复启动、中断与自有进程停止须明确；不接管其他进程、不重置日常数据。手工 test run 与自动 runner run 必须区分，不能把失败现场认作可随意重置的手工环境。
-- 日常 link 是否开放、CI 是否仅提供 --all 作为全仓入口、手工测试 init→install→start 流程，以及 dir/tgz 与 link/tgz 两组模式的默认值仍需确认；不能把整理对照表当成这些参数已获批准。
-- 运行逻辑应尽量保持，但位置变化会影响环境测试指纹、内部测试引用及 hook 预编译输出。实施时要验证干净编译和真实生命周期，不能仅依赖类型通过。
-
-### 如何判断方向有效
-
-- 阅读入口时能直接看出调用哪个能力，不必跨 CLI、测试执行器和若干 core 文件猜所有权。
-- 测试业务规则集中在 test；普通安装不需要加载测试策略或读取 test/contracts。
-- 构建／打包仍是可读的普通脚本；已经薄的入口不增加包装层。
-- 从依赖准备好的仓库开始，用户能明确区分单插件 build/install/test、profile 级 startup、安装 status 与组合 ci；startup 不隐式安装，单插件选择不在内部扩大成全仓。
-- 安装／配置／进程／清理安全和既有测试覆盖不退化；复杂度减少体现在重复准备、策略混杂和隐式依赖减少，而不只是文件换位置。
-
-六入口方向与职责收口已由后续讨论确定；当前需要评估的是 §2.5 的具体调用、默认值与冲突规则，而不是重新决定是否按六入口设计。目录、编译加载和内部接口不在本次表格中预先冻结。
-
-## 5. 下一步与当前状态
-
-当前已将接口讨论归入同一份方案：§2.5 按 build、install、test、startup、status、ci 顺序各列一张新旧调用表，重构后在前、重构前在后，使用具体插件名并注明范围差异、参数与新增能力。
-
-下一步先评估表中的参数与开放边界，再补关键依赖、编译／加载、生命周期与失败恢复、缓存／报告作用域及相应验证设计。只有取得实施授权后才修改代码，不另建接替文档。
-
-接口整理阶段只更新本文与导航，未修改 scripts/test/插件代码，未运行构建或功能验收，也未操作日常环境。2026-12-11 用户随后要求“改动整体提交 push”，授权发布本批文档；这不代表参数逐项批准、重构实施授权或功能验收完成，发布结果以本批文档的 Git 历史和远端对账为准。
-
-- v0.1：初步职责方案；未实施。
-- v0.2：按用户要求补四组行为清单；当时仍待方向确认，文档链接／差异检查通过，未执行功能测试。
-- v0.3：根据后续已确认的命令收口方向，按用户要求加入六张“新接口→旧接口”表，并同步纠正此前保留 pack、保留所有旧命令、一次预览组合和全仓缓存不变等已不适用提议；具体参数仍为草案。已核对六类共 67 行映射、新旧列顺序、33 个本地链接／源码行号及差异格式；源码无变化，未运行功能测试。
-
-v0.1/v0.2 曾尝试使用 agy 的 `gemini-4-neon-high` / `high` 润色，但账号资格校验失败（Eligibility check failed），未完成。v0.3 先执行 agy --help 与 agy models 核实参数／模型，在 models 阶段再次遭遇相同资格错误，未进入润色调用，原稿保留；未切换模型或操作账号认证。这不代表重构实施或验收失败。
+| 首次取包 → 不改输入再次取包 | 首次构建并生成候选包；第二次两者都不执行。安装仍核对目标，正式验收仍实测 |
+| 修改业务代码，编译输出变化 | 重编译并更新候选包，核对实际安装字节与新行为 |
+| 只改随包文档 | 不编译插件，候选包包含新文档 |
+| 只改用例或夹具 | 受影响测试重跑，插件不重编译、不重新打包 |
+| 只改无关插件源码 | 当前插件及其依赖不重建；全仓仍能发现无关插件错误 |
+| 改共享库 | 默认级联重建实际消费者。若插件重建后所有入包输入不变，`build` → `pack:stage` 的 `cascade: false` 应使打包跳过；入包内容改变则重新打包 |
+| 删除本地编译输出 | 源码路径恢复或重建有效输出；固定包复验不调用插件构建 |
+
+### 9.4 现有用例如何复用与剪枝
+
+下表按[现有环境清单](<../scripts/src/core/environment-results.ts#L5-L25>)列出主归属，编号省略组名前缀。每个 ID 只列一次，其他场景可引用同一份证据。**28 项 fast 和 14 项 real 是盘点基线，不是必须维持的数量，也不是已验收的结论。** 插件业务断言及 L1–L6 仍按 §5.1 核对，不用环境用例代替。
+
+| 组 | fast → 场景 | real → 场景 | 取舍 |
+|---|---|---|---|
+| CFG | 01、04、06 → A1；02 → A3；03、05 → A4 | — | 保留默认值、真实参数优先级及目标边界；旧参数只测仍有调用方或误写风险的代表项 |
+| TOOL | 01、02、03、05 → A1 | 04 → A1 | 工具定位与依赖归属做静态或快速检查；冷安装只跑一处，不在每条安装路径重做 |
+| DEV | 01、04 → A3；02、05、06 → A7 | 03 → A3 | 链接、重启和数据持久化共用一次真实流程；端口占用、清理越界只测不同处理分支 |
+| TGT | 01、02、03、05、06 → A4 | 04、05-real、06-real → A4 | 拒绝、预览和只读状态优先用快速检查；真实安装、覆盖链接与部分失败各保留独有断言 |
+| ART | 02、03、04 → A5；05 → A7 | 01、02-real、04-real、06 → A5；05-real → A7 | 04-real 与 06 共用一次真实准备。区分源码过期和固定包损坏；按 §6.4 调整旧当前性断言，不把过期源码视作固定包损坏 |
+| ISO | 01、02、06 → A7；04 → A6 | 01-real、02-real、03 → A7；05 → A6 | 生命周期与故障恢复共用现场；宿主隔离、并发端口及报告完整性各验证一次，不按每个功能重复注入 |
+
+**合并的是准备过程，不是不同的断言。** 在 M0 记录原断言、新归属及删除依据。前提、输入、断言和失败结果等价才合并；删除旧入口相关用例前先确认调用方已迁完。若 ID 发生变化，同步更新受信清单、定向选择和 CI 核验，禁止只缩短预期列表让报告通过。
+
+- **移到静态检查或审查**：依赖方向、共享库任务边、pnpm 锁文件声明、输出目录范围、帮助与安装不加载测试、hook 不编译测试。对工具入口只补一次完全权限 DSH 冒烟，不重复普通终端的整套验收。
+- **不列入验收**：受限沙箱、远程或跨工作树缓存、Wireit 内部排序和缓存损坏排列、未支持的插件形态、参数与浏览器和平台的全组合。没有独立风险的失败点不逐层注入。
+- **保留代表性反例**：同版本换包、消费中替换、安装目标变化、误删越界、清理与运行冲突、旧证据冒充本次通过。每类在真正发生副作用的边界验证，不按插件、平台和命令重复展开。
+
+### 9.5 计量和验收记录
+
+主平台在 M0 固定，使用相同工具链、浏览器和等价输入，新旧冷暖各至少三次，比较中位数。要求单插件反馈和全流程机器总时长下降，关键路径不退化。并行任务求和只算机器时间；噪声无法区分时追加样本，不宣称提速。冷暖只调整受控测试产物，不清空系统缓存。
+
+当前尚未建立实施基线。验收时按 A1–A8 回写日期、实现 SHA、对照版本、环境、证据位置及未覆盖范围。独立检出与临时目标不得指向真实用户数据。未执行或受阻不能算通过；同一批证据可引用多处，不重复计为多次执行。
+
+## 10. 决策、实施记录与下一步
+
+- v0.1–v0.3 梳理过职责、行为和六类共 67 条接口映射。可从提交 `2fedac4` 查看当时方案。它是历史盘点，不是兼容承诺，也不是实施清单。
+- v0.4 根据两项职责重新设计：研发优先，用户只需指定插件与 profile，缺少编译产物时自动准备。
+- v0.5（2026-12-15）用户确认验证分流、去重、隔离及解耦方向。§5–9 的具体接口、调度与迁移方式是本次设计，不是已运行行为。
+- v0.6（2026-12-15）按用户提出的逐步累积结果、重跑逐步校验思路，改为各阶段维护自身记录。§6.3–6.5 替代统一字段表，§9 增加增量失效对照；不引入通用缓存服务或修改已交付包。
+- v0.7（2026-12-15）用户选定 Wireit。由它接管可再生任务的增量判断与本地缓存，取代 v0.6 拟自研的输入键和测试命中索引。正式包、用户安装和真实验收不交给缓存。已完成的仅为调研小样，尚未接入仓库。
+- v0.8（2026-12-15）按用户确认的方向，以 A1–A8 真实场景替代 V1–V9 技术专题，补入开发调试与用户安装，明确共用证据和剪枝条件。仅更新验收设计，未删除测试或改变 CI。
+
+### M0 基线（2026-12-15）
+
+- 对照版本为文首完整 SHA。Linux x86_64（WSL2），Node 26.15.0、pnpm 11.28.5、TypeScript 7.0.2、DSH 0.3.0-rc.2，主平台计时使用普通 Node 与 Playwright Chromium。在仓库外以 `git clone --no-hardlinks` 创建独立副本，冻结安装后计时；不修改用户 profile，不清空系统 store。
+- 当前 L1–L3 共 49 个测试文件：公共 13/1/18；插件 17 个（notify-web 12、codex-login 2、compaction-count 1、role-agent 2）。另有 11 个环境测试文件；§9.4 的 42 项与现有注册、测试定义逐一相符。保留原始断言，M0 未删测试。脚本入口的专门回归允许调用命令，测试编排中 CI 的 3 处和 L5、L6 各 1 处私有命令导入需要解耦。
+- §8 的三项为静态执行路径基线。性能比较分开记录本机完整 CI 与 Actions 多任务总量；不把本机串行耗时冒充远端等待时间。当前环境没有 macOS 执行器，未取得该平台同版运行结果及远端分支保护信息。该缺口保留至 A6，不用 Linux 代替。
+- `node scripts/dev.mjs test --only l1,l3`（旧版最接近插件快速反馈的入口）：三个独立副本各连续两次，冷态 55.638 / 57.515 / 55.592 秒，暖态 58.514 / 57.267 / 56.094 秒；中位数 55.638 / 57.267 秒。每次 48 文件、478 通过、0 失败、1 个 Node shim 平台用例跳过。旧入口含无关用例，后续须同时报告范围差异与等范围回归；部分采样与独立 CI 重叠，不据此单独判定性能通过。
+- `test-env --suite fast` 28/28 通过（`run-ausehw`）。首次旧版完整 CI（`run-GVd6PJ`）在系统临时目录检出，环境阶段 40/42，ART-04-real 与 ART-06 的真实 PTC 子进程无法加载工作区内实际存在的模块。普通代码目录的同版独立检出单跑 ART-04-real 通过（`run-3mF9Uc`）。失败样本不计时；完整 CI 冷暖测量改在普通代码目录隔离副本进行，结果待补。M0 不修改执行路径。

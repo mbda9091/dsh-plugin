@@ -36,7 +36,7 @@
 
 ## 当前独立调整
 
-- [scripts 职责收敛与轻量重构](<scripts-refactoring-plan.md>)：v0.3 接口草案，六入口方向已确认，参数仍待评估，未实施。§2.5 按 build/install/test/startup/status/ci 各列一张新旧调用对照表，新接口在前、旧接口在后；插件操作以单插件为单位，测试与固定包验收收口，独立 pack/check-targets/dev-install/dev-web 并入对应能力。保持普通脚本，CI 性能优化独立处理。
+- [scripts 重构：研发自动化与用户安装](<scripts-refactoring-plan.md>)：实施中，已选定 Wireit。§6.3–6.5 说明增量复用；§9 列出 A1–A8 使用场景、用例归属与基线，§10 跟踪分阶段实施和验收。
 
 - [已下线配置系统清理](<legacy-configuration-cleanup.md>)：2026-12-10 已完成，清理实现 `08ba3b8` 已推送；旧初始化、迁移、命名目标管理及静态 schema/example 已删除，现用安全检查和用户数据保留。Linux 类型/构建、L1–L3（509 通过、1 项平台跳过）、fast 28 项、真实 L4 11 步及独立审查通过；完整 CI/L5/L6 未执行。
 
