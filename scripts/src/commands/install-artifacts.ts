@@ -89,7 +89,7 @@ async function deliver(options: InstallOptions, context: CommandContext, direct:
     if (options.archiveRoot && !isAbsolute(options.archiveRoot)) throw new Error('--archive-root must be absolute')
     const archiveRoot = options.archiveRoot ? resolve(options.archiveRoot) : undefined
     if (archiveRoot) archiveLocation(context.root, initial.target.home, archiveRoot)
-    const set = loadArtifacts(context.root, options.manifest), target = resolveTarget(initial.target)
+    const set = loadArtifacts(context.root, options.manifest, false), target = resolveTarget(initial.target)
     const names = options.only?.split(',')
     if (names && (!names.length || new Set(names).size !== names.length || names.some(name => !set.packages.has(name)))) throw new Error('--only must contain unique package names from the manifest')
     const selected = set.manifest.packages.filter(p => names ? names.includes(p.name) : isTargetCompatible(p, target))

@@ -34,13 +34,15 @@ export function discoverPnpmScript(env: NodeJS.ProcessEnv, root = process.cwd())
     // repository's packageManager; no cache scanning, downloading or auto-pinning.
     let reported: string
     try {
-      const result = runToTemporaryFiles(root, process.execPath, [actual, 'exec', process.execPath, '-p', 'process.env.npm_execpath'], {
+      const result = runToTemporaryFiles(root, process.execPath, [actual, 'exec', process.execPath, '-p', '"pnpm-entry:" + process.env.npm_execpath'], {
         cwd: root, env: { ...env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
           COREPACK_DEFAULT_TO_LATEST: '0', COREPACK_ENABLE_PROJECT_SPEC: '1', COREPACK_ENABLE_STRICT: '1', COREPACK_ENV_FILE: '0' },
         timeoutMs: 15000,
       })
       if (result.status !== 0 || result.timedOut) throw new Error('Corepack probe failed')
-      reported = result.stdout.trim()
+      // First-run pnpm notices may share stdout. Only accept one tagged probe result.
+      const entries = result.stdout.split(/\r?\n/).filter(line => line.startsWith('pnpm-entry:'))
+      reported = entries.length === 1 ? entries[0]!.slice('pnpm-entry:'.length) : ''
     } catch { throw new Error('cannot resolve prepared pnpm through Corepack; prepare the repository packageManager version first (automatic download disabled)') }
     if (!isAbsolute(reported) || /[\0\r\n]/.test(reported) || !/[/\\]pnpm\.(?:cjs|mjs)$/.test(reported)) {
       throw new Error('Corepack pnpm returned an invalid package entry')

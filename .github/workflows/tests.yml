@@ -10,50 +10,33 @@ permissions:
   contents: read
 
 jobs:
+  # Preserve the existing required check names until branch protection is known.
+  # Both suites run inside test; a skipped, failed or cancelled matrix cannot pass.
   environment-fast:
+    needs: test
+    if: always()
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.15.0'
-      - uses: ./.github/actions/security-prerequisites
-      - run: npm install --global pnpm@11.28.5
-      - run: pnpm install --frozen-lockfile
-      # No personal config, real DSH, browser, or plugin build. DEV/ISO use owned local servers.
-      - run: node scripts/dev.mjs test-env --suite fast
+      - name: Require full CI including fast environment evidence
+        run: test '${{ needs.test.result }}' = success
 
   environment-real:
+    needs: test
+    if: always()
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      DSH_E2E_BROWSER: chromium
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.15.0'
-      - uses: ./.github/actions/security-prerequisites
-      - run: npm install --global pnpm@11.28.5
-      - run: pnpm install --frozen-lockfile
-      - run: node node_modules/playwright-core/cli.js install --with-deps chromium
-      # Real suite exports clean source, freezes again in a fresh store/home,
-      # probes public DSH/internal pnpm and a real tgz. DEV also verifies persistent
-      # Web lifecycle, source links, revised code loading and safe reset in a fixture.
-      # ISO covers isolation; ART exercises fixed tarballs and real L4/L5 evidence.
-      - run: node scripts/dev.mjs test-env --suite real
+      - name: Require full CI including real environment evidence
+        run: test '${{ needs.test.result }}' = success
 
   test:
     strategy:
@@ -80,6 +63,6 @@ jobs:
       - name: Install matching Chromium
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Environment evidence, type check, L1-L4, selected L5 and shared L6
-        run: node scripts/dev.mjs ci --suite notify-web --suite codex-login --suite codex-quota --integration --keep
+        run: node scripts/dev.mjs ci --suite notify-web --suite codex-login --suite codex-quota --integration
       # Raw logs, screenshots and traces stay on the ephemeral runner. They may
       # contain temporary launch/auth tokens and are not uploaded as artifacts.

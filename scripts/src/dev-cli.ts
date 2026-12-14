@@ -81,6 +81,11 @@ async function dispatch(argv: string[]): Promise<number> {
         return await runBuild({ check: values.check }, settings(values))
       }
       case 'pack': {
+        if (rest[0] === 'plugin') {
+          const { values, positionals } = parseArgs({ args: rest.slice(1), allowPositionals: true, options: TOOL_OPTIONS })
+          if (positionals.length !== 1) throw new Error('pack plugin requires one plugin id')
+          return await runPack({ plugins: [requirePlugin(repoRoot, positionals[0]!)], skipBuild: false }, settings(values))
+        }
         const { values } = parseArgs({ args: rest, options: { ...TOOL_OPTIONS, 'skip-build': { type: 'boolean', default: false } } })
         return await runPack({ skipBuild: values['skip-build'] }, settings(values))
       }
@@ -120,7 +125,7 @@ async function dispatch(argv: string[]): Promise<number> {
         keepEnvironmentPaths(repoRoot, [values.manifest])
         const release = values.manifest ? artifactLock(context.root) : () => {}
         try {
-          const artifacts = values.manifest ? loadArtifacts(context.root, values.manifest) : undefined
+          const artifacts = values.manifest ? loadArtifacts(context.root, values.manifest, false) : undefined
           return await runL6({ keep: values.keep, timeoutMs: context.config.test.timeoutMs, ...(artifacts ? { artifacts } : {}) }, context)
         } finally { release() }
       }
@@ -148,7 +153,7 @@ async function dispatch(argv: string[]): Promise<number> {
         if (command === 'ci') return await runCi({ ...options, suites, integration: values.integration === true, ...(typeof values['no-l5-reason'] === 'string' ? {noL5Reason:values['no-l5-reason']} : {}) }, context)
         const release = values.manifest ? artifactLock(context.root) : () => {}
         try {
-          const artifacts = typeof values.manifest === 'string' ? loadArtifacts(context.root, values.manifest) : undefined
+          const artifacts = typeof values.manifest === 'string' ? loadArtifacts(context.root, values.manifest, false) : undefined
           if (command === 'l5') return await runL5({ ...options, suites, ...(artifacts ? { artifacts } : {}) }, context)
           return await runL4({ ...options, ...(artifacts ? { artifacts } : {}), home: typeof values.home === 'string' ? values.home : undefined, skipTarball: values['skip-tarball'] === true }, context)
         } finally { release() }

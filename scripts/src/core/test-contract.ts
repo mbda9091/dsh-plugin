@@ -27,6 +27,7 @@ export type EnvironmentTask = (suite: string, keep: boolean, pnpmScript?: string
   onReport?: (path: string) => void, browser?: { browser?: string | undefined; browserPath?: string | null | undefined }) => Promise<number>
 export interface CiTasks {
   runBuild: BuildTask
+  prepareCiArtifacts: (settings: CommandContext) => Promise<ArtifactSet>
   runTest: (input: TestOptions, settings: CommandContext) => Promise<number>
   runTestEnv: EnvironmentTask
 }

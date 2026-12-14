@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/compaction-count",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "Read-only completed compaction count beside the Web conversation composer",
@@ -24,8 +24,16 @@
     "profile.defaults.patch.yml",
     "README.md"
   ],
-  "scripts": { "build": "wireit", "check": "wireit", "test:fast": "wireit" },
+  "scripts": { "build": "wireit", "check": "wireit", "test:fast": "wireit", "pack:stage": "wireit" },
   "wireit": {
+    "pack:stage": {
+      "command": "node ../../scripts/.build/package-work.js pack:stage",
+      "dependencies": [{ "script": "build", "cascade": false }],
+      "files": ["lib/**", "locale/**", "package.json", "cordis.patch.yml", "profile.defaults.patch.yml", "icon.svg", "README.md", "LICENSE", "../../LICENSE", "../../package.json", "../../pnpm-workspace.yaml", "../../scripts/src/package-work.ts", "../../scripts/src/core/**", "../../scripts/tsconfig.json"],
+      "env": { "PLUGIN_PACK_CONFIG": { "external": true } },
+      "output": [".pack-stage/**"],
+      "packageLocks": ["pnpm-lock.yaml"]
+    },
     "test:fast": {
       "command": "node ../../test/.runtime/runner/plugin-quick.js",
       "dependencies": ["build"],

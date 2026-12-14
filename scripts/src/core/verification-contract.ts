@@ -125,6 +125,19 @@ export function scopedPackageCoverage(set: ArtifactSet, target: Target, host: st
       reason: passed ? 'package contracts, L4 and all required package features' : 'not executed for target/platform or required features omitted' }
   })))
 }
+/** Bind the persisted L5 report and the actual installation to the selected package bytes. */
+export function assertFixedL5Report(set: ArtifactSet, report: unknown, ids: string[], startedAfter: string, target: Target): asserts report is L5Report {
+  assertL5Report(report, ids, startedAfter)
+  if (report.manifestSha256 !== set.hash) throw new Error('L5 manifest hash mismatch')
+  for (const suite of report.suites) {
+    const owner = set.manifest.packages.find(p => p.name === suite.owner && p.surfaces.includes(target.surface) && p.platforms.includes(target.platform))
+    if (!owner || owner.sha256 !== suite.ownerSha256 || owner.version !== suite.ownerVersion) throw new Error('L5 owner hash/version mismatch')
+    if (!suite.report.steps.some(s => s.name === 'package-contracts' && s.detail?.includes(set.hash))) throw new Error('L5 contract evidence is not bound to manifest')
+    const install = suite.report.steps.find(s => s.name === 'install-owner')
+    const hashes: unknown = JSON.parse(install?.detail ?? 'null')
+    if (!Array.isArray(hashes) || hashes.length !== 1 || !isRecord(hashes[0]) || hashes[0].name !== owner.name || hashes[0].sha256 !== owner.sha256 || typeof hashes[0].actual !== 'string') throw new Error('L5 owner installation hash mismatch')
+  }
+}
 function validateScopedVerification(set: ArtifactSet, value: Record<string, unknown>, target: Target, host: string, names: readonly string[]): asserts value is Record<string, unknown> & ScopedVerification {
   if (value.status !== 'passed' || value.batch !== set.manifest.batch || value.manifestSha256 !== set.hash || value.sourceSha256 !== set.manifest.source.sha256
     || typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.finishedAt)) || value.finishedAt < value.startedAt
@@ -141,16 +154,7 @@ function validateScopedVerification(set: ArtifactSet, value: Record<string, unkn
   if (value.contracts.length !== set.manifest.packages.length || set.manifest.packages.some(p => (value.contracts as unknown[]).filter(v => isRecord(v) && v.name === p.name && v.sha256 === p.sha256 && v.status === 'passed').length !== 1)) throw new Error('incomplete package contracts')
   validateArtifactReport(value.functions.l4, 'l4', set, value.startedAt)
   if (ids.length) {
-    assertL5Report(value.functions.l5, ids, value.startedAt)
-    if (value.functions.l5.manifestSha256 !== set.hash) throw new Error('L5 manifest hash mismatch')
-    for (const suite of value.functions.l5.suites) {
-      const owner = applicable.find(p => p.name === suite.owner)
-      if (!owner || owner.sha256 !== suite.ownerSha256 || owner.version !== suite.ownerVersion) throw new Error('L5 owner hash/version mismatch')
-      if (!suite.report.steps.some(s => s.name === 'package-contracts' && s.detail?.includes(set.hash))) throw new Error('L5 contract evidence is not bound to manifest')
-      const install = suite.report.steps.find(s => s.name === 'install-owner')
-      const hashes: unknown = JSON.parse(install?.detail ?? 'null')
-      if (!Array.isArray(hashes) || hashes.length !== 1 || !isRecord(hashes[0]) || hashes[0].name !== owner.name || hashes[0].sha256 !== owner.sha256 || typeof hashes[0].actual !== 'string') throw new Error('L5 owner installation hash mismatch')
-    }
+    assertFixedL5Report(set, value.functions.l5, ids, value.startedAt, target)
   } else if (value.functions.l5 !== undefined) throw new Error('unrequested L5 evidence')
   const summaries = [value.functions.l4, value.functions.l5].flatMap(r => r ? [{ kind: r.kind, cleanup: r.cleanup, steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] }] : [])
   if (JSON.stringify(value.environment) !== JSON.stringify(summaries)) throw new Error('incomplete scoped environment evidence')

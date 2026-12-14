@@ -46,6 +46,7 @@ export async function main(argv: string[]): Promise<number> {
         ? await runProfileInstall({ only: values.only, rebuild: values.rebuild ?? false, dryRun: values['dry-run'] ?? false, archiveRoot: values['archive-root'] }, context)
         : runStatus({ manifest: values.manifest }, context)
     }
-    return usesEnvironmentPaths(repoRoot, paths) ? (await withTestWorkLock(repoRoot, 'test', action))! : await action()
+    return (command === 'install' && !values['dry-run']) || usesEnvironmentPaths(repoRoot, paths)
+      ? (await withTestWorkLock(repoRoot, 'test', action))! : await action()
   } catch (error) { console.error(`error: ${errorMessage(error)}`); return 1 }
 }

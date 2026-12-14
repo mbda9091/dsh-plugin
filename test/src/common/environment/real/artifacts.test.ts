@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path'
 import { environmentCase, environmentTest as it, sourceRoot } from '../../harness/environment.js'
 import type { fixture } from '../../harness/environment.js'
 import { prepareIsolation } from '../../harness/isolation.js'
-import { runBuild } from "../../../../../scripts/.build/commands/build.js"
+import { runPackageTask } from '../../../../../scripts/.build/core/package-task.js'
+import { requirePlugin } from '../../../../../scripts/.build/core/plugins.js'
 import { runPack } from "../../../../../scripts/.build/commands/pack.js"
 import { runL4 } from "../../../../../scripts/.build/commands/l4.js"
 import { runVerifyArtifacts } from "../../../../../scripts/.build/commands/verify-artifacts.js"
@@ -22,7 +23,7 @@ import { beginBuild, completeBuild } from "../../../../../scripts/.build/core/bu
 let built: Promise<number> | undefined
 async function prepare(f: ReturnType<typeof fixture>) {
   prepareIsolation(f, true)
-  built ??= runBuild({ check: false }, loadCommandContext({ pnpmScript: process.env.DSH_ENV_TEST_PNPM }, sourceRoot, { ...process.env }, 'test'))
+  built ??= runPackageTask(requirePlugin(sourceRoot, 'notify-web'), 'build', loadCommandContext({ pnpmScript: process.env.DSH_ENV_TEST_PNPM }, sourceRoot, { ...process.env }, 'test'))
   assert.equal(await built, 0)
   for (const path of ['package.json', 'lib', 'locale', 'icon.svg', 'cordis.patch.yml', 'profile.defaults.patch.yml', 'README.md']) cpSync(join(sourceRoot, 'plugins', 'notify-web', path), join(f.root, 'plugins', 'notify-web', path), { recursive: true })
   const settings = loadCommandContext({
@@ -59,11 +60,23 @@ it('ART-02-real replaced same-version bytes fail before any profile creation', {
   assert.equal(existsSync(join(f.root, '.tmp/l5')), false)
 }, false))
 
-it('ART-04-real real Web acceptance explicitly refuses desktop other platform and untested host', { timeout: 360_000 }, () => environmentCase('ART-04-real', async f => {
+// A single process-local acceptance per worker. Consume all fixture files before its owner cleans up.
+let accepted: ReturnType<typeof acceptNotify> | undefined
+async function acceptNotify(f: ReturnType<typeof fixture>) {
   const { settings, set, manifest } = await prepare(f)
   assert.equal(await runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings), 0)
   const target = resolveTarget({ surface: 'web' }), record = readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
   for (const [scope, host] of [[{ ...target, surface: 'desktop' as const }, workspaceDshVersion], [{ ...target, platform: target.platform === 'windows' ? 'mac' as const : 'windows' as const }, workspaceDshVersion], [target, '0.2.2']] as const) assert.throws(() => validateVerification(set, record, scope, host, ['@mbda9091/notify-web']))
+  const path = verificationPath(set, target.platform)
+  rmSync(join(f.root, '.tmp'), { recursive: true })
+  assert.ok(existsSync(path)); readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
+  return { manifest: set.manifest, record }
+}
+
+it('ART-04-real real Web acceptance explicitly refuses desktop other platform and untested host', { timeout: 360_000 }, () => environmentCase('ART-04-real', async f => {
+  const { record } = await (accepted ??= acceptNotify(f))
+  assert.equal(record.status, 'passed')
+  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'ART-04-real-details.json'), JSON.stringify({ batch: record.batch, manifestSha256: record.manifestSha256 }))
 }, false))
 
 it('ART-05-real competing packs serialize unique batches and replacement during real consumption fails', { timeout: 240_000 }, () => environmentCase('ART-05-real', async f => {
@@ -89,13 +102,8 @@ it('ART-05-real competing packs serialize unique batches and replacement during 
 }, false))
 
 it('ART-06 actual notify-web package contracts L4 L5 and durable evidence share the same hashes', { timeout: 360_000 }, () => environmentCase('ART-06', async f => {
-  const { settings, set, manifest } = await prepare(f)
-  assert.equal(await runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings), 0)
-  const target = resolveTarget({ surface: 'web' }), path = verificationPath(set, target.platform)
-  const record = readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
+  const { manifest, record } = await (accepted ??= acceptNotify(f))
   assert.equal(record.functions.l4?.ok, true); assert.equal(record.functions.l5?.ok, true)
   assert.equal(record.environment.length, 2)
-  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'ART-06-details.json'), JSON.stringify({ manifest: set.manifest, record }, null, 2))
-  rmSync(join(f.root, '.tmp'), { recursive: true })
-  assert.ok(existsSync(path)); readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
+  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'ART-06-details.json'), JSON.stringify({ manifest, record }, null, 2))
 }, false))

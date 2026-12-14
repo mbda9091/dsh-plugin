@@ -4,6 +4,7 @@ import { expectedNodeVersion } from '../../../../scripts/.build/core/toolchain.j
 import { compatibleIntegrationMembers } from '../../../../scripts/.build/core/l6-contract.js'
 import { resolveTarget } from '../../../../scripts/.build/core/targets.js'
 import { l5ReportFixture } from '../harness/l5-report.js'
+import { packageFixture, tarball } from '../harness/artifacts.js'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -73,19 +74,34 @@ function report(root: string, kind: 'ci' | 'l5'): Report {
   return latest
 }
 
-for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'missing-l5', 'corrupt-l5', 'integration', 'missing-l6', 'corrupt-l6', 'no-l5', 'fixed-l5', 'platform-l5', 'version-l5', 'node-l5', 'owner-hash-l5'] as const) {
+for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'wrong-checkout', 'prepare', 'wrong-owner', 'missing-l5', 'corrupt-l5', 'integration', 'missing-l6', 'corrupt-l6', 'batch-l6', 'no-l5', 'batch-l5', 'platform-l5', 'version-l5', 'node-l5', 'owner-hash-l5', 'install-hash-l5', 'replace'] as const) {
   it(`L3 local CI: ${failure} preserves stage order, fail-fast and reports`, () => {
     const root = fixture()
-    const integration = ['integration', 'missing-l6', 'corrupt-l6'].includes(failure)
+    const integration = failure === 'integration' || failure.endsWith('-l6')
     try {
+      installStubHost(root)
+      write(root, 'node_modules/typescript/package.json', '{"version":"fixture"}')
+      const members = compatibleIntegrationMembers(resolveTarget({surface:'web'}),root)
+      const owner = members[0]!
+      const { manifest, files } = packageFixture()
+      files['package.json'] = JSON.stringify({ ...manifest, name: owner.name, version: failure === 'wrong-owner' ? '0.0.1' : owner.version,
+        exports: { ...manifest.exports, './client': './client.js' }, dsh: { ...manifest.dsh, client: { platform: 'web' } } })
+      files['client.js'] = '// fixture'
+      files['cordis.patch.yml'] = `- insert:\n    - id: notify-web\n      name: '${owner.name}'\n`
+      writeFileSync(join(root, 'owner.tgz'), tarball(files))
       if (integration) {
-        installStubHost(root)
-        const members=compatibleIntegrationMembers(resolveTarget({surface:'web'}),root)
         write(root, 'test/.runtime/runner/l6.js', `
           import {appendFileSync,mkdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';
           export async function runL6(options,context,onReport){
             appendFileSync(process.env.TEST_TRACE,JSON.stringify({name:'l6',options})+'\\n');
             const report=${JSON.stringify(l6ReportFixture(root,members))};
+            const set = options.artifacts;
+            report.manifestSha256 = ${failure === 'batch-l6' ? "'wrong'" : 'set.hash'};
+            report.members[0].sha256 = set.manifest.packages[0].sha256;
+            for (const step of report.lifecycle.steps) {
+              if (step.name === 'build') { step.name = 'package-contracts'; step.detail = set.hash; }
+              if (step.name === 'install-all') step.detail = JSON.stringify([{...report.members[0], actual: 'fixed-copy'}]);
+            }
             report.startedAt=new Date().toISOString();report.finishedAt=report.startedAt;report.lifecycle.startedAt=report.startedAt;report.lifecycle.finishedAt=report.startedAt;
             mkdirSync(report.runDir,{recursive:true});
             ${failure==='missing-l6'?'':`writeFileSync(join(report.runDir,'report.json'),${failure==='corrupt-l6'?"'{}'":'JSON.stringify(report)'});`}
@@ -105,8 +121,14 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
             ${failure === 'throw' && name === 'l4' ? "throw new Error('failed http://127.0.0.1/?token=secret-test-token');" : ''}
             if ('${name}' === 'l5') {
               const report = ${JSON.stringify(l5ReportFixture(root))};
-              report.suites[0].ownerVersion=${JSON.stringify(JSON.parse(readFileSync(join(repoRoot,'plugins/notify-web/package.json'),'utf8')).version)};
-              ${failure==='fixed-l5'?"report.manifestSha256='wrong-source';for(const s of report.suites)for(const step of s.report.steps)if(step.name==='build')step.name='package-contracts';":''}
+              const set = options.artifacts, pkg = set.manifest.packages[0], suite = report.suites[0];
+              report.manifestSha256 = ${failure === 'batch-l5' ? "'wrong'" : 'set.hash'};
+              suite.ownerVersion = pkg.version;
+              suite.ownerSha256 = pkg.sha256;
+              for (const step of suite.report.steps) {
+                if (step.name === 'build') { step.name = 'package-contracts'; step.detail = set.hash; }
+                if (step.name === 'install-owner') step.detail = JSON.stringify([{name: pkg.name, sha256: ${failure === 'install-hash-l5' ? "'wrong'" : 'pkg.sha256'}, actual: 'fixed-copy'}]);
+              }
               ${failure==='version-l5'?"report.suites[0].ownerVersion='wrong-version';":''}
               ${failure==='platform-l5'?"report.platform='wrong-platform';for(const s of report.suites)s.report.platform='wrong-platform';":''}
               ${failure==='node-l5'?"report.node='v24.0.0';for(const s of report.suites)s.report.node=report.node;":''}
@@ -114,6 +136,7 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
               report.startedAt = new Date().toISOString(); report.finishedAt = report.startedAt;
               for(const suite of report.suites) { suite.report.startedAt = report.startedAt; suite.report.finishedAt = report.startedAt; }
               const fs = await import('node:fs'), path=await import('node:path');fs.mkdirSync(report.runDir,{recursive:true});
+              ${failure === 'replace' ? "fs.writeFileSync(path.join(path.dirname(set.path), pkg.path), 'replaced')" : ''}
               ${failure === 'missing-l5' ? '' : failure === 'corrupt-l5' ? "fs.writeFileSync(path.join(report.runDir,'report.json'),'{}');" : "fs.writeFileSync(path.join(report.runDir,'report.json'),JSON.stringify(report));"}onReport(report); return 0;
             }
             if(onReport) {
@@ -131,13 +154,15 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
         import {writeFileSync,mkdirSync} from 'node:fs'; import {join} from 'node:path';
         import {repoRoot} from '../core/repo.js'; import {environmentIds} from '../core/environment-results.js';
         export async function runTestEnv(suite,keep,pnpm,only,onReport) {
-          const root=join(repoRoot,'.tmp','env');mkdirSync(root,{recursive:true});
+          const root=join(repoRoot,'.tmp','environment-tests');mkdirSync(root,{recursive:true});
           const ids=environmentIds('all');
           const results=ids.map(id=>({id,status:'pass',evidence:id+'.json'}));
           for(const id of ids)writeFileSync(join(root,id+'.json'),JSON.stringify({id,passed:true,cleanup:'retained --keep'}));
           ${failure === 'partial' ? 'results.pop();' : ''}
           ${failure === 'skip' ? "results[0].status='skip';" : ''}
-          const path=join(root,'report.json');writeFileSync(path,JSON.stringify({status:'passed',started:new Date().toISOString(),results}));
+          const now=new Date().toISOString();
+          const path=join(root,'report.json');writeFileSync(path,JSON.stringify({status:'passed',suite,started:now,ended:now,results,
+            node:process.version,typescript:'fixture',platform:process.platform,commit:${failure === 'wrong-checkout' ? "'wrong'" : 'null'},dirty:'no git metadata'}));
           ${failure === 'missing' ? '' : 'onReport(path);'}
           return 0;
         }
@@ -147,25 +172,43 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
         import { runBuild } from './scripts/.build/commands/build.js';
         import { runTest } from './scripts/.build/commands/test.js';
         import { runTestEnv } from './scripts/.build/commands/test-env.js';
-        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, ${failure === 'no-l5' ? "noL5Reason:'Host-only orchestration change'" : "suites:['notify-web']"},integration:${integration} }, undefined, {runBuild,runTest,runTestEnv});
+        import {appendFileSync,copyFileSync} from 'node:fs'; import {join} from 'node:path';
+        import {sourceState,describeArtifact,newBatch,publishManifest,loadArtifacts} from './scripts/.build/core/artifacts.js';
+        async function prepareCiArtifacts({root}) {
+          appendFileSync(process.env.TEST_TRACE,JSON.stringify({name:'prepare-artifacts'})+'\\n');
+          ${failure === 'prepare' ? "throw new Error('preparation failed')" : ''}
+          const {batch,directory}=newBatch(root), file='owner.tgz';
+          copyFileSync(join(root,file),join(directory,file));
+          const path=publishManifest(root,{version:2,scope:'all',batch,createdAt:new Date().toISOString(),source:sourceState(root),fingerprint:{},
+            tools:{node:process.version,pnpm:'11.28.5',dsh:${JSON.stringify(workspaceDshVersion)}},packages:[describeArtifact(join(directory,file),file)]});
+          return loadArtifacts(root,path);
+        }
+        process.exitCode = await runCi({ keep: true, timeoutMs: 1234, ${failure === 'no-l5' ? "noL5Reason:'Host-only orchestration change'" : "suites:['notify-web']"},integration:${integration} }, undefined, {runBuild,prepareCiArtifacts,runTest,runTestEnv});
       `)
       const result = runToFiles(process.execPath, [join(root, 'entry.mjs')], {
-        env: { ...process.env, DSH_PNPM: join(root, 'pnpm/bin/pnpm.cjs'), TEST_TRACE: join(root, 'trace.jsonl') }, timeoutMs: 10_000,
-        stdoutPath: join(root, 'out.log'), stderrPath: join(root, 'err.log'),
+        env: { ...process.env, DSH_PNPM: join(root, 'pnpm/bin/pnpm.cjs'), TEST_TRACE: join(root, '.trace.jsonl') }, timeoutMs: 10_000,
+        stdoutPath: join(root, '.out.log'), stderrPath: join(root, '.err.log'),
       })
       assert.equal(result.status, ['none','integration','no-l5'].includes(failure) ? 0 : failure === 'exit' ? 7 : 1, result.stderr)
       const latest = report(root, 'ci')
-      const names = ['environment', 'type-check', 'l1-l3', 'l4', 'l5', ...(integration?['l6']:[])].slice(0, integration?6:['none', 'no-l5', 'missing-l5', 'corrupt-l5','fixed-l5','platform-l5','version-l5','node-l5','owner-hash-l5'].includes(failure) ? 5 : failure === 'exit' ? 3 : failure === 'throw' ? 4 : 1)
+      const stages = ['environment', 'type-check', 'prepare-artifacts', 'l1-l3', 'l4', 'l5', 'l6']
+      const last = ['missing', 'partial', 'skip', 'wrong-checkout'].includes(failure) ? 'environment'
+        : ['prepare', 'wrong-owner'].includes(failure) ? 'prepare-artifacts'
+        : failure === 'exit' ? 'l1-l3' : failure === 'throw' ? 'l4' : integration ? 'l6' : 'l5'
+      const names = stages.slice(0, stages.indexOf(last) + 1)
       assert.equal(latest.ok, ['none','integration','no-l5'].includes(failure))
-      assert.deepEqual(latest.steps.map(step => step.name), names)
-      const calls = (existsSync(join(root, 'trace.jsonl')) ? readFileSync(join(root, 'trace.jsonl'), 'utf8').trim() : '').split('\n').filter(Boolean)
+      assert.deepEqual(latest.steps.map(step => step.name), names, result.stderr)
+      const calls = (existsSync(join(root, '.trace.jsonl')) ? readFileSync(join(root, '.trace.jsonl'), 'utf8').trim() : '').split('\n').filter(Boolean)
         .map(line => JSON.parse(line) as { name: string; options: Record<string, unknown> })
       assert.deepEqual(calls.map(call => call.name), names.slice(1).filter(name=>!(failure==='no-l5' && name==='l5')), 'later stages must not start after a failure')
       if (calls.length) assert.deepEqual(calls[0]?.options, { check: true })
-      if (calls.length > 1) assert.deepEqual(calls[1]?.options, { kinds: [], build: true })
-      if (failure === 'none') {
-        assert.deepEqual(calls[2]?.options, { keep: true, timeoutMs: 1234, skipTarball: false })
-        assert.deepEqual(calls[3]?.options, { keep: true, timeoutMs: 1234, suites: ['notify-web'] })
+      if (calls.length > 2) assert.deepEqual(calls[2]?.options, { kinds: [], build: false })
+      if (failure === 'none' || failure === 'integration') {
+        assert.deepEqual(calls[3]?.options, { keep: true, timeoutMs: 1234, skipTarball: false })
+        const { artifacts, ...options } = calls[4]!.options
+        assert.deepEqual(options, { keep: true, timeoutMs: 1234, suites: ['notify-web'] })
+        assert.ok(artifacts)
+        if (integration) assert.deepEqual(calls[5]?.options, { keep: true, timeoutMs: 1234, artifacts })
       }
       if (failure === 'no-l5') {
         assert.equal((latest.steps.at(-1) as {status?:string})?.status, 'not-applicable')

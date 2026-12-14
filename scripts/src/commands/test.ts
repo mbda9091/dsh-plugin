@@ -13,7 +13,7 @@ export async function runPluginTest(plugin: Plugin, settings: CommandContext): P
   const id = plugin.dirName
   const request = randomUUID()
   const reuse = runner.canReuseQuick(id)
-  const code = await runPackageTask(plugin, reuse ? 'test:fast' : 'build', settings, request)
+  const code = reuse ? await runPackageTask(plugin, 'test:fast', settings, request) : await runPackageTask(plugin, 'build', settings)
   if (code !== 0) return code
   if (reuse) {
     const source = runner.quickSource(id)

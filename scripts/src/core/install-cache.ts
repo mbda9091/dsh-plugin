@@ -1,31 +1,29 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadArtifacts, sourceState } from './artifacts.js'
-import { assertCurrentBuild } from './build-record.js'
-import { toolFingerprint } from './build-record.js'
-import { safeConfigPath } from './fs-safety.js'
+import { currentPointer, loadArtifacts, type Artifact, type ArtifactSet } from './artifacts.js'
 
-export function installCache(root: string, rebuild = false): { mode: 'reuse-tarball' | 'reuse-build' | 'rebuild'; reason: string; manifest?: string } {
-  if (rebuild) return { mode: 'rebuild', reason: '--rebuild' }
-  const pointerPath = join(root, 'dist/current.json')
-  safeConfigPath(root, pointerPath)
-  if (existsSync(pointerPath)) {
-    const pointer = JSON.parse(readFileSync(pointerPath, 'utf8'))
-    if (pointer.version !== 1 || !/^[a-f\d-]{36}$/.test(pointer.batch) || pointer.manifest !== `batches/${pointer.batch}/manifest.json`) throw new Error('invalid current artifact pointer; use --rebuild')
-    const path = join(root, 'dist', pointer.manifest)
-    if (existsSync(path)) {
-      safeConfigPath(root, path)
-      const manifest = JSON.parse(readFileSync(path, 'utf8'))
-      if (manifest.version !== 1 || manifest.batch !== pointer.batch || !manifest.source || !Array.isArray(manifest.packages)) throw new Error('invalid artifact manifest; use --rebuild')
-      if (JSON.stringify(manifest.source) === JSON.stringify(sourceState(root))
-        && JSON.stringify(manifest.fingerprint) === JSON.stringify(toolFingerprint(root))) {
-        try {
-          loadArtifacts(root, path)
-          return { mode: 'reuse-tarball', reason: 'source, tools and archive hashes match', manifest: path }
-        } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-      }
-    }
+/** Read published bytes, not a source cache. A broken current publication is fatal. */
+export function publishedBatch(root: string, scope: string): ArtifactSet | undefined {
+  const path = currentPointer(root, scope)
+  if (!existsSync(path)) return undefined
+  const pointer = JSON.parse(readFileSync(path, 'utf8'))
+  if (pointer.version !== 1 || !/^[a-f\d-]{36}$/.test(pointer.batch) || pointer.manifest !== `batches/${pointer.batch}/manifest.json`) {
+    throw new Error('invalid current artifact pointer')
   }
-  try { assertCurrentBuild(root); return { mode: 'reuse-build', reason: 'successful build outputs match; no current tarball' } }
-  catch { return { mode: 'rebuild', reason: 'source/tools/outputs changed or no successful build record' } }
+  const set = loadArtifacts(root, join(root, 'dist', pointer.manifest), false)
+  if ((set.manifest.scope ?? 'all') !== scope) throw new Error('published batch has a different scope')
+  return set
+}
+
+/** Compare the selected output, never the unrelated working tree or build generation. */
+export function sameDelivery(previous: ArtifactSet | undefined, packages: readonly Artifact[]): boolean {
+  if (!previous) return false
+  const before = previous.manifest.packages
+  let same = before.length === packages.length
+  for (const item of packages) {
+    const old = before.find(p => p.name === item.name)
+    if (!old || old.version !== item.version) { same = false; continue }
+    if (old.sha256 !== item.sha256) throw new Error(`delivery changed without a version bump: ${item.name}@${item.version}`)
+  }
+  return same
 }

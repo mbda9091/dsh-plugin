@@ -80,12 +80,13 @@ it('TOOL-02 current tool APIs reject wrong versions, entries and unavailable too
   writeFileSync(shim, `
     const assert = require('node:assert/strict');
     assert.equal(process.cwd(), ${JSON.stringify(f.root)});
-    assert.deepEqual(process.argv.slice(2), ['exec', process.execPath, '-p', 'process.env.npm_execpath']);
+    assert.deepEqual(process.argv.slice(2), ['exec', process.execPath, '-p', '"pnpm-entry:" + process.env.npm_execpath']);
     assert.equal(process.env.COREPACK_ENABLE_NETWORK, '0');
     assert.equal(process.env.COREPACK_ENABLE_AUTO_PIN, '0');
     assert.equal(process.env.COREPACK_ENABLE_PROJECT_SPEC, '1');
     assert.equal(process.env.COREPACK_ENV_FILE, '0');
-    console.log(${JSON.stringify(moduleEntry)});
+    console.log('first run notice');
+    console.log('pnpm-entry:' + ${JSON.stringify(moduleEntry)});
   `)
   const corepackEnv = { PATH: corepackPrefix, COREPACK_ENABLE_NETWORK: '1', COREPACK_ENABLE_PROJECT_SPEC: '0' }
   const context = () => ({ ...loadCommandContext({}, f.root, corepackEnv), env: corepackEnv })
@@ -94,7 +95,7 @@ it('TOOL-02 current tool APIs reject wrong versions, entries and unavailable too
   writeFileSync(manifest, JSON.stringify({ name: 'pnpm', version: '10.0.0' }))
   assert.throws(() => configuredPnpm(context()), /does not match/)
   writeFileSync(manifest, JSON.stringify({ name: 'pnpm', version: '11.28.5' }))
-  writeFileSync(shim, 'console.log("relative/pnpm.mjs")')
+  writeFileSync(shim, 'console.log("pnpm-entry:relative/pnpm.mjs")')
   assert.throws(() => configuredPnpm(context()), /invalid package entry/)
   writeFileSync(shim, 'process.exit(1)')
   assert.throws(() => assertFileOnlyProbe(() => configuredPnpm(context())), /automatic download disabled/)

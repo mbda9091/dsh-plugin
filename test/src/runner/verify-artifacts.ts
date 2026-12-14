@@ -19,7 +19,7 @@ import type { HostCapabilityCheck } from '../../../scripts/.build/core/test-cont
 export async function runVerifyArtifacts(input: { manifest: string; keep: boolean; check?: boolean; suites?: readonly string[]; integration?: boolean }, settings: CommandContext, hostCapabilityCheck?: HostCapabilityCheck): Promise<number> {
   const release = artifactLock(settings.root)
   try {
-    const artifacts = loadArtifacts(settings.root, input.manifest), target = resolveTarget({ surface: 'web' }), host = workspaceDsh(settings.root).version
+    const artifacts = loadArtifacts(settings.root, input.manifest, false), target = resolveTarget({ surface: 'web' }), host = workspaceDsh(settings.root).version
     const requested = input.suites?.length ? selectedSuiteIds(input.suites) : []
     if(requested.length) resolveL5Suites(requested,artifacts,target)
     const combination = artifactIntegrationMembers(artifacts,target)

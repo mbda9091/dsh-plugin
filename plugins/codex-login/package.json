@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/codex-login",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "Sign in to the native Codex subscription provider from DSH Web model settings",
@@ -11,8 +11,16 @@
     "./icon": "./icon.svg"
   },
   "files": ["lib/**/*.js", "lib/**/*.js.map", "lib/**/*.d.ts", "lib/**/*.d.ts.map", "cordis.patch.yml", "profile.defaults.patch.yml", "locale/*.json", "icon.svg", "README.md"],
-  "scripts": { "build": "wireit", "check": "wireit" },
+  "scripts": { "build": "wireit", "check": "wireit", "pack:stage": "wireit" },
   "wireit": {
+    "pack:stage": {
+      "command": "node ../../scripts/.build/package-work.js pack:stage",
+      "dependencies": [{ "script": "build", "cascade": false }],
+      "files": ["lib/**", "locale/**", "package.json", "cordis.patch.yml", "profile.defaults.patch.yml", "icon.svg", "README.md", "LICENSE", "../../LICENSE", "../../package.json", "../../pnpm-workspace.yaml", "../../scripts/src/package-work.ts", "../../scripts/src/core/**", "../../scripts/tsconfig.json"],
+      "env": { "PLUGIN_PACK_CONFIG": { "external": true } },
+      "output": [".pack-stage/**"],
+      "packageLocks": ["pnpm-lock.yaml"]
+    },
     "build": {
       "command": "node ../../scripts/.build/package-work.js build",
       "files": [

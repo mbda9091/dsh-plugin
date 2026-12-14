@@ -55,12 +55,28 @@ it('ISO-03 real lifecycle success keep startup install timeout and handled inter
 
 it('ISO-05 declared CI matrix uses shared environment and functional gate with locked real host', { timeout: 180_000 }, () => environmentCase('ISO-05', async f => {
   const workflow = readFileSync(join(sourceRoot, '.github/workflows/tests.yml'), 'utf8')
-  assert.match(workflow, /macos-latest, ubuntu-latest/)
-  assert.doesNotMatch(workflow, /windows-latest/)
-  assert.deepEqual(Array.from(workflow.matchAll(/node-version: '([^']+)'/g), m => m[1]), Array(3).fill(process.versions.node))
-  assert.match(workflow, /pnpm install --frozen-lockfile/)
+  const { parse } = await import('yaml')
+  const { jobs } = parse(workflow)
+  const main = jobs.test
+  assert.deepEqual(main.strategy.matrix.os, ['macos-latest', 'ubuntu-latest'])
+  assert.equal(main['runs-on'], '${{ matrix.os }}')
+  assert.equal(main.env.DSH_E2E_BROWSER, 'chromium')
+  assert.equal(main['timeout-minutes'], 45)
+  const steps: { uses?: string; run?: string; with?: Record<string, string> }[] = main.steps
+  assert.equal(steps.find(s => s.uses?.startsWith('actions/setup-node@'))?.with?.['node-version'], process.versions.node)
+  assert.ok(steps.some(s => s.uses === './.github/actions/security-prerequisites'))
+  assert.ok(steps.some(s => s.run === 'pnpm install --frozen-lockfile'))
+  assert.ok(steps.some(s => s.run?.includes('install --with-deps chromium')))
   assert.doesNotMatch(workflow, /(?:npm|pnpm) (?:install|add).*global.*(?:@deepseek-ai\/dsh| dsh)/)
-  assert.match(workflow, /node scripts\/dev.mjs ci/)
+  assert.doesNotMatch(workflow, /scripts\/dev\.mjs test-env/)
+  assert.deepEqual(steps.filter(s => s.run?.startsWith('node scripts/dev.mjs ci')).map(s => s.run),
+    ['node scripts/dev.mjs ci --suite notify-web --suite codex-login --suite codex-quota --integration'])
+  for (const gate of [jobs['environment-fast'], jobs['environment-real']]) {
+    assert.equal(gate.needs, 'test')
+    assert.deepEqual(gate.strategy.matrix.os, main.strategy.matrix.os)
+    assert.equal(gate.if, 'always()')
+    assert.deepEqual(gate.steps.map((s: { run: string }) => s.run), ["test '${{ needs.test.result }}' = success"])
+  }
   const ci = readFileSync(join(sourceRoot, 'test/src/runner/ci.ts'), 'utf8')
   assert.match(ci, /assertEnvironmentResults/); assert.match(ci, /runTestEnv\('all'/)
   const prepared = prepareIsolation(f, true)
