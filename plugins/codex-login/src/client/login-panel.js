@@ -5,6 +5,7 @@ export function registerLogin(ctx, React) {
     zh: {
       title: 'Codex 订阅', intro: '使用 ChatGPT 账号登录，模型推理、工具和子 Agent 由 DSH 执行。',
       'services-missing': '宿主授权、凭证或模型服务未就绪。',
+      'credentials-read-only': '宿主凭证存储只读，无法保存新授权。',
       'flow-missing': '宿主尚未提供 Codex OAuth 登录流程。',
       'route-missing': '请先在上方添加 OpenAI Codex 模型提供方，保持 API Key 为空。',
       'configuration-unsupported': '请恢复原生订阅路由：移除 API Key 引用、自定义端点、协议或请求头。',
@@ -28,6 +29,7 @@ export function registerLogin(ctx, React) {
     en: {
       title: 'Codex subscription', intro: 'Sign in with ChatGPT. DSH continues to run inference, tools and subagents.',
       'services-missing': 'The host authorization, credentials or model service is unavailable.',
+      'credentials-read-only': 'The host credential store is read-only. New authorization cannot be saved.',
       'flow-missing': 'The host does not offer the Codex OAuth flow yet.',
       'route-missing': 'Add OpenAI Codex above first. Leave the API key blank.',
       'configuration-unsupported': 'Restore native subscription routing: remove key references, custom endpoints, protocols or headers.',
@@ -110,6 +112,8 @@ export function registerLogin(ctx, React) {
           selectedAttempt.current = null
           setAttemptId(null)
           setAttempt(null)
+          setConfirmation(null)
+          setAnswer('')
         }
         current.current = next
         setStatus(next)
@@ -200,6 +204,7 @@ export function registerLogin(ctx, React) {
       h('div', { className: 'row' }, h('h3', null, t('title')), status && h('span', { className: 'badge', 'data-testid': 'codex-login-credential' }, t(status.credential))),
       h('p', { className: 'muted' }, t('intro')),
       h('p', { 'data-testid': 'codex-login-environment' }, t(status?.environment || 'loading')),
+      status?.environment === 'ready' && !status.writable && h('p', { role: 'status' }, t('credentials-read-only')),
       status?.credential === 'grant' && h('p', { className: 'muted' }, t('savedHint')),
       status?.busy && !active(attempt) && h('p', { role: 'status' }, t('busy')),
       !connected && h('p', { role: 'status' }, t('reconnecting')),

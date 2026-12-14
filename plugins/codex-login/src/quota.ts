@@ -6,14 +6,15 @@ import type { QuotaView } from './quota-protocol.js'
 
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 
-/** Read-only compatibility boundary for the native pi-ai 1.4 OAuth grant.
- * No refresh token is read, and no credential is written by this feature.
+/** RC.2 stores the pi-ai Codex OAuth grant verbatim (expires = Unix ms).
+ * Only consume the fields needed for usage. Refresh stays with the adapter.
  */
 function accessGrant(payload: GrantRecord['payload']): { access: string; accountId: string; expires: number } | undefined {
   if (!isRecord(payload) || payload.type !== 'oauth' || typeof payload.access !== 'string'
-    || !payload.access || /\s/u.test(payload.access) || typeof payload.accountId !== 'string'
-    || !payload.accountId || /[\r\n]/u.test(payload.accountId)
-    || typeof payload.expires !== 'number' || !Number.isFinite(payload.expires)) return undefined
+    || !/^[!-~]+$/u.test(payload.access) || typeof payload.accountId !== 'string'
+    || !/^[!-~]+$/u.test(payload.accountId)
+    || typeof payload.expires !== 'number' || !Number.isSafeInteger(payload.expires)
+    || payload.expires < 0 || payload.expires > 8_640_000_000_000_000) return undefined
   return { access: payload.access, accountId: payload.accountId, expires: payload.expires }
 }
 

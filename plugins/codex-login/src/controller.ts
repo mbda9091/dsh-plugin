@@ -100,9 +100,18 @@ export class LoginController {
     return result
   }
 
-  private begin(): { attemptId: string } {
+  private async begin(): Promise<{ attemptId: string }> {
     if (this.disposed) throw new LoginError('stale-host')
     if (this.active || this.signingOut) throw new LoginError('busy')
+    // The native OAuth flow checks storage at commit time. Do not start a
+    // browser/device interaction on the strength of a stale panel snapshot.
+    const revision = this.revision
+    const credentials = this.ctx.get('credentials')
+    if (!credentials) throw new LoginError('services-missing')
+    const record = await credentials.describeRecord(KEY)
+    if (this.disposed) throw new LoginError('stale-host')
+    if (this.active || this.signingOut || revision !== this.revision) throw new LoginError('busy')
+    if (!record.writable) throw new LoginError('credentials-read-only')
     const state = environment(this.ctx)
     if (state !== 'ready') throw new LoginError(state)
     const auth = this.ctx.get('authorization')!

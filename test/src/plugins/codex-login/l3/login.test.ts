@@ -123,6 +123,38 @@ describe('L3 codex-login native authorization controller', () => {
     } finally { await f.dispose() }
   })
 
+  it('refuses read-only storage even after a writable status snapshot and never starts native OAuth', async () => {
+    const f = fixture()
+    try {
+      f.setRecord({ kind: 'grant', payload: { type: 'oauth' } })
+      assert.equal((await f.controller.status()).writable, true)
+      f.readOnly()
+      const response = await f.post('begin', { epoch: f.controller.epoch, requestId: f.requestId() })
+      assert.equal(response.status, 409)
+      assert.deepEqual(await response.json(), { error: 'credentials-read-only' })
+      assert.equal(f.calls, 0)
+      assert.equal((await f.controller.status()).credential, 'grant')
+      assert.equal(f.deletes, 0)
+    } finally { await f.dispose() }
+  })
+
+  it('rechecks ownership after the asynchronous storage preflight', async () => {
+    const f = fixture()
+    try {
+      const [first, second] = await Promise.allSettled([f.begin(), f.begin()])
+      assert.equal(first.status, 'fulfilled')
+      assert.equal(second.status, 'rejected')
+      if (second.status === 'rejected') assert.match(second.reason.message, /busy/)
+      assert.equal(f.calls, 1)
+      if (first.status === 'fulfilled') await f.controller.cancel(f.controller.epoch, first.value)
+      const next = f.begin()
+      await Promise.resolve()
+      f.controller.dispose()
+      await assert.rejects(next, /stale-host/)
+      assert.equal(f.calls, 1)
+    } finally { await f.dispose() }
+  })
+
   it('keeps an existing grant on reauthorization failure and sanitizes native errors', async () => {
     const f = fixture(async () => { throw new Error('SYNTHETIC_TOKEN https://secret.invalid/?code=SYNTHETIC_CODE') })
     try {

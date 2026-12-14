@@ -41,6 +41,7 @@ export class QuotaStore {
   private stopListening?: () => void
   private stopWatching?: () => void
   private watchedEpoch?: string
+  private latest?: Pick<QuotaView, 'epoch' | 'generation'>
   private sequence = 0
 
   constructor(private readonly transport: QuotaTransport) {}
@@ -92,7 +93,12 @@ export class QuotaStore {
     try {
       const value = await this.transport.read(controller.signal)
       if (sequence !== this.sequence || !this.listeners.size) return
+      // A newer local request may still receive an older Host generation.
+      // A loading response advances the fence without replacing the same-Host label.
+      if (this.latest?.epoch === value.epoch && value.generation < this.latest.generation) return
+      this.latest = { epoch: value.epoch, generation: value.generation }
       if (value.state !== 'loading') this.publish(value)
+      else if (this.value && this.value.epoch !== value.epoch) this.publish()
       if (value.epoch !== this.watchedEpoch) {
         this.stopWatching?.()
         this.watchedEpoch = value.epoch

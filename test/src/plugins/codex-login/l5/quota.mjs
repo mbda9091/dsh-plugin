@@ -57,6 +57,30 @@ export async function checkComposerQuota(page, directory, language, models, chec
   assert.ok((await trigger().innerText()).indexOf('Weekly 72% left') < (await trigger().innerText()).indexOf(await trigger().locator('.codex-catalog-label').innerText()))
   // Wait for the completed sample before inspecting details.
   await page.waitForFunction(() => document.querySelector('[data-testid="codex-quota"]')?.getAttribute('aria-label')?.includes('Resets:'))
+  // Backgrounding a tab is not deterministic in headless Chromium. Dispatch
+  // the browser visibility events while keeping the real label and store mounted.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const suspendedRequests = requests
+  try {
+    await page.evaluate(async () => {
+      window.dispatchEvent(new Event('focus'))
+      await new Promise(requestAnimationFrame)
+    })
+    assert.equal(requests, suspendedRequests, 'hidden composer must not refresh on focus')
+    usage = { ...ready, weekly: { ...ready.weekly, usedPercent: 37, remainingPercent: 63 } }
+  } finally {
+    await page.evaluate(() => {
+      delete document.visibilityState
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+  }
+  await quota.filter({ hasText: 'Weekly 63% left' }).waitFor()
+  usage = ready
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await quota.filter({ hasText: 'Weekly 72% left' }).waitFor()
   await choose('ui-fixture', 'synthetic')
   await quota.waitFor({ state: 'detached' })
   holdUsage = true

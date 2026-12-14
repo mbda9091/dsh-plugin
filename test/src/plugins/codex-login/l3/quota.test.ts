@@ -105,6 +105,30 @@ describe('L3 Codex subscription quota', () => {
     } finally { await f.dispose() }
   })
 
+  it('accepts only the RC Codex grant fields and treats expires as milliseconds without refreshing', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    const f = fixture()
+    try {
+      const base = { type: 'oauth', access: 'SYNTHETIC_ACCESS', accountId: 'SYNTHETIC_ACCOUNT', expires: Date.now() + 1001 }
+      for (const patch of [{ type: 'api_key' }, { access: 'bad\u0000input' }, { accountId: ' ' },
+        { expires: String(base.expires) }, { expires: 1.5 }, { expires: Number.MAX_VALUE }]) {
+        f.record({ kind: 'grant', payload: { ...base, ...patch } })
+        assert.equal((await f.quota.get()).state, 'unsupported')
+      }
+      // An epoch in seconds is never scaled up into a valid future grant.
+      for (const expires of [Math.floor(Date.now() / 1000) + 3600, Date.now() + 1000]) {
+        f.record({ kind: 'grant', payload: { ...base, expires } })
+        assert.equal((await f.quota.get()).state, 'auth-required')
+      }
+      assert.equal(f.calls, 0)
+      f.record({ kind: 'grant', payload: { ...base, get refresh(): string { throw new Error('must not read refresh') } } })
+      assert.equal((await f.quota.get()).state, 'ready')
+      t.mock.timers.tick(1)
+      assert.equal((await f.quota.get()).state, 'auth-required')
+      assert.equal(f.calls, 1)
+    } finally { await f.dispose() }
+  })
+
   it('rejects late usage after logout even if the transport ignores cancellation', async () => {
     let release!: (response: Response) => void
     const f = fixture(async () => new Promise(resolve => { release = resolve }))
@@ -309,6 +333,29 @@ describe('L3 shared Codex quota Client store', () => {
       await store.refresh()
       assert.equal(store.snapshot(), next, 'a completed sign-out response must replace the retained state')
     } finally { unsubscribe() }
+  })
+
+  it('does not resurrect older generations after logout or carry samples into a replacement Host', async () => {
+    let value: QuotaView = { epoch: 'a', generation: 3, state: 'signed-out', stale: false }
+    const store = new QuotaStore({ read: async () => value, visible: () => true,
+      listen: () => () => {}, watch: () => () => {} })
+    const stop = store.subscribe(() => {})
+    try {
+      await setImmediate()
+      value = { epoch: 'a', generation: 2, state: 'ready', stale: false,
+        weekly: { usedPercent: 28, remainingPercent: 72, windowSeconds: 604_800, resetsAt: Date.now() + 100_000 } }
+      await store.refresh()
+      assert.equal(store.snapshot()?.state, 'signed-out')
+      value = { ...value, generation: 4 }
+      await store.refresh()
+      assert.equal(store.snapshot()?.weekly?.remainingPercent, 72)
+      value = { epoch: 'b', generation: 0, state: 'loading', stale: false }
+      await store.refresh()
+      assert.equal(store.snapshot(), undefined)
+      value = { ...value, state: 'signed-out' }
+      await store.refresh()
+      assert.equal(store.snapshot(), value)
+    } finally { stop() }
   })
 
   it('shows initial errors as unavailable and does not request while hidden', async () => {

@@ -84,8 +84,9 @@ try {
     let prompts = []
     let epoch = status.data.epoch
     let holdBegin = false
+    let failBegin = true
     let releaseBegin
-    const attemptId = 'synthetic-attempt'
+    let attemptId = 'synthetic-failure'
     const view = () => ({
       epoch, revision, attemptId, state, deadline: Date.now() + 600_000,
       ...(['running', 'waiting'].includes(state) ? {
@@ -100,7 +101,8 @@ try {
       const json = data => route.fulfill({ contentType: 'application/json', body: JSON.stringify(data), headers: { 'cache-control': 'no-store' } })
       if (operation === 'status') return json({ epoch, revision, environment: 'ready', credential, writable: true, busy: state === 'waiting' })
       if (operation === 'begin') {
-        begins++; state = 'waiting'; step = 0; revision++
+        begins++; step = 0; revision++
+        state = failBegin ? 'failed' : 'waiting'
         if (holdBegin) await new Promise(resolve => { releaseBegin = resolve })
         return json({ attemptId })
       }
@@ -118,7 +120,14 @@ try {
       if (operation === 'sign-out') { credential = 'absent'; state = 'cancelled'; revision++; return json({ ok: true }) }
       throw new Error(`unexpected synthetic operation ${operation}`)
     })
-    await panel.getByRole('button', { name: 'Sign in with ChatGPT', exact: true }).click()
+    const signIn = panel.getByRole('button', { name: 'Sign in with ChatGPT', exact: true })
+    await signIn.click()
+    await panel.getByTestId('codex-login-attempt').filter({ hasText: 'This login failed' }).waitFor()
+    assert.equal(await panel.getByRole('combobox').count(), 0)
+    assert.equal(begins, 1)
+    failBegin = false
+    attemptId = 'synthetic-retry'
+    await signIn.click()
     await panel.getByText('SYNTHETIC-CODE', { exact: true }).waitFor()
     assert.equal(await panel.locator('img').count(), 0, 'native text was interpreted as HTML')
     await panel.screenshot({ path: join(directory, 'synthetic-device-prompt.png') })
@@ -132,7 +141,7 @@ try {
     await panel.getByRole('button', { name: 'Submit answer', exact: true }).click()
     await panel.getByTestId('codex-login-attempt').filter({ hasText: 'This authorization was saved' }).waitFor()
     assert.equal(await panel.getByText('SYNTHETIC-CODE', { exact: true }).count(), 0)
-    assert.equal(begins, 1)
+    assert.equal(begins, 2)
     assert.deepEqual(prompts.map(p => [p.promptId, p.value]), [['select', 'browser'], ['text', 'SYNTHETIC_CALLBACK']])
     assert.ok(!await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })).then(text => text.includes('SYNTHETIC')))
     await panel.getByRole('button', { name: 'Sign out locally', exact: true }).click()
@@ -157,6 +166,9 @@ try {
     checks.push('synthetic-old-host-begin-response-rejected')
     await page.unroute('**/api/codex-login/**')
     await page.reload({ waitUntil: 'domcontentloaded' })
+    // RC restores the main session after mounting the sidebar. Opening settings
+    // before that navigation finishes can immediately dismiss the dialog.
+    await page.getByRole('treeitem', { selected: true }).first().waitFor()
     await models()
     await panel.waitFor()
     assert.equal(await panel.count(), 1)
