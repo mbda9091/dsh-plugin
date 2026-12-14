@@ -10,7 +10,8 @@ import { runCatalog } from './commands/catalog.js'
 import { runCheckTargets } from './commands/check-targets.js'
 import { runL4 } from './commands/l4.js'
 import { runL5 } from './commands/l5.js'
-import { runPluginTest, runTest } from './commands/test.js'
+import { runPluginTest, runRepoTest, runTest } from './commands/test.js'
+import { acceptPlugin, testIntegration } from './commands/accept.js'
 import { runCi } from './commands/ci.js'
 import { runTestEnv } from './commands/test-env.js'
 import { runWeb } from './commands/web.js'
@@ -28,12 +29,14 @@ const TEST_OPTIONS = {
 } as const
 const USAGE = `Usage: node scripts/dev.mjs <command> [options]
 Development/testing only; no local.json or external installation target.
-Commands: build [plugin ID] [--check], test [plugin ID], ci --suite ID, l4, l5 --suite ID | --list, l6, test-env, dev-web,
-          dev-install [ID], pack, verify-artifacts, check-targets, catalog,
+Commands: build [plugin ID] [--check], pack [plugin ID], dev-install [ID], dev-web,
+          test plugin ID [--accept [--suite ID]], test repo [--real], test integration,
+          test [--only l1,l2,l3], ci --suite ID [--integration], l4, l5 --suite ID | --list, l6, test-env,
+          verify-artifacts --manifest PATH [--suite ID] [--check], check-targets, catalog,
           test-env-clean [--dry-run | --apply].
 Tools: pnpm is discovered automatically (npm/Corepack); --pnpm-script or DSH_PNPM optionally overrides it.
 Tests: --test-browser chrome|chromium|firefox, --test-browser-path PATH, --timeout MS.
-External installation: node scripts/install.mjs install --profile NAME.`
+External installation: node scripts/install.mjs ID --profile NAME.`
 
 export async function main(argv: string[]): Promise<number> {
   const command = argv[0] ?? 'help'
@@ -108,10 +111,22 @@ async function dispatch(argv: string[]): Promise<number> {
         }, settings(values, 'development'))
       }
       case 'test': {
+        if (rest[0] === 'repo') {
+          const { values } = parseArgs({ args: rest.slice(1), options: { ...TEST_OPTIONS, real: { type: 'boolean' } } })
+          return await runRepoTest(values.real === true, settings(values, 'test'))
+        }
+        if (rest[0] === 'integration') {
+          const { values } = parseArgs({ args: rest.slice(1), options: { ...TEST_OPTIONS, keep: { type: 'boolean' } } })
+          return await testIntegration(settings(values, 'test'), values.keep === true)
+        }
         if (rest[0] === 'plugin') {
-          const { values, positionals } = parseArgs({ args: rest.slice(1), allowPositionals: true, options: TOOL_OPTIONS })
+          const { values, positionals } = parseArgs({ args: rest.slice(1), allowPositionals: true, options: {
+            ...TEST_OPTIONS, accept: { type: 'boolean' }, suite: { type: 'string', multiple: true }, keep: { type: 'boolean' },
+          } })
           if (positionals.length !== 1) throw new Error('test plugin requires one plugin id')
           const plugin = requirePlugin(repoRoot, positionals[0]!)
+          if (values.accept) return await acceptPlugin(plugin, values.suite, settings(values, 'test'), values.keep === true)
+          if (Object.keys(values).some(key => key !== 'pnpm-script')) throw new Error('only --accept supports suites, browser, timeout and keep options')
           return runCheckTargets([plugin]) || await runPluginTest(plugin, settings(values, 'test'))
         }
         const { values } = parseArgs({ args: rest, options: {

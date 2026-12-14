@@ -1,17 +1,15 @@
 # dsh-plugin
 
-开发测试入口为 `node scripts/dev.mjs`；安装入口为 `node scripts/install.mjs install --profile NAME`。无参数显示各自帮助。安装自动解析已准备好的 Node/DSH 环境，日常启动由用户管理。
+为 DeepSeek Harness（DSH）编写的自定义插件，提供浏览器提问／审批提醒、任务完成通知、角色对话、压缩次数显示和 Codex 订阅登录。
 
-
-为 DeepSeek Harness（DSH）编写的自定义插件，提供浏览器提问／审批提醒、任务完成通知、角色对话和 Codex 订阅登录。
-
-每个插件都是独立的 npm 包和 Cordis bundle，可以按需安装到 DSH profile，单独启停。本仓库保存插件源码、构建脚本和文档，使用前需要安装 DSH 并构建插件。
+每个插件都是独立的 npm 包和 Cordis bundle，可单独启停。准备好依赖后，从**仓库根目录**运行 `node scripts/install.mjs notify-web --profile my-web` 安装到已有 Web profile，无需手工构建。开发测试使用 `node scripts/dev.mjs`。两个入口均可无参数查看帮助。
 
 ## 插件一览
 
 | 插件 | 用途 | 适用形态 | 平台 |
 | --- | --- | --- | --- |
 | [codex-login](plugins/codex-login/README.md) | 原生 Codex 订阅登录，无需 API Key | Web | macOS、Linux |
+| [compaction-count](plugins/compaction-count/README.md) | 显示当前会话的压缩次数 | Web | macOS、Linux |
 | [notify-web](plugins/notify-web/README.md) | 浏览器系统通知；点击后聚焦标签页并切换到对应会话 | Web | Windows、macOS、Linux |
 | [role-agent](plugins/role-agent/README.md) | 专用角色对话、可追溯记忆与成长 | 桌面、Web | Windows、macOS、Linux |
 
@@ -35,26 +33,25 @@
 git clone https://github.com/mbda9091/dsh-plugin.git
 cd dsh-plugin
 pnpm install --frozen-lockfile
-node scripts/dev.mjs build
 ```
 
-构建会检查插件场景声明、插件目录和 TypeScript 类型，生成各插件的 `lib/`。`lib/`、`dist/` 和 `node_modules/` 均不入库。
+下文命令均在仓库根目录执行。根脚本也可用 `node --run build`、`node --run test -- plugin notify-web` 等方式调用，不要在插件目录直接运行内部 Wireit 任务。
 
 `pnpm-workspace.yaml` 显式决定依赖安装脚本，允许 esbuild 和 DSH 所需的 node-pty、koffi、spawn-helper 准备，拒绝非必需脚本。peer 依赖随宿主解析并锁定，否则公开 DSH 缺少启动服务。新增需要安装脚本的依赖时，应单独检查并更新该清单。
 
-快速环境检查使用 `node scripts/dev.mjs test-env --suite fast`；完整验证使用 `node scripts/dev.mjs ci --suite <功能> --integration`。
-
 ## 安装插件
 
-构建完成后，打开目标 DSH 的 **Plugins（插件）** 页面，按适用场景安装对应插件目录的绝对路径。例如，在仓库根目录执行以下命令取得 Web 通知插件的路径：
+先准备与仓库版本一致的外部普通 Node 版 DSH 和已有 Web profile。将 `notify-web` 换成插件 ID，`my-web` 换成实际 profile 名称：
 
 ```sh
-node -p "require('node:path').resolve('plugins/notify-web')"
+node scripts/install.mjs notify-web --profile my-web --dry-run
+node scripts/install.mjs notify-web --profile my-web
+node scripts/install.mjs status --profile my-web
 ```
 
-把输出填入 Web 插件安装页面。`codex-login` 适用于 macOS 和 Linux 的 Web 界面。`notify-web` 适用于 Web，`role-agent` 同时支持桌面和 Web。具体以插件声明为准。
+预览不打包、不写目标。安装会按需构建、归档固定包并保留已有配置，不启动日常 DSH，也不运行验收。旧 `install --only @mbda9091/notify-web` 仍可用；`install --profile my-web` 安装全部兼容插件。配置加载、更新及失败处理见[指定 profile 安装](docs/profile-install.md)。
 
-替换已加载的 Host 代码或安装包后，按宿主提示重启 DSH；更新 Client 代码后刷新页面。
+通过宿主 Plugins 页面安装本地目录时，先构建对应插件并填写目录绝对路径；这种方式不归档安装包，也不补全默认配置。替换已加载的 Host 代码或安装包后按宿主提示重启；更新 Client 代码后刷新页面。
 
 ## 启动 Web
 
@@ -63,9 +60,9 @@ Web 需要**普通 Node 版 DSH CLI**。桌面应用自带的 Electron CLI 不�
 从仓库根目录执行：
 
 ```sh
-# 初始化持久开发环境，再构建安装兼容 Web 插件
+# 初始化持久开发环境，再链接一个插件；省略 ID 时处理兼容插件
 node scripts/dev.mjs dev-web init
-node scripts/dev.mjs dev-install
+node scripts/dev.mjs dev-install notify-web
 
 node scripts/dev.mjs dev-web
 # 另一个终端查看/停止；停止保留会话和配置
@@ -87,40 +84,27 @@ node scripts/dev.mjs dev-web reset
 
 ## 开发与打包
 
-开发 link 固定进入受管 Web profile；正式 tarball 必须选择完整目标。执行桌面目标安装前，先完全退出桌面应用，避免 profile 文件被占用。
+以 `notify-web` 为例，各命令可以独立执行。开发链接指向仓库产物；修改源码后重新构建即可，无需反复安装未变的链接。
 
 ```sh
-# 预览目标过滤和安装命令
-node scripts/dev.mjs dev-install --dry-run
-
-# 构建并以 link 方式安装兼容插件
-node scripts/dev.mjs dev-install
-
-# 安装当前 tarball；缓存失效时构建打包，不要求功能验收证据
-node scripts/install.mjs install --profile my-web --dry-run
-node scripts/install.mjs install --profile my-web
-node scripts/install.mjs status --profile my-web
+node scripts/dev.mjs build plugin notify-web --check
+node scripts/dev.mjs build plugin notify-web
+node scripts/dev.mjs pack plugin notify-web
 ```
 
-开发链接使用仓库构建产物；tarball 安装使用打包副本，可用 `--only @mbda9091/包名` 选择子集。交付报告位于 `dist/consumption/run-*/report.json`，分开记录文件、bundle/配置行、加载和能力验证；部分失败不自动回滚或重启。输入来源与安装恢复规则见 [环境输入](docs/configuration-v2.md)。切换安装方式使用 add 覆盖与 update，避免手工删除 `link:` 依赖。
+省略 `plugin notify-web` 即全仓检查、构建或打包。Wireit 按输入复用本地构建和候选包；正式 v2 批次按范围发布，以命令输出的清单路径为准。同名同版本不可交付不同字节。固定包复验不要求源码仍在原提交，不会重新打包替换指定批次。
 
 ## 验证
 
 ```sh
-# 类型与元数据检查
-node scripts/dev.mjs build --check
-
-# 完整本地检查：独立环境 all → 类型 → L1–L3 → L4 → 所选 L5 → L6
+node scripts/dev.mjs test plugin notify-web            # 快速反馈，不启 Web
+node scripts/dev.mjs test plugin notify-web --accept   # 实际交付验收
+node scripts/dev.mjs test repo                         # 仓库流程；加 --real 补真实环境
+node scripts/dev.mjs test integration                  # 同一 profile 组合验证
 node scripts/dev.mjs ci --suite notify-web --integration
 ```
 
-`ci` 先核验本次 CFG/TOOL/DEV/ISO 环境报告，再执行插件功能回归；环境 all 包含一次独立冻结安装，需要网络。单独快速验证可运行 `node scripts/dev.mjs test-env --suite fast`，定向验证支持 `--only ISO-01,ISO-02`。L4/L5/L6 成功清理可变数据但保留报告/日志，失败或 `--keep` 保留现场；报告路径收录在 `.tmp/ci/last-report.json`。平台验收进度见[环境计划](docs/development-environment-plan.md)。
-
-L1–L3 覆盖逻辑、包契约和集成行为；L4 使用一次性 profile 验证真实 DSH 安装与加载；L5 通过 Playwright 验证明确选择的单功能；L6 在同一 profile 统一安装兼容插件后验证组合交互。用 `l5 --list` 查询功能，额度可单跑 `l5 --suite codex-quota`，不提供 --all。CI 没有适用 L5 时须写 `--no-l5-reason <原因>`。L4/L5 使用 workspace 普通 Node 版 DSH 和按需解析的 pnpm；L5 默认使用 Chrome，可用 `--test-browser` / `--test-browser-path` 覆盖，Chromium 需先通过 Playwright 安装。`--timeout` 控制测试操作和浏览器场景的超时。测试说明和环境覆盖参数见 [测试方案](docs/testing-plan.md)。
-
-GitHub Actions 在 Windows、macOS 和 Linux runner 上准备 Node、pnpm 和冻结依赖后运行同一套检查。测试产物保存在本机或临时 CI runner 的 `.tmp/`，不自动上传日志、截图或 trace。
-
-最新入口拆分轮次的验收记录见 [分离方案](docs/development-delivery-separation-plan.md)；宿主升级轮次见 [测试方案 §19.10](docs/testing-plan.md#1910-dsh-022-rc1-整体适配2026-11-06)，各自保留历史基线和失败原因；尚未完成的建设见 [§20](docs/testing-plan.md#20-当前未完成事项)。
+真实测试使用一次性环境，不占用日常 profile。CI 在每个平台执行一次环境套件，复用同批产物，核验本次报告；汇总见 `.tmp/ci/last-report.json`。GitHub Actions 配置为 macOS 和 Ubuntu，不自动上传日志、截图或 trace。完整 CI 需要网络和测试浏览器。功能选择、固定包复验和旧入口见[测试指南](test/README.md)；本轮边界见[脚本重构记录](docs/scripts-refactoring-plan.md)。
 
 ## 文档
 
@@ -149,7 +133,7 @@ Corepack 安装也自动发现 pnpm，无需初始化 JSON 或填写 pnpm 绝对
 
 启动器打印访问地址；有桌面会话时可去掉 `--no-open`，通过 `xdg-open` 打开默认浏览器。自动化测试可用 `node node_modules/playwright-core/cli.js install --with-deps chromium` 准备浏览器及系统依赖。
 
-Linux 支持 `codex-login`、`notify-web` 和 `role-agent`。通过 `node scripts/install.mjs install --profile <名称>` 安装到外部 profile，平台默认识别为 Linux；不要求固定产物验收证据，固定包验收由内部测试负责。日常 DSH 启动由用户自行管理；仓库的 `web`、`daily-launcher` 入口已移除，开发环境使用 `dev-web`。
+平台默认识别为 Linux，适用插件见[目录](CATALOG.md)。日常 DSH 启动由用户自行管理；仓库的 `web`、`daily-launcher` 入口已移除，开发环境使用 `dev-web`。
 
 ### WSL 默认工作区与验收边界
 

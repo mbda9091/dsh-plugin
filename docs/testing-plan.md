@@ -1,8 +1,8 @@
 # 测试与 Web L5 方案（v0.1）
 
-独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](archive/l5-feature-isolation-plan.md)（2026-12-05）。M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。当前 `l5 --suite <功能>` 独立验证所选功能，`l6` 统一安装当前兼容插件并验证组合；不提供 --all。本文历史通过记录保持原边界。
+**当前入口（2026-12-15）**：从仓库根目录用 `node scripts/dev.mjs test plugin ID` 快速验证，追加 `--accept` 验收交付包；仓库检查用 `test repo [--real]`，组合用 `test integration`。固定包复验用 `verify-artifacts --manifest`，CI 另核对当前源码并共享同批 L5/L6 输入。具体命令、报告与隔离规则见[测试指南](../test/README.md)，本轮进度见[脚本重构方案](scripts-refactoring-plan.md)。
 
-当前入口为 `node scripts/dev.mjs l4|l5|l6`；实现见 `test/src/runner/`，公共设施见 `test/src/common/harness/`，插件用例见各插件 `l4/`／`l5/`，组合浏览器见 `test/src/integration/`。按需编译到 `test/.runtime/`，单测和浏览器各自编译。CI 明确选 L5，加 --integration 请求 L6；无适用项用 --no-l5-reason 留原因。固定完整批次必须有同批次 L6，旧 v1 不证明新覆盖。当前操作说明见 [test/README](../test/README.md)。
+**下文为历史记录**，包括各轮次所称的“当前”入口、插件、平台与 §20 的待办。旧基线不代表本次实现或平台已通过。独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](archive/l5-feature-isolation-plan.md)（2026-12-05）。当时 M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。
 
 > 当前目录（2026-11-26）：活跃插件位于 `plugins/<id>/`，共享库位于 `plugins/common/`，停更源码位于 `archive-plugins/`；通用测试位于 `test/src/common/`，插件专属测试位于 `test/src/plugins/<id>/`。下文历史轮次中的 `packages/` 等旧路径保留当时语境；当前目录与本轮验收见[目录整理方案](repository-layout-plan.md)，各测试目录职责见[test/README](../test/README.md)。
 
@@ -28,7 +28,7 @@
 
 ## 1. 结论摘要
 
-- **开发完成标准（2026-11-05）**：环境由调用方准备，业务代码不绑定个人环境；完成约定功能并在约定平台通过完整 `ci` 门禁即可视为开发完成，无需先部署到日常环境。工具预装、系统包管理配置共享和 L5 的系统 Notification API 替换均是预期边界，不是架构缺口。依赖分工与适用范围见[开发完成标准与依赖职责](configuration-v2.md#开发完成标准与依赖职责2026-11-05)。
+- **开发完成标准（2026-11-05）**：环境由调用方准备，业务代码不绑定个人环境；完成约定功能并在约定平台通过完整 `ci` 门禁即可视为开发完成，无需先部署到日常环境。工具预装、系统包管理配置共享和 L5 的系统 Notification API 替换均是预期边界，不是架构缺口。现行依赖分工与适用范围见[内部开发测试](configuration-v2.md#内部开发测试)。
 - **L5 先只做 Web**，使用真实 `dsh web` + Playwright；桌面端 L5 延期。
 - **`app-restart`、`desktop-notify` 不适配 Web**，保持 desktop-only；Web L5 已覆盖 fixture 和真实 `notify-web`，后续 Web/UI 插件复用该 harness。
 - **Web profile 由官方 shipped `web` 初始化**，不手工拼配置；已初始化并验证，测试使用独立的 workspace-local `DSH_HOME`。

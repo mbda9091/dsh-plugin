@@ -1,6 +1,10 @@
-import type { HostCapabilityCheck } from '../../../../scripts/.build/core/test-contract.js'
+import type { HostCapabilityCheck, WebHarness } from '../../../../scripts/.build/core/test-contract.js'
 import { webArtifacts, checkArtifactInstallations } from '../harness/artifact-install.js'
-import { checkRoleAgentCapability } from '../../plugins/role-agent/l4/capability.js'
+
+export async function checkRoleAgentCapability(context: WebHarness): Promise<readonly string[]> {
+  const probe = await import(new URL('../../plugins/role-agent/l4/capability.js', import.meta.url).href)
+  return probe.checkRoleAgentCapability(context)
+}
 
 export interface HostCapabilityEvidence { name: string; sha256: string; adapter: string; checks: readonly string[]; status: 'passed' }
 

@@ -6,7 +6,7 @@ import type { Target } from '../../../scripts/.build/core/targets.js'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
 
 export function resolveL5Suites(ids: readonly string[], artifacts?: ArtifactSet, target: Target = resolveTarget({ surface: 'web' }), root = repoRoot) {
-  const definitions = readL5Suites(), plugins = discoverPlugins(root)
+  const definitions = readL5Suites(), plugins = artifacts ? [] : discoverPlugins(root)
   return selectedSuiteIds(ids).map(id => {
     const definition = definitions[id]!
     const owner = artifacts ? artifacts.manifest.packages.find(p => p.name === definition.owner) : plugins.find(p => p.packageName === definition.owner)

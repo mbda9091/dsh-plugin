@@ -1,13 +1,16 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { repoRoot } from './repo.js'
 import { isolatedTestEnv, type CommandContext } from './command-context.js'
+import type { ArtifactSet } from './artifacts.js'
+import { isTargetCompatible, resolveTarget } from './targets.js'
 import type { BuildTask, CiOptions, CiTasks, HostCapabilityCheck, L4Options, L5Options, L5Report, L6Report, L6Options, TestOptions, TestReport, VerifyArtifactsOptions } from './test-contract.js'
 
 type ReportCallback = (report: TestReport) => void
 interface TestEntries {
+  'repo-quick': { runRepoQuick(settings: CommandContext): number }
   'plugin-quick': {
     runPluginQuick(id: string, evidencePath?: string): number
     canReuseQuick(id: string): boolean
@@ -20,22 +23,53 @@ interface TestEntries {
   l5: { runL5(input: L5Options, settings: CommandContext, onReport?: (report: L5Report) => void, build?: BuildTask): Promise<number> }
   l6: { runL6(input: L6Options, settings: CommandContext, onReport?: (report: L6Report) => void, build?: BuildTask): Promise<number> }
   ci: { runCi(input: CiOptions, settings: CommandContext, tasks: CiTasks): Promise<number> }
-  'verify-artifacts': { runVerifyArtifacts(input: VerifyArtifactsOptions, settings: CommandContext, check?: HostCapabilityCheck): Promise<number> }
+  'verify-artifacts': { runVerifyArtifacts(input: VerifyArtifactsOptions, settings: CommandContext, check?: HostCapabilityCheck, selected?: ArtifactSet): Promise<number> }
 }
 let prepared = false
 
 /** Scripts compile first. Only test commands prepare the separate test runtime. */
 export function prepareTestRuntime(project: 'runtime' | 'quick' = 'runtime'): void {
   if (prepared && project === 'runtime') return
+  compileTestProject(join(repoRoot, `test/tsconfig.${project}.json`))
+  if (project === 'runtime') prepared = true
+}
+
+function compileTestProject(project: string): void {
   const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
   if (!existsSync(tsc)) throw new Error('typescript is not installed; run pnpm install --frozen-lockfile first')
-  const result = spawnSync(process.execPath, [tsc, '-p', join(repoRoot, `test/tsconfig.${project}.json`)], {
+  const result = spawnSync(process.execPath, [tsc, '-p', project], {
     cwd: repoRoot, stdio: 'inherit', env: isolatedTestEnv(process.env),
   })
   if (result.error || result.status !== 0) {
     throw new Error(`test runtime compilation failed${result.error ? `: ${result.error.message}` : ''}; prepare workspace dependencies with pnpm install --frozen-lockfile`)
   }
-  if (project === 'runtime') prepared = true
+}
+
+/** A fresh sibling of .runtime preserves relative imports without exposing stale probes. */
+export async function withAcceptanceEntry<K extends 'l4' | 'l5' | 'verify-artifacts'>(
+  name: K, probes: ArtifactSet | undefined, run: (entry: TestEntries[K]) => Promise<number>,
+): Promise<number> {
+  const src = join(repoRoot, 'test/src')
+  const files = [join(src, 'runner', `${name}.ts`)]
+  if (probes) {
+    const target = resolveTarget({ surface: 'web' })
+    for (const pkg of probes.manifest.packages.filter(p => isTargetCompatible(p, target))) {
+      const id = pkg.name.split('/').at(-1)!
+      if (!/^[a-z0-9-]+$/.test(id)) throw new Error(`invalid plugin probe id: ${id}`)
+      for (const file of globSync(`plugins/${id}/l4/**/*.ts`, { cwd: src })) {
+        if (!file.endsWith('.test.ts')) files.push(join(src, file))
+      }
+    }
+  }
+  const out = mkdtempSync(join(repoRoot, 'test/.tmp-accept-'))
+  try {
+    const project = join(out, 'tsconfig.json')
+    writeFileSync(project, JSON.stringify({ extends: '../tsconfig.runtime.json', include: [], files, compilerOptions: { outDir: out } }))
+    compileTestProject(project)
+    return await run(await import(pathToFileURL(join(out, 'runner', `${name}.js`)).href))
+  } finally {
+    rmSync(out, { recursive: true, force: true })
+  }
 }
 
 export async function loadTestEntry<K extends keyof TestEntries>(name: K): Promise<TestEntries[K]> {

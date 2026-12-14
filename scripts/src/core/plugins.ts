@@ -37,6 +37,10 @@ export function discoverPlugins(repo: string, only?: string): Plugin[] {
 
     const dsh = manifest['dsh']
     if (!isRecord(dsh) || dsh['bundle'] === undefined || dsh['bundle'] === null) continue
+    // IDs become task selectors and scope filenames. Never alias a multi-package or repository pointer.
+    if (entry.name === 'all' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.name)) {
+      throw new Error(`invalid or reserved plugin id: ${entry.name}`)
+    }
 
     const targets = dsh['targets']
     plugins.push({

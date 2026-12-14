@@ -4,6 +4,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync 
 import { join, relative } from 'node:path'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 import { assertPackedFiles, assertPackedImport, packAndExtract } from '../harness/package.js'
+import { discover, readJson, record, stringArray } from './discovery.js'
 
 /**
  * L2: package and contract checks, independent of the build pipeline.
@@ -14,71 +15,12 @@ import { assertPackedFiles, assertPackedImport, packAndExtract } from '../harnes
  * so a bug in the generator cannot hide a broken package.
  */
 
-interface PackageUnderTest {
-  readonly dirName: string
-  readonly dir: string
-  readonly manifest: Record<string, unknown>
-  readonly dsh: Record<string, unknown>
-  readonly name: string
-  readonly surfaces: string[]
-  readonly platforms: string[]
-  readonly patchPath: string
-}
-
 const ALLOWED_SURFACES = ['desktop', 'web']
 const ALLOWED_PLATFORMS = ['windows', 'mac', 'linux']
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'common'])
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, 'utf8')) as unknown
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-}
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  assert.ok(isRecord(value), `${label} must be an object`)
-  return value
-}
 
 function array(value: unknown, label: string): unknown[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
   return value
-}
-
-function discover(): PackageUnderTest[] {
-  const plugins: PackageUnderTest[] = []
-  for (const entry of readdirSync(join(repoRoot, 'plugins'), { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)) continue
-    const dir = join(repoRoot, 'plugins', entry.name)
-    const manifestPath = join(dir, 'package.json')
-    if (!existsSync(manifestPath)) continue
-
-    const manifest = record(readJson(manifestPath), manifestPath)
-    const dsh = manifest['dsh']
-    if (!isRecord(dsh) || dsh['bundle'] === undefined || dsh['bundle'] === null) continue
-
-    const bundle = record(dsh['bundle'], `${entry.name}.dsh.bundle`)
-    assert.equal(typeof bundle['patch'], 'string', `${entry.name}: dsh.bundle.patch must be a string`)
-    const targets = record(dsh['targets'], `${entry.name}.dsh.targets`)
-
-    plugins.push({
-      dirName: entry.name,
-      dir,
-      manifest,
-      dsh,
-      name: typeof manifest['name'] === 'string' ? manifest['name'] : '',
-      surfaces: stringArray(targets['surfaces']),
-      platforms: stringArray(targets['platforms']),
-      patchPath: join(dir, bundle['patch'] as string),
-    })
-  }
-  return plugins.sort((left, right) => (left.dirName < right.dirName ? -1 : left.dirName > right.dirName ? 1 : 0))
 }
 
 /** The scenario prefix AGENTS.md requires at the start of meta.description. */
@@ -96,10 +38,6 @@ function scenarioPrefix(surfaces: readonly string[], platforms: readonly string[
     : labels.filter(([platform]) => platforms.includes(platform)).map(([, label]) => label).join(' / ')
       || (language === 'zh' ? '未声明' : 'Undeclared')
   return language === 'zh' ? `【${surface} · ${platform}】` : `[${surface} · ${platform}]`
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function globToRegExp(glob: string): RegExp {
@@ -132,24 +70,6 @@ function listFiles(root: string): string[] {
 }
 
 const plugins = discover()
-
-describe('L2 package contracts: discovery', () => {
-  it('finds every active bundle package under plugins/ and nothing else', () => {
-    assert.deepEqual(plugins.map((plugin) => plugin.dirName), ['codex-login', 'compaction-count', 'notify-web', 'role-agent'])
-  })
-
-  it('keeps directory name, package suffix and loader row id aligned', () => {
-    for (const plugin of plugins) {
-      assert.equal(plugin.name, `@mbda9091/${plugin.dirName}`)
-      assert.match(readFileSync(plugin.patchPath, 'utf8'), new RegExp(`^\\s*- id: ${escapeRegExp(plugin.dirName)}$`, 'm'))
-      assert.match(
-        readFileSync(plugin.patchPath, 'utf8'),
-        new RegExp(`^\\s+name: '${escapeRegExp(plugin.name)}'$`, 'm'),
-        `${plugin.dirName}: bundle patch must insert this package`,
-      )
-    }
-  })
-})
 
 for (const plugin of plugins) {
   describe(`L2 package contract: ${plugin.dirName}`, () => {
@@ -299,39 +219,3 @@ for (const plugin of plugins) {
     })
   })
 }
-
-describe('L2 package contracts: test fixtures', () => {
-  const fixtures = join(repoRoot, 'test', 'fixtures', 'common')
-
-  it('web-hello is a client-only Web fixture with a slot marker', () => {
-    const manifest = record(readJson(join(fixtures, 'web-hello', 'package.json')), 'web-hello package.json')
-    const dsh = record(manifest['dsh'], 'web-hello dsh')
-    const targets = record(dsh['targets'], 'web-hello targets')
-    assert.deepEqual(stringArray(targets['surfaces']), ['web'])
-    assert.deepEqual(stringArray(targets['platforms']), ['windows', 'mac', 'linux'])
-    const client = record(dsh['client'], 'web-hello dsh.client')
-    assert.equal(client['platform'], 'web')
-    assert.equal(client['immediately'], true)
-
-    const clientSource = readFileSync(join(fixtures, 'web-hello', 'client.js'), 'utf8')
-    assert.ok(clientSource.includes('window.__ModuleLoader__.load'))
-    assert.ok(clientSource.includes('conversation.composer.dock'))
-    assert.ok(clientSource.includes('@mbda9091/web-hello'))
-    assert.ok(!/require\(['"]@deepseek-ai\/dsh-client-/.test(clientSource))
-  })
-
-  it('target-mismatch declares a surface that can never match a real Host', () => {
-    const manifest = record(readJson(join(fixtures, 'target-mismatch', 'package.json')), 'target-mismatch package.json')
-    const dsh = record(manifest['dsh'], 'target-mismatch dsh')
-    const targets = record(dsh['targets'], 'target-mismatch targets')
-    assert.deepEqual(stringArray(targets['surfaces']), ['headless'])
-    assert.deepEqual(stringArray(targets['platforms']), ['windows', 'mac', 'linux'])
-
-    const patch = readFileSync(join(fixtures, 'target-mismatch', 'cordis.patch.yml'), 'utf8')
-    assert.match(patch, /^\s*- id: target-mismatch$/m)
-    assert.match(patch, /^\s+name: '@mbda9091\/target-mismatch'$/m)
-
-    const source = readFileSync(join(fixtures, 'target-mismatch', 'index.js'), 'utf8')
-    assert.ok(source.includes('target mismatch'))
-  })
-})

@@ -5,14 +5,22 @@ import type { L4Options, TestReport } from '../../../scripts/.build/core/test-co
 import { initProfile, serveAndCheck } from '../common/harness/web.js'
 import { runIsolatedTest } from '../common/harness/test-run.js'
 import { artifactPrerequisites, installArtifacts, checkArtifactInstallations, webArtifacts } from '../common/harness/artifact-install.js'
-import { checkHostCapabilities } from '../common/l4/host-capability.js'
-import { checkRoleAgentCapability } from '../plugins/role-agent/l4/capability.js'
-import { checkCodexLogin } from '../plugins/codex-login/l4/routes.js'
-import { checkSse } from '../plugins/notify-web/l4/sse.js'
+import { checkHostCapabilities, checkRoleAgentCapability } from '../common/l4/host-capability.js'
 import { selectL4Plugins } from '../common/l4/plugins.js'
 import { fetchHtml, fetchAuthorizedPage } from '../common/l4/http.js'
 import { assertRow, parseRows, dumpConfig, checkPrerequisites, installLinks, installMismatch, installTarball } from '../common/l4/profile.js'
 import type { L4Context } from '../common/l4/profile.js'
+
+// The compiler receives only applicable probe roots. A literal import would pull
+// every plugin into even a single-package verification's TypeScript program.
+async function checkCodexLogin(pageUrl: string, cookie: string): Promise<void> {
+  const probe = await import(new URL('../plugins/codex-login/l4/routes.js', import.meta.url).href)
+  return probe.checkCodexLogin(pageUrl, cookie)
+}
+async function checkSse(pageUrl: string, cookie: string): Promise<string> {
+  const probe = await import(new URL('../plugins/notify-web/l4/sse.js', import.meta.url).href)
+  return probe.checkSse(pageUrl, cookie)
+}
 
 /**
  * L4: install into a disposable profile, then assert the loader's observable
@@ -52,8 +60,9 @@ export async function runL4(input: L4Options, settings: CommandContext = loadCom
         const page = await fetchAuthorizedPage(url)
         if (/did not activate|@mbda9091\//.test(stderr)) throw new Error(`artifact activation failed: ${stderr}`)
         for (const item of webArtifacts(artifacts).filter(p => p.client)) if (!page.html.includes(item.name)) throw new Error(`missing client: ${item.name}`)
-        if (artifacts.packages.has('@mbda9091/notify-web')) await checkSse(page.pageUrl, page.cookie)
-        if (artifacts.packages.has('@mbda9091/codex-login')) await checkCodexLogin(page.pageUrl, page.cookie)
+        const installed = webArtifacts(artifacts)
+        if (installed.some(p => p.name === '@mbda9091/notify-web')) await checkSse(page.pageUrl, page.cookie)
+        if (installed.some(p => p.name === '@mbda9091/codex-login')) await checkCodexLogin(page.pageUrl, page.cookie)
         checkArtifactInstallations(context, artifacts)
         return `HTTP, client modules and applicable SSE passed; manifest ${artifacts.hash}`
       }))
@@ -110,4 +119,3 @@ export async function runL4(input: L4Options, settings: CommandContext = loadCom
     }
   }, onReport)
 }
-

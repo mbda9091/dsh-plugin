@@ -6,6 +6,7 @@ import { isRecord } from '../../../scripts/.build/core/json.js'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { artifactLock, assertArtifactsUnchanged, loadArtifacts } from '../../../scripts/.build/core/artifacts.js'
+import type { ArtifactSet } from '../../../scripts/.build/core/artifacts.js'
 import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
 import { safeConfigPath } from '../../../scripts/.build/core/fs-safety.js'
 import { expectedPnpm, workspaceDsh } from '../../../scripts/.build/core/toolchain.js'
@@ -14,12 +15,13 @@ import { validateArtifactReport, validateVerification, verificationPath, scopedP
 import type { ScopedVerification } from '../../../scripts/.build/core/verification-contract.js'
 import { runL4 } from './l4.js'
 import { runL5 } from './l5.js'
-import type { HostCapabilityCheck } from '../../../scripts/.build/core/test-contract.js'
+import type { HostCapabilityCheck, VerifyArtifactsOptions } from '../../../scripts/.build/core/test-contract.js'
 
-export async function runVerifyArtifacts(input: { manifest: string; keep: boolean; check?: boolean; suites?: readonly string[]; integration?: boolean }, settings: CommandContext, hostCapabilityCheck?: HostCapabilityCheck): Promise<number> {
+export async function runVerifyArtifacts(input: VerifyArtifactsOptions, settings: CommandContext, hostCapabilityCheck?: HostCapabilityCheck, selectedBatch?: ArtifactSet): Promise<number> {
   const release = artifactLock(settings.root)
   try {
     const artifacts = loadArtifacts(settings.root, input.manifest, false), target = resolveTarget({ surface: 'web' }), host = workspaceDsh(settings.root).version
+    if (selectedBatch && artifacts.hash !== selectedBatch.hash) throw new Error('artifact manifest changed during test preparation')
     const requested = input.suites?.length ? selectedSuiteIds(input.suites) : []
     if(requested.length) resolveL5Suites(requested,artifacts,target)
     const combination = artifactIntegrationMembers(artifacts,target)

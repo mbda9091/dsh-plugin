@@ -6,10 +6,12 @@ import { runProfileInstall } from './commands/profile-install.js'
 import { runStatus } from './commands/status.js'
 import { keepEnvironmentPaths, usesEnvironmentPaths, withTestWorkLock } from './core/test-storage.js'
 import { repoRoot } from './core/repo.js'
+import { requirePlugin } from './core/plugins.js'
 import { webDsh } from './core/config-tools.js'
 import { isAbsolute } from 'node:path'
 
-const usage = `Usage: node scripts/install.mjs install|status --profile NAME [options]
+const usage = `Usage: node scripts/install.mjs ID --profile NAME [--dry-run]
+       node scripts/install.mjs install|status --profile NAME [options]
 Target: --dsh-cli PATH, --home PATH, --platform mac|windows|linux (defaults to current Node/DSH environment; Web only).
 Install: --only PACKAGE,... --dry-run --rebuild --archive-root PATH --pnpm-script PATH
 Status: --manifest PATH (optional installed-file comparison)
@@ -17,10 +19,15 @@ No local configuration or named targets. install reuses cached packages or build
 Development/testing: node scripts/dev.mjs <command>.`
 
 export async function main(argv: string[]): Promise<number> {
-  const [command, ...args] = argv
-  if (!command || ['help', '--help', '-h'].includes(command)) { console.log(usage); return 0 }
+  const [name, ...args] = argv
+  if (!name || ['help', '--help', '-h'].includes(name)) { console.log(usage); return 0 }
   try {
-    if (command !== 'install' && command !== 'status') throw new Error(`unsupported installation command: ${command}; ${usage}`)
+    const command = name === 'status' ? 'status' : 'install'
+    let selected: string | undefined
+    if (name !== command) {
+      try { selected = requirePlugin(repoRoot, name).packageName }
+      catch { throw new Error(`unsupported installation command or unknown plugin: ${name}; ${usage}`) }
+    }
     if (args.includes('--help')) { console.log(usage); return 0 }
     const { values } = parseArgs({ args, options: {
       profile: { type: 'string' }, 'dsh-cli': { type: 'string' }, home: { type: 'string' }, platform: { type: 'string' },
@@ -28,6 +35,7 @@ export async function main(argv: string[]): Promise<number> {
       'dry-run': { type: 'boolean' }, rebuild: { type: 'boolean' }, 'archive-root': { type: 'string' }, manifest: { type: 'string' },
     } })
     const invalid = command === 'install' ? ['manifest'] : ['pnpm-script', 'only', 'dry-run', 'rebuild', 'archive-root']
+    if (selected && values.only !== undefined) throw new Error('a plugin ID cannot be combined with --only')
     for (const key of invalid) if (Object.hasOwn(values, key)) throw new Error(`--${key} is not supported by ${command}`)
     const context = loadCommandContext({
       profile: values.profile, dshCli: values['dsh-cli'], home: values.home, platform: values.platform,
@@ -43,7 +51,7 @@ export async function main(argv: string[]): Promise<number> {
         profile: 'command line', platform: values.platform ? 'command line' : 'current system',
       } }))
       return command === 'install'
-        ? await runProfileInstall({ only: values.only, rebuild: values.rebuild ?? false, dryRun: values['dry-run'] ?? false, archiveRoot: values['archive-root'] }, context)
+        ? await runProfileInstall({ only: selected ?? values.only, rebuild: values.rebuild ?? false, dryRun: values['dry-run'] ?? false, archiveRoot: values['archive-root'] }, context)
         : runStatus({ manifest: values.manifest }, context)
     }
     return (command === 'install' && !values['dry-run']) || usesEnvironmentPaths(repoRoot, paths)

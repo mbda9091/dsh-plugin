@@ -1,4 +1,4 @@
-import { loadCommandContext } from '../core/command-context.js'
+import { configuredPnpm, loadCommandContext } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
 import type { TestOptions } from '../core/test-contract.js'
 import { loadTestEntry } from '../core/test-entry.js'
@@ -7,6 +7,16 @@ import { runBuild } from './build.js'
 import { randomUUID } from 'node:crypto'
 import type { Plugin } from '../core/plugins.js'
 import { runPackageTask } from '../core/package-task.js'
+import { runTestEnv } from './test-env.js'
+
+/** The CLI owns the session; the environment adapter reuses that same session. */
+export async function runRepoTest(real: boolean, settings: CommandContext): Promise<number> {
+  const runner = await loadTestEntry('repo-quick')
+  const status = runner.runRepoQuick(settings)
+  if (status !== 0) return status
+  return real ? runTestEnv('all', false, configuredPnpm(settings), undefined, undefined, settings.config.test)
+    : runTestEnv('fast', false)
+}
 
 export async function runPluginTest(plugin: Plugin, settings: CommandContext): Promise<number> {
   const runner = await loadTestEntry('plugin-quick')

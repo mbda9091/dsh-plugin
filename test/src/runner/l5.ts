@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkTestBrowser, commandEnv, isolatedTestEnv, loadCommandContext } from '../../../scripts/.build/core/command-context.js'
 import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
@@ -29,6 +29,7 @@ export async function runL5(input: L5Options, settings: CommandContext = loadCom
       const { definition } = suite
       const evidence: L5SuiteEvidence = { id: suite.id, owner: definition.owner, ownerVersion: suite.ownerVersion,
         ...(suite.ownerSha256 ? { ownerSha256: suite.ownerSha256 } : {}), installed: [], installedBundles: [], report: undefined!, browser: {} }
+      let browserOut: string | undefined
       const code = await runIsolatedTest('l5-suite', settings, { keep: input.keep, timeoutMs, parentDir: join(runDir, 'suites', suite.id) }, async context => {
         const { step } = context
         await step(input.artifacts ? 'package-contracts' : 'build', async () => {
@@ -39,12 +40,21 @@ export async function runL5(input: L5Options, settings: CommandContext = loadCom
           }
           return 'current source built'
         })
+        let browserEntry = join(repoRoot, definition.entry)
         if (definition.compileBrowser) await step('compile-browser', async () => {
-          const result = await runToFilesAsync(process.execPath, [join(repoRoot, 'node_modules/typescript/bin/tsc'), '-p', join(repoRoot, 'test/tsconfig.browser.json')], {
+          const relative = definition.entry.slice('test/.runtime/'.length)
+          if (!definition.entry.startsWith(`test/.runtime/plugins/${definition.plugin}/l5/`) || !relative.endsWith('.js') || relative.includes('..')) throw new Error(`invalid compiled browser entry: ${definition.entry}`)
+          browserOut = mkdtempSync(join(repoRoot, 'test/.tmp-browser-'))
+          browserEntry = join(browserOut, relative)
+          const project = join(browserOut, 'tsconfig.json')
+          writeFileSync(project, JSON.stringify({
+            extends: '../tsconfig.browser.json', include: [], files: [`../src/${relative.replace(/\.js$/, '.ts')}`], compilerOptions: { outDir: browserOut },
+          }))
+          const result = await runToFilesAsync(process.execPath, [join(repoRoot, 'node_modules/typescript/bin/tsc'), '-p', project], {
             env: isolatedTestEnv(commandEnv(settings), context.runDir), signal: context.signal, timeoutMs,
             stdoutPath: join(context.logDir, 'compile.out.log'), stderrPath: join(context.logDir, 'compile.err.log'),
           })
-          if (result.status !== 0 || result.timedOut) throw new Error(`browser compilation failed: ${result.stdout}\n${result.stderr}`)
+          if (result.status !== 0 || result.timedOut || !existsSync(browserEntry)) throw new Error(`browser compilation failed: ${result.stdout}\n${result.stderr}`)
           return 'selected browser compiled'
         })
         await step('prerequisites', async () => {
@@ -58,7 +68,7 @@ export async function runL5(input: L5Options, settings: CommandContext = loadCom
         const browser = (mode: 'baseline' | 'fixture') => step(mode, () => serveAndCheck(context, mode, async (url, stderr) => {
           if (/did not activate|@mbda9091\//.test(stderr)) throw new Error(`unexpected loader warnings: ${stderr}`)
           const directory = join(context.runDir, 'artifacts', mode)
-          const result = await runToFilesAsync(process.execPath, [join(repoRoot, definition.entry)], {
+          const result = await runToFilesAsync(process.execPath, [browserEntry], {
             cwd: context.runDir, signal: context.signal, timeoutMs: Math.min(timeoutMs + 30_000, 2_147_483_647),
             env: { ...childEnv(context, context.home), DSH_E2E_URL: url, DSH_E2E_MODE: mode, DSH_E2E_ARTIFACTS: directory,
               DSH_E2E_WORKSPACE: join(context.runDir, 'workspace'), DSH_E2E_TIMEOUT_MS: String(timeoutMs) },
@@ -87,7 +97,9 @@ export async function runL5(input: L5Options, settings: CommandContext = loadCom
           return hashes ?? JSON.stringify(evidence.installed)
         })
         await browser('fixture')
-      }, result => { evidence.report = result })
+      }, result => { evidence.report = result }).finally(() => {
+        if (browserOut) rmSync(browserOut, { recursive: true, force: true })
+      })
       report.suites.push(evidence)
       // Interrupted or unconfirmed-exit runs cannot safely start another suite.
       if (code !== 0 && (evidence.report.terminal || evidence.report.steps.some(s => !s.ok && ['context', 'build', 'package-contracts', 'compile-browser', 'prerequisites', 'cleanup'].includes(s.name)))) break

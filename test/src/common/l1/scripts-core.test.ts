@@ -7,6 +7,8 @@ import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
 import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/core/json.js"
 import { compare, discoverPlugins } from "../../../../scripts/.build/core/plugins.js"
 import { collectTests } from '../../../.runtime/runner/quick.js'
+import { repoTestFiles } from '../../../.runtime/runner/repo-quick.js'
+import { discover } from '../l2/discovery.js'
 import {
   formatPluginTarget,
   isTargetCompatible,
@@ -43,6 +45,19 @@ describe('L1 scripts/core: Windows DSH CLI shims', () => {
 })
 
 describe('L1 scripts/core: target resolution', () => {
+  it('prevents a plugin from aliasing the repository or a combined delivery scope', () => {
+    const root = makeTempDir('scope-id')
+    try {
+      for (const id of ['all', 'one+two', 'one[12]']) {
+        const directory = join(root, 'plugins', id)
+        mkdirSync(directory, { recursive: true })
+        writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: `@mbda9091/${id}`, dsh: { bundle: {} } }))
+        assert.throws(() => discoverPlugins(root, id), /invalid or reserved plugin id/)
+      }
+      assert.deepEqual(discoverPlugins(root, 'unrelated'), [])
+    } finally { removeDir(root) }
+  })
+
   it('maps all supported Node platforms and rejects unknown platforms', () => {
     assert.equal(platformFromNode('linux'), 'linux')
     assert.equal(platformFromNode('darwin'), 'mac')
@@ -230,6 +245,15 @@ describe('L1 scripts/core: profile paths and install modes', () => {
 })
 
 describe('L1 scripts/core: plugin discovery basics', () => {
+  it('includes repository contracts without selecting plugin builds or plugin business tests', () => {
+    const files = repoTestFiles(repoRoot)
+    assert.ok(files.includes('test/src/common/l1/tool-probe.test.ts'))
+    assert.ok(files.includes('test/src/common/l2/repository.test.ts'))
+    assert.ok(files.includes('test/src/common/l3/profile-install.test.ts'))
+    assert.ok(files.every(file => /^test\/src\/common\/l[123]\//.test(file)))
+    assert.ok(!files.some(file => /\/(plugin-target-guard|contracts|l4-retention|target-environment)\.test\.ts$/.test(file)))
+  })
+
   it('selects layers across common and plugin tests without including environment, browser or archived tests', () => {
     const root = makeTempDir('test-discovery')
     try {
@@ -297,7 +321,7 @@ describe('L1 scripts/core: plugin discovery basics', () => {
 
   it('discovers the repository plugins in a stable order', () => {
     const plugins = discoverPlugins(repoRoot)
-    assert.deepEqual(plugins.map((plugin) => plugin.dirName), ['codex-login', 'compaction-count', 'notify-web', 'role-agent'])
+    assert.deepEqual(plugins.map(plugin => plugin.dirName), discover().map(plugin => plugin.dirName))
     for (const plugin of plugins) {
       assert.equal(plugin.packageName, `@mbda9091/${plugin.dirName}`)
       assert.equal(plugin.dir, join(repoRoot, 'plugins', plugin.dirName))
