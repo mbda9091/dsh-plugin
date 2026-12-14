@@ -15,7 +15,7 @@ declare global {
       earlyObserver: boolean
       questionRequests: LegacyIdentityRecord[]
       openWorkspace(path: string): Promise<void>
-      openSession(sessionId: string): void
+      openSession(sessionId: string): Promise<void>
     }
     __L5_NOTIFICATIONS__: {
       requests: number
@@ -246,7 +246,7 @@ async function openSession(page: Page, sessionId: string): Promise<void> {
   await page.evaluate(id => {
     const state = window.__DSH_WEB_HELLO__
     if (state?.openSession === undefined) throw new Error('web-hello openSession is unavailable')
-    state.openSession(id)
+    return state.openSession(id)
   }, sessionId)
   await page.waitForFunction(id => window.__DSH_WEB_HELLO__?.sessionId === id, sessionId)
 }

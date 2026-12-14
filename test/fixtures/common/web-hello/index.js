@@ -1,11 +1,43 @@
 import { randomUUID } from 'node:crypto'
-import { PtcExecutor } from '@deepseek-ai/dsh-tool-executor-ptc'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import { apply as applyAskUser } from '@deepseek-ai/dsh-tool-ask-user'
 import { registerCompletionFixture } from './completion.js'
 import { detachQuestionMetadata, summarizeError, summarizeToolBatch } from './identity.js'
 
 export const name = 'web-hello'
 export const inject = ['connection', 'sessions', 'agents', 'llm', 'goals', 'subagents', 'approval']
+
+// Keep temporary tools and PTC listeners on a disposable fiber in this Agent.
+// A disposed setRoot() would leave a tombstone, not restore the inherited root.
+async function executeQuestion(agent, action, signal) {
+  const ptc = action === 'question-ptc'
+  const args = { questions: [{ id: 'q', question: 'Which option should we use?', options: [{ label: 'A' }, { label: 'B' }] }] }
+  let fiber
+  try {
+    if (ptc && !agent.ctx.tools.get('run_code', agent)) {
+      fiber = agent.ctx.inject(['tools', 'ptcRuntime'], scope => {
+        const ask = scope.tools.get('ask_user_question', agent)
+        if (!ask) throw new Error('fixture requires the native ask_user_question tool')
+        const registry = new PtcToolRegistry(scope, { name: 'run_code', host: 'bound' })
+        scope.effect(() => registry.register(ask))
+        scope.tools.include(registry)
+      })
+    } else if (action === 'question-timed') {
+      fiber = agent.ctx.inject(['tools', 'userQuestions'], scope => applyAskUser(scope, { mode: 'timed', timeout: -1 }))
+    }
+    if (fiber) await fiber
+    return await agent.ctx.tools.execute({
+      agent, signal, log: { turn: 2, step: 1 },
+      calls: [{ type: 'tool-call', id: `l5-question-${randomUUID()}`,
+        name: ptc ? 'run_code' : 'ask_user_question',
+        arguments: JSON.stringify(ptc
+          ? { code: `await tools.ask_user_question(${JSON.stringify(args)})`, description: 'L5 controlled user question' }
+          : args) }],
+    })
+  } finally {
+    await fiber?.dispose()
+  }
+}
 
 // Test-only authenticated endpoint: proves a UI interaction reaches the Host.
 export function apply(ctx) {
@@ -45,8 +77,10 @@ export function apply(ctx) {
     if (request.signal?.aborted) abort()
     try { await pending.gate; return await next() } finally { request.signal?.removeEventListener('abort', abort) }
   }, { global: true, prepend: true })
-  ctx.effect(() => () => {
-    for (const pending of questions.values()) pending.controller.abort()
+  ctx.effect(() => async () => {
+    const active = [...questions.values()]
+    for (const pending of active) pending.controller.abort()
+    await Promise.allSettled(active.map(pending => pending.execution))
     questions.clear()
   })
   ctx.effect(() => ctx.connection.fetch.register({
@@ -139,17 +173,7 @@ export function apply(ctx) {
         questions.set(sessionId, pending)
         // The executor commits tool/call and tool/result; no synthetic notification intent.
         try {
-          if (action === 'question-timed') await agent.ctx.inject(['tools', 'userQuestions'], scope => applyAskUser(scope, { mode: 'timed', timeout: -1 }))
-          const args = { questions: [{ id: 'q', question: 'Which option should we use?', options: [{ label: 'A' }, { label: 'B' }] }] }
-          const executor = action === 'question-ptc' ? new PtcExecutor(agent.ctx) : agent.ctx.tools
-          pending.execution = executor.execute({
-            agent, signal: controller.signal, log: { turn: 2, step: 1 },
-            calls: [{ type: 'tool-call', id: `l5-question-${randomUUID()}`,
-              name: action === 'question-ptc' ? 'run_code' : 'ask_user_question',
-              arguments: JSON.stringify(action === 'question-ptc'
-                ? { code: `await tools.ask_user_question(${JSON.stringify(args)})`, description: 'L5 controlled user question' }
-                : args) }],
-          })
+          pending.execution = executeQuestion(agent, action, controller.signal)
           await Promise.race([ready, pending.execution.then(result => { throw new Error(`ask tool did not reach the answerer: ${JSON.stringify(result)}`) })])
         } catch (error) {
           questions.delete(sessionId)

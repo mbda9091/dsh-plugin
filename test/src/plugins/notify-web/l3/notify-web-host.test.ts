@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession, MemorySessionData } from '../../../common/harness/session-data.js'
+import { type Session, SessionId } from '@deepseek-ai/dsh-session'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import { apply } from '@mbda9091/notify-web'
@@ -36,8 +37,8 @@ interface Frame {
 }
 
 function agents(): { get(id: string): FakeAgent | undefined; list(): FakeAgent[] } {
-  const root: FakeAgent = { session: Session.create(SessionId('root')), status: 'idle', inbox: { nextTurn: [], nextStep: [] }, whenIdle: async () => {} }
-  const sub: FakeAgent = { ...root, session: Session.create(SessionId('sub'), [], { ...root.session.header, id: SessionId('sub'), origin: 'subagent' }) }
+  const root: FakeAgent = { session: detachedSession(SessionId('root')), status: 'idle', inbox: { nextTurn: [], nextStep: [] }, whenIdle: async () => {} }
+  const sub: FakeAgent = { ...root, session: detachedSession(SessionId('sub'), { ...root.session.header, id: SessionId('sub'), origin: 'subagent' }) }
   return {
     get: id => [root, sub].find(agent => agent.session.id === id),
     list: () => [root, sub],
@@ -57,7 +58,9 @@ function createHost(): {
   const listeners: Array<{ event: string; handler: (...args: unknown[]) => unknown }> = []
   const disposers: Array<() => void> = []
   const agentRegistry = agents()
-  const projections = new SessionProjectionRegistry(new Context())
+  const projectionCtx = new Context()
+  new MemorySessionData(projectionCtx)
+  const projections = new SessionProjectionRegistry(projectionCtx)
   const routes = new Map<string, Route>()
   const connection = {
     fetch: {

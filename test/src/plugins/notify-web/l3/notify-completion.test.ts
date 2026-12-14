@@ -3,7 +3,8 @@ import { describe, it } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { GoalPhase } from '@deepseek-ai/dsh-goal'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { detachedSession } from '../../../common/harness/session-data.js'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { createNotificationSource } from '@mbda9091/notify-host'
 import type { NotificationUpdate } from '@mbda9091/notify-host'
 import { createFakeContext } from "../../../common/harness/fake-context.js"
@@ -17,7 +18,7 @@ function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(e
 
 function setup() {
   const root = {
-    session: Session.create(SessionId('completion-root')),
+    session: detachedSession(SessionId('completion-root')),
     status: 'idle' as 'idle' | 'running',
     inbox: { nextTurn: [] as string[], nextStep: [] as string[] },
     whenIdle: async (): Promise<void> => {},

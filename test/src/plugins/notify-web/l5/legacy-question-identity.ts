@@ -199,7 +199,7 @@ export async function checkLegacyQuestionIdentity(deps: LegacyIdentityDependenci
       await follower.evaluate(id => {
         const state = window.__DSH_WEB_HELLO__
         if (state?.openSession === undefined) throw new Error('web-hello openSession is unavailable')
-        state.openSession(id)
+        return state.openSession(id)
       }, sessionId)
       await follower.getByTestId('web-hello').waitFor({ state: 'visible' })
       await follower.waitForFunction(id => window.__DSH_WEB_HELLO__?.sessionId === id, sessionId)

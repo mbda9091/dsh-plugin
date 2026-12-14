@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { detachedSession, MemorySessionData } from '../../../common/harness/session-data.js'
+import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-user-questions'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { UserQuestionService } from '@deepseek-ai/dsh-user-questions'
@@ -16,8 +17,10 @@ import { createQuestionSource, questionProjection } from '@mbda9091/notify-web'
 import { createFakeContext } from "../../../common/harness/fake-context.js"
 
 /** Real Session log and real projection registry; only the live-agent catalogue is a test double. */
-async function setup(session = Session.create(SessionId('root'))) {
-  const registry = new SessionProjectionRegistry(new Context())
+async function setup(session = detachedSession(SessionId('root'))) {
+  const projectionCtx = new Context()
+  new MemorySessionData(projectionCtx)
+  const registry = new SessionProjectionRegistry(projectionCtx)
   const root = { session }
   const roots = [root]
   const fake = createFakeContext({ agents: { list: () => roots }, sessionProjections: registry })
@@ -50,6 +53,37 @@ it('L3 question: blocking call emits one bounded batch, then withdraws on answer
   f.result('{"answers":[]}')
   assert.deepEqual(f.updates.map(item => item.type), ['show', 'withdraw'])
   assert.deepEqual(f.source.snapshot(), [])
+})
+
+it('L3 question: projection errors preserve the last snapshot without leaking the failure payload', async t => {
+  const session = detachedSession(SessionId('recover'))
+  const state = questionProjection.init(session.header, SessionLogOffset(0))
+  let failed = false
+  const projection = {
+    stateOf() {
+      if (failed) throw new Error('sensitive fixture details')
+      return state
+    },
+    dispose() {},
+  }
+  const fake = createFakeContext({ agents: { list: () => [{ session }] }, sessionProjections: { register: () => projection } })
+  const source = await createQuestionSource(fake as unknown as Context)
+  t.after(() => source.dispose())
+  const warn = t.mock.method(console, 'warn', () => {})
+  const updates: string[] = []
+  source.subscribe(update => updates.push(update.type))
+  state.active.push({ callId: 'a', seq: 1, at: 1, question: 'Question', state: 'open', timed: false })
+  const original = source.snapshot()
+  state.active.length = 0
+  failed = true
+  fake.emit('session/event', session)
+  assert.deepEqual(source.snapshot(), original)
+  assert.deepEqual(updates, ['show'])
+  assert.ok(warn.mock.callCount() > 0)
+  for (const call of warn.mock.calls) assert.doesNotMatch(call.arguments.join(' '), /sensitive fixture details/)
+  failed = false
+  assert.deepEqual(source.snapshot(), [])
+  assert.deepEqual(updates, ['show', 'withdraw'])
 })
 
 it('L3 question: timed pending survives completion until an admitted late reply', async t => {
@@ -186,7 +220,7 @@ it('L3 question: root disposal withdraws and recreation restores pending log sta
 })
 
 it('L3 question: nonroots stay silent and existing root history restores without live events', async t => {
-  const session = Session.create(SessionId('restored'))
+  const session = detachedSession(SessionId('restored'))
   session.append('tool/call', { turn: 1, step: 1, callId: ToolCallId('old'), name: 'ask_user_question',
     arguments: '{"questions":[{"id":"q","question":"Restored?"}]}' })
   const f = await setup(session); t.after(() => f.source.dispose())
@@ -198,7 +232,7 @@ it('L3 question: nonroots stay silent and existing root history restores without
 })
 
 it('L3 question: inherited prefix never creates a child reminder', async t => {
-  const parent = Session.create(SessionId('parent'))
+  const parent = detachedSession(SessionId('parent'))
   const call = parent.append('tool/call', { turn: 1, step: 1, callId: ToolCallId('inherited'), name: 'ask_user_question',
     arguments: '{"questions":[{"id":"q","question":"Parent question"}]}' })
   const state = questionProjection.init(parent.header, SessionLogOffset(1))

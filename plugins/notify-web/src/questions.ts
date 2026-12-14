@@ -3,7 +3,7 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-user-questions'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import { z } from 'zod'
 import { rootAgents } from '@mbda9091/notify-host'
 import { clip } from '@mbda9091/notify-core'
@@ -127,7 +127,14 @@ export async function createQuestionSource(ctx: Context): Promise<QuestionSource
   const reconcile = (session: Session, event?: SessionEvent): void => {
     if (disposed) return
     const root = rootAgents(ctx).some(agent => agent.session === session)
-    const active = root ? handle.stateOf(session).active : []
+    let active: QuestionState['active'] = []
+    if (root) {
+      try { active = handle.stateOf(session).active } catch {
+        // An unreadable projection is not evidence of a terminal answer.
+        console.warn('[notify-web] question projection unavailable; keeping previous reminders')
+        return
+      }
+    }
     const ids = new Set(active.map(item => `${session.id}:question:${item.callId}`))
     for (const [id, previous] of shown) {
       if (previous.sessionId !== session.id || ids.has(id)) continue

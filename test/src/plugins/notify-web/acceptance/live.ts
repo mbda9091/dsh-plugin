@@ -15,6 +15,7 @@ import { chromium } from 'playwright-core'
 import type { Page } from 'playwright-core'
 import { loadArtifacts } from '../../../../../scripts/.build/core/artifacts.js'
 import { configuredDsh, loadCommandContext } from '../../../../../scripts/.build/core/command-context.js'
+import { declaredDshVersion } from '../../../../../scripts/.build/core/toolchain.js'
 import { repoRoot } from '../../../../../scripts/.build/core/repo.js'
 import type { WebHarness } from '../../../../../scripts/.build/core/test-contract.js'
 import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from '../../../common/harness/web.js'
@@ -26,14 +27,14 @@ declare global {
       error?: string | null
       sessionId?: string
       openWorkspace(path: string): Promise<void>
-      openSession(sessionId: string): void
+      openSession(sessionId: string): Promise<void>
     }
   }
 }
 
 const PACKAGE = '@mbda9091/notify-web'
-const VERSION = '2.3.3'
-const SDK = '0.2.2-rc.5'
+const VERSION = '3.0.0'
+const SDK = declaredDshVersion(repoRoot)
 const LIVE_ROOT = '.tmp/native-a11'
 
 interface SessionInfo {

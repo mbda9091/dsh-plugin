@@ -90,14 +90,33 @@ window.__ModuleLoader__.load({
                 method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId }),
               })
               if (!response.ok) throw new Error(`seed: ${response.status} ${await response.text()}`)
-              state.sessionId = sessionId
-              uiCtx.get('uiWorkspace').openSession(sessionId)
+              await state.openSession(sessionId)
             } catch (error) {
               state.error = error instanceof Error ? error.message : String(error)
             }
           }
           // Select an existing session through the real UI navigation service.
-          state.openSession = (sessionId) => {
+          state.openSession = async (sessionId) => {
+            // Registration precedes the initial catalog frame on a newly opened tab.
+            const list = uiCtx.get('sessions').list
+            const known = () => {
+              const current = list.getSnapshot()
+              return current.phase === 'ready' && current.byId[sessionId] !== undefined
+            }
+            if (!known()) {
+              let off, timer
+              try {
+                await new Promise((resolve, reject) => {
+                  timer = setTimeout(() => reject(new Error('fixture session missing from catalog')), 10000)
+                  const inspect = () => { if (known()) resolve() }
+                  off = list.subscribe(inspect)
+                  inspect()
+                })
+              } finally {
+                clearTimeout(timer)
+                off?.()
+              }
+            }
             uiCtx.get('uiWorkspace').openSession(sessionId)
             state.sessionId = sessionId
           }
@@ -142,7 +161,7 @@ window.__ModuleLoader__.load({
             return () => { state.registered = false; dispose() }
           })
         }
-        if (typeof ctx.inject === 'function') ctx.inject(['slots', 'locale', 'workspaces', 'uiWorkspace'], activate)
+        if (typeof ctx.inject === 'function') ctx.inject(['slots', 'locale', 'workspaces', 'uiWorkspace', 'sessions'], activate)
         else activate(ctx)
       },
     }
