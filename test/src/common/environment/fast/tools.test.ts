@@ -47,9 +47,9 @@ it('TOOL-01 workspace host is exact, never falls back, target aliases excluded',
 
 it('TOOL-02 current tool APIs reject wrong versions, entries and unavailable tools', () => environmentCase('TOOL-02', f => {
   const entry = f.fake()
-  for (const version of ['22.1.0', '25.0.0']) assert.throws(() => checkNode(version), /ordinary Node 24/)
-  assert.throws(() => checkNode('24.1.0', '39.0.0'), /Electron/)
-  checkNode('24.1.0', undefined)
+  for (const version of ['22.1.0', '24.16.0', '26.13.1', '26.15.1']) assert.throws(() => checkNode(version), /ordinary Node 26\.15\.0/)
+  assert.throws(() => checkNode(process.versions.node, '39.0.0'), /Electron/)
+  checkNode(process.versions.node, undefined)
   const pkg = join(dirname(entry), 'package.json')
   const rootManifest = join(f.root, 'package.json')
   const original = readFileSync(rootManifest)

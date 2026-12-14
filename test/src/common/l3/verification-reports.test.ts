@@ -1,4 +1,6 @@
 import { l6ReportFixture } from '../harness/l6-report.js'
+import { workspaceDshVersion } from '../harness/dsh-version.js'
+import { expectedNodeVersion } from '../../../../scripts/.build/core/toolchain.js'
 import { compatibleIntegrationMembers } from '../../../../scripts/.build/core/l6-contract.js'
 import { resolveTarget } from '../../../../scripts/.build/core/targets.js'
 import { l5ReportFixture } from '../harness/l5-report.js'
@@ -34,11 +36,21 @@ function fixture(): string {
   cpSync(join(repoRoot, 'test/contracts'), join(root, 'test/contracts'), { recursive: true })
   mkdirSync(join(root, 'plugins/notify-web'), { recursive: true })
   cpSync(join(repoRoot, 'plugins/notify-web/package.json'), join(root, 'plugins/notify-web/package.json'))
-  writeFileSync(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@11.28.5"}')
+  write(root, 'package.json', JSON.stringify({
+    type: 'module', packageManager: 'pnpm@11.28.5', engines: { node: expectedNodeVersion },
+    devDependencies: { '@deepseek-ai/dsh': workspaceDshVersion },
+  }))
   write(root, 'pnpm/package.json', '{"name":"pnpm","version":"11.28.5"}')
   write(root, 'pnpm/bin/pnpm.cjs', '')
   write(root, 'scripts/config/local.json', '{ malformed legacy sentinel: never read')
   return root
+}
+
+function installStubHost(root: string): void {
+  write(root, 'node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({
+    name: '@deepseek-ai/dsh', version: workspaceDshVersion, bin: { dsh: './cli.cjs' },
+  }))
+  write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
 }
 
 function write(root: string, path: string, content: string): void {
@@ -67,9 +79,7 @@ for (const failure of ['none', 'exit', 'throw', 'missing', 'partial', 'skip', 'm
     const integration = ['integration', 'missing-l6', 'corrupt-l6'].includes(failure)
     try {
       if (integration) {
-        write(root, 'package.json', JSON.stringify({type:'module',packageManager:'pnpm@11.28.5',devDependencies:{'@deepseek-ai/dsh':'0.2.2-rc.5'}}))
-        write(root, 'node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({name:'@deepseek-ai/dsh',version:'0.2.2-rc.5',bin:{dsh:'./cli.cjs'}}))
-        write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
+        installStubHost(root)
         const members=compatibleIntegrationMembers(resolveTarget({surface:'web'}),root)
         write(root, 'test/.runtime/runner/l6.js', `
           import {appendFileSync,mkdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';
@@ -213,11 +223,7 @@ for (const phase of ['build', 'compile-browser', 'prerequisites'] as const) {
         }
         export function redactLaunchTokens(text) { return text; }
       `)
-      if (phase !== 'prerequisites') {
-        write(root, 'package.json', JSON.stringify({ type: 'module', devDependencies: { '@deepseek-ai/dsh': '0.2.1-rc.2' } }))
-        write(root, 'node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.1-rc.2', bin: { dsh: './cli.cjs' } }))
-        write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
-      }
+      if (phase !== 'prerequisites') installStubHost(root)
       write(root, 'entry.mjs', `
         const { runL5 } = await import('./test/.runtime/runner/l5.js');
         const { loadCommandContext } = await import('./scripts/.build/core/command-context.js');
@@ -265,9 +271,7 @@ for (const failure of ['owned process group still has executable members', 'Web 
       const manifest = JSON.parse(readFileSync(join(repoRoot, 'plugins/codex-login/package.json'), 'utf8'))
       manifest.dsh.targets.platforms = ['linux', 'mac', 'windows']
       write(root, 'plugins/codex-login/package.json', JSON.stringify(manifest))
-      write(root, 'package.json', JSON.stringify({ type: 'module', devDependencies: { '@deepseek-ai/dsh': '0.2.1-rc.2' } }))
-      write(root, 'node_modules/@deepseek-ai/dsh/package.json', JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.1-rc.2', bin: { dsh: './cli.cjs' } }))
-      write(root, 'node_modules/@deepseek-ai/dsh/cli.cjs', '')
+      installStubHost(root)
       write(root, 'scripts/.build/commands/build.js', 'export async function runBuild(){return 0}')
       write(root, 'test/.runtime/common/harness/web.js', `
         import {UnconfirmedTestExit} from './failure.js';

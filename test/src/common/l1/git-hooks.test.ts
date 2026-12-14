@@ -18,7 +18,8 @@ function fixture() {
   }
   git(['init', '-b', 'main']); git(['config', 'user.email', 'fixture@example.invalid']); git(['config', 'user.name', 'Fixture'])
   writeFileSync(join(root, '.gitignore'), '.tmp/\nremote.git/\nnode_modules/\nscripts/\n')
-  writeFileSync(join(root, 'package.json'), '{"type":"module"}')
+  const { engines } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', engines }))
   git(['add', '.gitignore', 'package.json']); git(['commit', '-m', 'fixture'])
   git(['init', '--bare', remote]); git(['remote', 'add', 'fixture', remote])
   cpSync(join(repoRoot, 'scripts/.build'), join(root, 'scripts/.build'), { recursive: true })

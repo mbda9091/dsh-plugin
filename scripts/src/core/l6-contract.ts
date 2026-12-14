@@ -6,6 +6,7 @@ import type { Target } from './targets.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { repoRoot } from './repo.js'
+import { expectedNodeVersion } from './toolchain.js'
 import { isRecord } from './json.js'
 import type { IntegrationMember, IntegrationScenario, L6Report } from './test-contract.js'
 
@@ -56,7 +57,7 @@ export function assertL6Report(value: unknown, members: readonly IntegrationMemb
     || !same(value.installedFixtures, fixtures) || !same(value.installedBundles, [...names, ...fixtures].sort()) || value.host !== expected.host || !same(value.target, expected.target)
     || value.manifestSha256 !== expected.manifestSha256 || typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || (expected.startedAfter && value.startedAt < expected.startedAfter)
     || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.finishedAt)) || value.finishedAt < value.startedAt
-    || typeof value.node !== 'string' || !/^v24\./.test(value.node) || typeof value.platform !== 'string' || platformFromNode(value.platform) !== expected.target.platform
+    || value.node !== `v${expectedNodeVersion}` || typeof value.platform !== 'string' || platformFromNode(value.platform) !== expected.target.platform
     || !isRecord(value.lifecycle) || value.lifecycle.version !== 1 || value.lifecycle.kind !== 'l6' || value.lifecycle.ok !== true || value.lifecycle.terminal === true || !text(value.lifecycle.home)
     || value.lifecycle.runDir !== value.runDir || value.lifecycle.platform !== value.platform || value.lifecycle.node !== value.node
     || typeof value.lifecycle.startedAt !== 'string' || !Number.isFinite(Date.parse(value.lifecycle.startedAt)) || value.lifecycle.startedAt < value.startedAt

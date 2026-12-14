@@ -7,7 +7,9 @@ import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
-import { SessionStore, SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { MemorySessionData } from '../../../common/harness/session-data.js'
+import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { createUserMessage, createAssistantMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { JobId } from '@deepseek-ai/dsh-jobs'
 // The SDK root omits this native producer augmentation; type-only fixture import.
@@ -22,6 +24,17 @@ async function setup() {
   let domain = await facility.open(spec); let table = domain.table('characters')
   await table.put('lan', initial('lan', 'role-lan'))
   new SessionStore(ctx)
+  const provider = new MemorySessionData(ctx)
+  const cleanup: Array<() => Promise<void>> = []
+  const createSession = async (id: string) => {
+    const data = await provider.create(SessionId(id), { cwd: root })
+    const session = ctx.sessions.prepare(data, { mode: 'create' })
+    await data.flush()
+    const detach = ctx.sessions.enter(session)
+    cleanup.push(async () => { detach(); await data.close() })
+    ctx.sessions.announce(session)
+    return session
+  }
   const logs = new Map<string, SessionEvent[]>()
   const off = ctx.on('session/event', (s, event) => { const list = logs.get(s.id) ?? []; list.push(event); logs.set(s.id, list) }, { global: true })
   const retained: string[] = []; const removed: string[] = []; let reflectCount = 0
@@ -30,11 +43,11 @@ async function setup() {
     reflect: async input => { reflectCount++; return { proposal: { updates: [] }, auditId: `audit-${input.job.id}` } }, route: ep => ep.route, error: () => {} }
   const make = () => new RoleEngine(table, { characterId: 'lan', batchTurns: 2, maxEvidenceChars: 24000, maxBeliefs: 24, maxHits: 5, maxResultChars: 8000, maxWorkPerDrain: 32, maxAttempts: 3 }, ports)
   let engine = make()
-  const session = ctx.sessions.create(SessionId('contract-root'), { meta: { cwd: root } })
+  const session = await createSession('contract-root')
   await engine.bind(session.id)
-  return { ctx, session, logs, ports, memory, retained, removed, get table() { return table }, get engine() { return engine }, get reflectCount() { return reflectCount },
+  return { ctx, session, createSession, logs, ports, memory, retained, removed, get table() { return table }, get engine() { return engine }, get reflectCount() { return reflectCount },
     async reopen() { await engine.close(); await domain.close(); domain = await facility.open(spec); table = domain.table('characters'); engine = make() },
-    async close() { await engine.close(); off(); await domain.close(); await backend.close(); await rm(root, { recursive: true, force: true }) },
+    async close() { await engine.close(); off(); for (const release of cleanup.reverse()) await release(); await domain.close(); await backend.close(); await rm(root, { recursive: true, force: true }) },
   }
 }
 function turn(s: Session, n: number, user: string, answer = '我会先听你说，也想知道为什么。'): void {
@@ -165,7 +178,7 @@ it('durable replay is idempotent, routes belong to evidence turns, no-update bat
 it('unbound sessions and injected runtime/recall material never become new experiences', async () => {
   const h = await setup()
   try {
-    const other = h.ctx.sessions.create(SessionId('ordinary'), { meta: { cwd: process.cwd() } }); turn(other, 1, '普通会话的秘密')
+    const other = await h.createSession('ordinary'); turn(other, 1, '普通会话的秘密')
     await h.engine.capture(other.id); assert.equal(Object.keys(h.engine.record.episodes).length, 0)
     h.session.append('turn/start', { turn: 1 })
     h.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: '旧往事不是新经历' }], source: { kind: 'plugin:role-agent', form: 'recall' } }), { surfaceOp: 'append' })
@@ -478,7 +491,7 @@ it('cross-session outcome targets must predate the feedback and belong to comple
   try {
     turn(h.session, 3, '这次有帮助'); await h.engine.capture(h.session.id)
     const by = Object.values(h.engine.record.episodes)[2]!.sources[0]!
-    const other = h.ctx.sessions.create(SessionId('concurrent-trial'), { meta: { cwd: process.cwd() } }); await h.engine.bind(other.id)
+    const other = await h.createSession('concurrent-trial'); await h.engine.bind(other.id)
     turn(other, 1, '另外一次倾诉', '另一次回应'); await h.engine.capture(other.id)
     const ep = Object.values(h.engine.record.episodes).find(e => e.sessionId === other.id)!, target = ep.sources.find(s => s.kind === 'assistant')!
     const log = h.logs.get(other.id)!, index = log.findIndex(e => e.seq === target.seq)
@@ -499,7 +512,7 @@ it('a method may retain its own validated provenance across sessions, but cannot
     const previous = Object.values(h.engine.record.episodes)[0]!
     const belief = { id:'listen',section:'methods' as const,stage:'candidate' as const,text:'先听',scope:'明确倾诉',sources:previous.sources.map(s=>s.id),reason:'初始候选' }
     await h.table.update('lan',r=>({...r,beliefs:[belief]}))
-    const next=h.ctx.sessions.create(SessionId('new-trial-session'),{meta:{cwd:process.cwd()}});await h.engine.bind(next.id)
+    const next=await h.createSession('new-trial-session');await h.engine.bind(next.id)
     turn(next,1,'今天想继续倾诉','我先听你讲完。');await h.engine.capture(next.id)
     const trial=Object.values(h.engine.record.episodes).find(e=>e.sessionId===next.id)!
     const reply=trial.sources.find(s=>s.kind==='assistant')!

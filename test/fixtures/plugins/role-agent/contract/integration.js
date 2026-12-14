@@ -1,3 +1,4 @@
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { randomUUID } from 'node:crypto'
 /** Role/ordinary sessions for the shared L6 browser, no online backend or model calls. */
 export function registerIntegration(ctx) {
@@ -11,13 +12,10 @@ export function registerIntegration(ctx) {
       if (!['role-lan', 'standard'].includes(preset)) return new Response('invalid preset', { status: 400 })
       const signal = AbortSignal.timeout(30_000)
       const handle = await ctx.agents.create({ sessionId: randomUUID(), meta: { cwd: process.cwd(), agentPreset: preset },
-        agentOptions: { provider: 'ui-fixture', model: 'synthetic' }, setup: async scope => { await ctx.agentPresets.mount(scope, preset) } })
+        signal, agentOptions: { provider: 'ui-fixture', model: 'synthetic' }, setup: async scope => { await ctx.agentPresets.mount(scope, preset) } })
       handles.add(handle)
-      const tools = await ctx.tools.resolve({ agent: handle.agent, modelSelection: { provider: 'ui-fixture', model: 'synthetic' }, signal })
-      try {
-        const names = [...tools.view(handle.agent).keys()]
-        return Response.json({ sessionId: handle.agent.session.id, preset, roleScoped: names.includes('role_recall'), tools: names })
-      } finally { tools.dispose() }
+      const names = ToolStep.capture(ctx.tools, handle.agent).declarations.map(t => t.name)
+      return Response.json({ sessionId: handle.agent.session.id, preset, roleScoped: names.includes('role_recall'), tools: names })
       } catch (error) { return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 }) }
     },
   }))

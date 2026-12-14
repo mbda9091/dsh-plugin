@@ -2,10 +2,15 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { isRecord } from './json.js'
 import type { DshRunner } from './dsh-cli.js'
+import { repoRoot } from './repo.js'
+
+/** Shared by the runner and current (non-legacy) evidence validators. */
+export const expectedNodeVersion: string = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).engines?.node
+if (!/^\d+\.\d+\.\d+$/.test(expectedNodeVersion)) throw new Error('root engines.node must pin an exact Node version')
 
 export function checkNode(version = process.versions.node, electron = process.versions.electron): void {
-  if (version.split('.')[0] !== '24' || electron !== undefined) {
-    throw new Error(`ordinary Node 24 required; current Node ${version}${electron ? ' (Electron)' : ''}; select Node 24 explicitly, no automatic runtime switching`)
+  if (version !== expectedNodeVersion || electron !== undefined) {
+    throw new Error(`ordinary Node ${expectedNodeVersion} required; current Node ${version}${electron ? ' (Electron)' : ''}; select Node ${expectedNodeVersion} explicitly, no automatic runtime switching`)
   }
 }
 

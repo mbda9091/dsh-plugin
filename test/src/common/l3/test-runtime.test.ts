@@ -15,11 +15,12 @@ function write(root: string, path: string, value: string): void {
  */
 function coldFixture(): string {
   const root = makeTempDir("runtime 中文 space-'quote")
-  for (const path of ['scripts/src', 'scripts/config']) cpSync(join(repoRoot, path), join(root, path), { recursive: true })
+  // Do not copy ignored personal configuration into a clean checkout.
+  cpSync(join(repoRoot, 'scripts/src'), join(root, 'scripts/src'), { recursive: true })
   for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/tsconfig.json', 'tsconfig.base.json']) {
     write(root, path, readFileSync(join(repoRoot, path), 'utf8'))
   }
-  write(root, 'package.json', JSON.stringify({ type: 'module', packageManager: 'pnpm@11.28.5' }))
+  write(root, 'package.json', JSON.stringify({ type: 'module', engines: { node: process.versions.node }, packageManager: 'pnpm@11.28.5' }))
   symlinkSync(join(repoRoot, 'node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   return root
 }

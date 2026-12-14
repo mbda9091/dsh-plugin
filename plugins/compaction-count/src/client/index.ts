@@ -12,7 +12,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { LocaleRuntime, Translate } from '@deepseek-ai/dsh-client-locale/client'
+import type { LocaleRuntime, TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { ClientModuleLoaderTarget } from '@deepseek-ai/dsh-client-modules/client'
@@ -21,15 +21,19 @@ import { COMPACTION_COUNT_PROJECTION_KEY } from '../projection-key.js'
 
 /** Client locale namespace owned by this plugin. */
 const NS = 'compaction-count'
+type CountKey = 'count.one' | 'count.other'
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface LocaleNamespaceMap { 'compaction-count': CountKey }
+}
 
 /** Chinese copy; singular and plural read identically. */
-const ZH: Record<string, string> = {
+const ZH: Record<CountKey, string> = {
   'count.one': '压缩 {count} 次',
   'count.other': '压缩 {count} 次',
 }
 
 /** English copy with the grammatical singular the host uses for counts. */
-const EN: Record<string, string> = {
+const EN: Record<CountKey, string> = {
   'count.one': '{count} compaction',
   'count.other': '{count} compactions',
 }
@@ -50,7 +54,7 @@ interface CompactionCountPillProps {
   /** Session-scoped projection reader from the standard kit. */
   readonly useProjection: UseProjection
   /** Locale-bound translate seat for {@link NS}. */
-  readonly t: Translate
+  readonly t: TranslateNS<typeof NS>
 }
 
 /**

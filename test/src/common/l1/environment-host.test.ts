@@ -21,7 +21,7 @@ function fixture() {
   const root = makeTempDir('shared-host'), runDir = join(root, '.tmp/run-one')
   const write = (path: string, bytes: string) => { const dest = join(root, path); mkdirSync(dirname(dest), { recursive: true }); writeFileSync(dest, bytes) }
   mkdirSync(runDir, { recursive: true })
-  write('package.json', JSON.stringify({ packageManager: 'pnpm@11.28.5', devDependencies: { '@deepseek-ai/dsh': '1.2.3' } }))
+  write('package.json', JSON.stringify({ engines: { node: process.versions.node }, packageManager: 'pnpm@11.28.5', devDependencies: { '@deepseek-ai/dsh': '1.2.3' } }))
   write('pnpm-lock.yaml', 'root lock one')
   write('pnpm-workspace.yaml', 'packages:\n  - "*"\nnodeLinker: hoisted\n')
   write('pnpm/package.json', '{"name":"pnpm","version":"11.28.5"}')
@@ -82,7 +82,7 @@ for (const change of ['root-lock', 'workspace', 'version', 'pnpm', 'ready', 'mis
       const first = await acquireEnvironmentHost(f.options); await first.close()
       if (change === 'root-lock') f.write('pnpm-lock.yaml', 'root lock two')
       if (change === 'workspace') f.write('pnpm-workspace.yaml', 'packages: []\nnodeLinker: hoisted\n# changed')
-      if (change === 'version') f.write('package.json', JSON.stringify({ packageManager: 'pnpm@11.28.5', devDependencies: { '@deepseek-ai/dsh': '2.0.0' } }))
+      if (change === 'version') f.write('package.json', JSON.stringify({ engines: { node: process.versions.node }, packageManager: 'pnpm@11.28.5', devDependencies: { '@deepseek-ai/dsh': '2.0.0' } }))
       if (change === 'pnpm') writeFileSync(f.options.pnpmScript, readFileSync(f.options.pnpmScript, 'utf8') + '\n// changed tool')
       if (change === 'ready') f.write('.local/environment-tests/ready.json', '{broken')
       if (change === 'missing-entry') rmSync(first.evidence.entry)
@@ -274,7 +274,7 @@ it('shared host: the runner preserves failed preparation proof in its final repo
       'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
       f.write(path, readFileSync(join(repoRoot, path), 'utf8'))
     }
-    f.write('package.json', JSON.stringify({ type: 'module', packageManager: 'pnpm@11.28.5' }))
+    f.write('package.json', JSON.stringify({ type: 'module', engines: { node: process.versions.node }, packageManager: 'pnpm@11.28.5' }))
     f.write('node_modules/typescript/package.json', '{"version":"test-fixture"}')
     f.write('node_modules/typescript/bin/tsc', '')
     // Only report orchestration is under test; no real host or acceptance is faked as passed.
@@ -370,12 +370,15 @@ it('shared host: validates the published copy when a late installer adds an exte
   let restore = () => {}
   try {
     const outside = join(f.root, 'outside'); writeFileSync(outside, 'not host data')
-    const mocked = mock.method(fs, 'lstatSync', ((path, ...args) => {
-      if (typeof path === 'string' && basename(path).startsWith('shared-host-install-') && ++visits === 2) {
-        symlinkSync(outside, join(path, 'late-external-link'))
-      }
-      return original(path, ...args)
-    }) as typeof fs.lstatSync)
+    const mocked = mock.method(fs, 'lstatSync', new Proxy(original, {
+      apply(target, receiver, args) {
+        const path = args[0]
+        if (typeof path === 'string' && basename(path).startsWith('shared-host-install-') && ++visits === 2) {
+          symlinkSync(outside, join(path, 'late-external-link'))
+        }
+        return Reflect.apply(target, receiver, args)
+      },
+    }))
     restore = () => mocked.mock.restore()
     syncBuiltinESMExports()
     await assert.rejects(acquireEnvironmentHost(f.options), /nonportable link/)

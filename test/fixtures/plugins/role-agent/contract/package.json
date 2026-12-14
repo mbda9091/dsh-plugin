@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "dependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2"
+  },
   "exports": {
     ".": "./index.js"
   },

@@ -76,8 +76,21 @@ it('L3 partial fixed batch cannot borrow L6 and legacy evidence is explicit hist
     assert.doesNotThrow(()=>validateVerification(set,good,target,host,['@mbda9091/alpha']))
     const members=compatibleIntegrationMembers(target)
     assert.throws(()=>validateVerification(set,{...good,integration:{status:'passed',report:l6ReportFixture(f.root,members)}},target,host,[]),/partial batch/)
-    const legacy={...good,version:1}
-    assert.doesNotThrow(()=>validateLegacyVerification(set,legacy,target,host,['@mbda9091/alpha']))
-    assert.throws(()=>validateVerification(set,legacy,target,host,['@mbda9091/alpha']),/legacy/)
+    assert.throws(() => validateLegacyVerification(set, { ...good, version: 1 }, target, host, []), /incompatible/)
+    for (const node of ['v24.16.0', 'v26.15.1', process.versions.node]) {
+      // Rebind the sample to the new manifest hash, so a stale hash cannot mask a version bug.
+      writeFileSync(set.path, JSON.stringify({ ...set.manifest, tools: { ...set.manifest.tools, node } }))
+      const other = loadArtifacts(f.root, set.path)
+      const sample = scopedRecord(other, host, [])
+      assert.throws(() => validateVerification(other, sample, target, host, []), /incompatible/)
+      sample.tools.node = node
+      sample.functions.l4!.node = node
+      assert.throws(() => validateVerification(other, sample, target, host, []), /incompatible/)
+      if (node === 'v24.16.0') {
+        const legacy = { ...sample, version: 1 }
+        assert.doesNotThrow(() => validateLegacyVerification(other, legacy, target, host, ['@mbda9091/alpha']))
+        assert.throws(() => validateVerification(other, legacy, target, host, ['@mbda9091/alpha']), /legacy/)
+      }
+    }
   }finally{removeDir(f.root)}
 })

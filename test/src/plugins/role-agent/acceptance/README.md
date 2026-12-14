@@ -2,7 +2,7 @@
 
 这些入口不属于默认 `test`，需要本机已运行的 Hindsight 和收费 DeepSeek API。使用合成材料、独立 bank、受管测试 home；不读日常聊天，不重启日常 DSH 或记忆服务。真实服务故障测试另建 Compose project，只共享只读模型卷，结束后删除自己的数据库卷。
 
-先按仓库要求准备 Node 24／pnpm／workspace DSH，并执行 `node scripts/dev.mjs build`。密钥来自 `plugins/role-agent/deploy/hindsight/.env`，格式与[部署说明](../../../../../plugins/role-agent/deploy/hindsight/README.md)一致，不把密钥作为命令参数。网络需要代理时由启动环境提供；本机地址须加入 NO_PROXY。不要给验收驱动进程加 `--use-env-proxy`，否则可能把本地测试 API 发往代理。
+先按仓库要求准备 Node 26.15.0／pnpm／workspace DSH，并执行 `node scripts/dev.mjs build`。密钥来自 `plugins/role-agent/deploy/hindsight/.env`，格式与[部署说明](../../../../../plugins/role-agent/deploy/hindsight/README.md)一致，不把密钥作为命令参数。网络需要代理时由启动环境提供；本机地址须加入 NO_PROXY。不要给验收驱动进程加 `--use-env-proxy`，否则可能把本地测试 API 发往代理。
 
 ```sh
 node test/src/plugins/role-agent/acceptance/run-memory.mjs --live

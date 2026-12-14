@@ -2,11 +2,11 @@
 
 日常启动由用户负责。将插件安装到已有 profile 并生成配置，见 [指定 profile 安装](../../docs/profile-install.md)。
 
-开发使用 workspace 锁定的普通 Node DSH `0.2.2-rc.5`，固定 profile `web`，可变数据在 `.local/dsh-dev/`。完整字段、目录归属和异常恢复见 [配置 v2](../../docs/configuration-v2.md)。
+开发使用 workspace 锁定的普通 Node DSH `0.3.0-rc.2`，固定 profile `web`，可变数据在 `.local/dsh-dev/`。完整字段、目录归属和异常恢复见 [配置 v2](../../docs/configuration-v2.md)。
 
 ## 准备与使用
 
-先准备普通 Node 24、pnpm 11.28.5，运行 `pnpm install --frozen-lockfile`。不读取旧本机 JSON，也不导入旧个人 YAML。
+先准备普通 Node 26.15.0、pnpm 11.28.5，运行 `pnpm install --frozen-lockfile`。不读取旧本机 JSON，也不导入旧个人 YAML。
 
 ```sh
 # 初始化受管开发数据，与旧配置无关

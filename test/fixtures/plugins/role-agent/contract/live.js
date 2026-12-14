@@ -1,3 +1,4 @@
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 // Only mounted in an explicit disposable live acceptance process.
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -98,11 +99,9 @@ export function registerLive(ctx, config) {
             }
           }
         } else if (body.action === 'tool') {
-          const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'deepseek-official', model: config.model }, signal })
-          try {
-            const result = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: randomUUID(), name: body.name, arguments: JSON.stringify(body.args) }], signal, agent, toolSet })
-            return Response.json({ result: result.results })
-          } finally { toolSet.dispose() }
+          const toolStep = ToolStep.capture(ctx.tools, agent)
+          const result = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: randomUUID(), name: body.name, arguments: JSON.stringify(body.args) }], signal, agent, toolStep })
+          return Response.json({ result: result.results })
         } else if (body.action === 'compact') {
           const result = await ctx.commands.execute(agent, '/compact', [], signal)
           if (!result || result.result.kind !== 'success') throw new Error('Native compact command failed: '+JSON.stringify(result))

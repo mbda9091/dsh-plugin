@@ -36,6 +36,10 @@ it('L3 L5 report rejects missing checks, borrowed state, wrong owners, skipped c
     ]
     for (const value of invalid) assert.throws(() => assertL5Report(value, good.requestedSuites))
     const mutate = (fn: (v: typeof good) => void) => { const v = structuredClone(good); fn(v); assert.throws(() => assertL5Report(v, good.requestedSuites)) }
+    for (const node of ['v24.16.0', 'v26.15.1', process.versions.node]) {
+      mutate(v => { v.node = node; for (const suite of v.suites) suite.report.node = node })
+    }
+    mutate(v => { v.suites[1]!.report.node = 'v26.15.1' })
     mutate(v => { v.suites[1]!.report.home = v.suites[0]!.report.home })
     mutate(v => { v.suites[1]!.owner = '@mbda9091/notify-web' })
     mutate(v => { v.suites[1]!.browser.fixture = { passed: true, mode: 'fixture', checks: [] } })

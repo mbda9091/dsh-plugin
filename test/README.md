@@ -1,5 +1,7 @@
 # 测试目录
 
+使用普通 Node 26.15.0、pnpm 11.28.5 和 workspace DSH 0.3.0-rc.2。先运行 `pnpm install --frozen-lockfile`。当前 L5、L6 与固定包 v2 报告要求精确的 `v26.15.0`；旧 v1 只供历史核验。
+
 先按归属找目录，再按测试层级找文件。
 
 | 目录 | 测什么 |

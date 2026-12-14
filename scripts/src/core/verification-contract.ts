@@ -3,6 +3,7 @@ import type { L6Report } from './test-contract.js'
 import { assertL5Report, readL5Suites, selectedSuiteIds } from './l5-contract.js'
 import type { L5Report } from './test-contract.js'
 import { repoRoot } from './repo.js'
+import { expectedNodeVersion } from './toolchain.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ArtifactSet } from './artifacts.js'
@@ -65,6 +66,7 @@ export function validateArtifactReport(report: unknown, kind: 'l4' | 'l5', set: 
       && Array.isArray(r.checks) && r.checks.length > 0 && new Set(r.checks).size === r.checks.length && r.checks.every((c: unknown) => typeof c === 'string' && c.length > 0)).length !== 1)) throw new Error('incomplete Host capability evidence')
   }
 }
+/** Historical v1 evidence retains its Node 24 policy, never the current toolchain pin. */
 export function validateLegacyVerification(set: ArtifactSet, value: unknown, target: Target, host: string, names: readonly string[]): asserts value is LegacyVerification {
   assertArtifactsUnchanged(set)
   if (!isRecord(value) || value.version !== 1 || value.status !== 'passed' || value.batch !== set.manifest.batch || value.manifestSha256 !== set.hash || value.sourceSha256 !== set.manifest.source.sha256
@@ -126,7 +128,8 @@ export function scopedPackageCoverage(set: ArtifactSet, target: Target, host: st
 function validateScopedVerification(set: ArtifactSet, value: Record<string, unknown>, target: Target, host: string, names: readonly string[]): asserts value is Record<string, unknown> & ScopedVerification {
   if (value.status !== 'passed' || value.batch !== set.manifest.batch || value.manifestSha256 !== set.hash || value.sourceSha256 !== set.manifest.source.sha256
     || typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.finishedAt)) || value.finishedAt < value.startedAt
-    || !isRecord(value.tools) || typeof value.tools.node !== 'string' || !/^v24\./.test(value.tools.node) || value.tools.pnpm !== set.manifest.tools.pnpm || value.tools.dsh !== host
+    || !isRecord(value.tools) || value.tools.node !== `v${expectedNodeVersion}` || value.tools.node !== set.manifest.tools.node
+    || value.tools.pnpm !== set.manifest.tools.pnpm || value.tools.dsh !== host
     || value.surface !== target.surface || value.platform !== target.platform || !Array.isArray(value.requestedSuites) || !value.requestedSuites.every((id): id is string => typeof id === 'string')
     || !isRecord(value.functions) || !Array.isArray(value.contracts) || !Array.isArray(value.environment) || !isRecord(value.integration)) throw new Error('incomplete or incompatible scoped artifact verification')
   if (set.manifest.tools.dsh !== undefined && set.manifest.tools.dsh !== host) throw new Error('fixed batch host mismatch')

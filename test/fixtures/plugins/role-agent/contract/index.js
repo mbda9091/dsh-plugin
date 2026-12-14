@@ -1,3 +1,4 @@
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { registerIntegration } from './integration.js'
 // Test-only authenticated route. Uses actual DSH Agents, scopes and tool admission.
 import assert from 'node:assert/strict'
@@ -34,12 +35,10 @@ export function apply(ctx, config = {}) {
         handles.push(handle); return handle.agent
       }
       const inspect = async agent => {
-        const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'contract-no-model', model: 'no-call' }, signal })
-        try {
-          const names = [...toolSet.view(agent).keys()]
-          const assembly = await ctx.systemPrompt.assemble({ ...assembleContextFor(agent, signal), toolSet })
-          return { names, schemas: Object.fromEntries([...toolSet.view(agent)].map(([name,t])=>[name,t.parameters])), sections: assembly.sections.map(s => s.text).join('\n'), context: assembly.contexts.map(c => c.text).join('\n') }
-        } finally { toolSet.dispose() }
+        const toolStep = ToolStep.capture(ctx.tools, agent)
+        const names = toolStep.declarations.map(t => t.name)
+        const assembly = await ctx.systemPrompt.assemble({ ...assembleContextFor(agent, signal), toolStep })
+        return { names, schemas: Object.fromEntries(toolStep.declarations.map(t => [t.name, t.parameters])), sections: assembly.sections.map(s => s.text).join('\n'), context: assembly.contexts.map(c => c.text).join('\n') }
       }
       try {
         const before = ctx.roleAgent.inspect()
@@ -47,6 +46,7 @@ export function apply(ctx, config = {}) {
         const normalBefore = await inspect(ordinary)
         assert.equal(normalBefore.names.some(n => n.startsWith('role_')), false)
         await ctx.agentPresets.select(ordinary, 'role-lan')
+        await ctx.roleAgent.retry() // wait for the selected preset's durable binding
         assert.ok((await inspect(ordinary)).names.includes('role_recall'))
         await ctx.agentPresets.select(ordinary, 'standard')
         assert.deepEqual(await inspect(ordinary), normalBefore)
@@ -56,12 +56,10 @@ export function apply(ctx, config = {}) {
         assert.ok(state.sections.includes('你是岚'))
         assert.ok(state.context.includes('characterId'))
         for (const tool of ['role_recall', 'role_read_sources', 'role_correct', 'role_note_feedback']) assert.ok(state.names.includes(tool), tool)
-        const admittedTools = await ctx.tools.resolve({ agent: role, modelSelection: { provider: 'contract-no-model', model: 'no-call' }, signal })
-        try {
-          const result = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: randomUUID(), name: 'role_recall', arguments: JSON.stringify({ query: '答应了却没来' }) }], signal, agent: role, toolSet: admittedTools })
-          assert.equal(result.results[0].result.isError, true)
-          assert.ok(result.results[0].result.content.some(b => b.type === 'text' && b.text.includes('not configured')))
-        } finally { admittedTools.dispose() }
+        const toolStep = ToolStep.capture(ctx.tools, role)
+        const result = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: randomUUID(), name: 'role_recall', arguments: JSON.stringify({ query: '答应了却没来' }) }], signal, agent: role, toolStep })
+        assert.equal(result.results[0].result.isError, true)
+        assert.ok(result.results[0].result.content.some(b => b.type === 'text' && b.text.includes('not configured')))
         const sub = await create('role-lan', { origin: 'subagent' })
         const subState = await inspect(sub)
         assert.equal(subState.names.some(n => n.startsWith('role_')), false)

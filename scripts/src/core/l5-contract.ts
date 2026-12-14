@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { repoRoot } from './repo.js'
+import { expectedNodeVersion } from './toolchain.js'
 import { isRecord } from './json.js'
 import type { L5Report, L5SuiteDefinition } from './test-contract.js'
 
@@ -28,7 +29,7 @@ export function assertL5Report(value: unknown, requested: readonly string[], sta
   if (expected.length !== requested.length) throw new Error('duplicate requested L5 suites')
   if (!isRecord(value) || value.version !== 2 || value.kind !== 'l5' || value.ok !== true
     || JSON.stringify(value.requestedSuites) !== JSON.stringify(requested) || !Array.isArray(value.suites) || value.suites.length !== expected.length
-    || typeof value.node !== 'string' || !/^v24\./.test(value.node) || typeof value.platform !== 'string' || typeof value.runDir !== 'string'
+    || value.node !== `v${expectedNodeVersion}` || typeof value.platform !== 'string' || typeof value.runDir !== 'string'
     || typeof value.startedAt !== 'string' || !Number.isFinite(Date.parse(value.startedAt)) || (startedAfter !== undefined && value.startedAt < startedAfter)
     || typeof value.finishedAt !== 'string' || !Number.isFinite(Date.parse(value.finishedAt)) || value.finishedAt < value.startedAt
     || typeof value.cleanup !== 'string' || !/^(removed|retained --keep)/.test(value.cleanup)) throw new Error('incomplete or failed L5 feature report')

@@ -36,6 +36,10 @@ it('L3 L6 rejects independent reports, missing members/scenarios, fake applicabi
     assert.doesNotThrow(()=>assertL6Report(good,members,{host:good.host,target:resolveTarget({surface:'web'})}))
     assert.throws(()=>assertL6Report(l5ReportFixture(root),members,{host:good.host,target:resolveTarget({surface:'web'})}))
     const mutate=(fn:(value:typeof good)=>void)=>{const value=structuredClone(good);fn(value);assert.throws(()=>assertL6Report(value,members,{host:good.host,target:resolveTarget({surface:'web'})}))}
+    for (const node of ['v24.16.0', 'v26.15.1', process.versions.node]) {
+      mutate(v => { v.node = node; v.lifecycle.node = node })
+    }
+    mutate(v => { v.lifecycle.node = 'v26.15.1' })
     mutate(v=>{v.installedMembers.pop()})
     mutate(v=>{v.installedBundles.push('@unexpected/plugin')})
     mutate(v=>{v.lifecycle.home=''})

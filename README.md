@@ -23,13 +23,13 @@
 
 ## 准备环境
 
-- DeepSeek Harness：当前开发与类型依赖版本为 **`0.2.2-rc.5`**，开发宿主由 workspace 冻结安装，无需全局 DSH；正式桌面应用单独管理。
-- Node.js **24**、pnpm **11.28.5**；下面的依赖安装命令要求 pnpm 在 PATH 中可用。
+- DeepSeek Harness：当前开发与类型依赖版本为 **`0.3.0-rc.2`**，开发宿主由 workspace 冻结安装，无需全局 DSH；正式桌面应用单独管理。
+- Node.js **26.15.0**、pnpm **11.28.5**；下面的依赖安装命令要求 pnpm 在 PATH 中可用。
 - 安全扫描要求 **Git 2.54.0 及以上**和 **uv**；`pnpm install` 会自动运行仓库内的 `.security/setup.sh`，安装扫描工具并注册 Git 原生 `pre-commit` hook，无需全局 `repo-security`。配置失败会打印原因并使安装命令返回失败；见[安全扫描说明](docs/repo-security.md)。
 
-2026-11-24 查询 npm `latest` 得到 `0.2.2-rc.5`，仓库使用该精确版本及锁文件保证可复现安装。宿主、插件类型包和真实环境测试版本同步；未来升级仍先解析 `latest` 再更新精确版本。`pnpm-workspace.yaml` 允许新增 WebSocket 原生依赖构建；可选 Kerberos 模块默认不构建，因为其 node-gyp 在带空格的用户目录下编译失败。普通 Web 与代理功能不依赖它；需要 Negotiate/SPNEGO 代理认证时，须在支持的本机环境单独启用并验证 Kerberos 构建。
+2026-12-14 查询 npm `latest` 得到 `0.3.0-rc.2`，仓库使用该精确版本及锁文件保证可复现安装。宿主、插件类型包和真实环境测试版本同步；未来升级仍先解析 `latest` 再更新精确版本。`pnpm-workspace.yaml` 允许新增 WebSocket 原生依赖构建；可选 Kerberos 模块默认不构建，因为其 node-gyp 在带空格的用户目录下编译失败。普通 Web 与代理功能不依赖它；需要 Negotiate/SPNEGO 代理认证时，须在支持的本机环境单独启用并验证 Kerberos 构建。
 
-本次接口迁移与验证边界见 [rc.5 适配记录](docs/dsh-rc5-adaptation-plan.md)。普通 Node 24 需要在 PATH 中，或使用绝对路径启动脚本。无需 config init 或 local.json；工具按命令需要解析。pnpm 默认自动发现，支持 npm 与 Corepack 安装，不需要手填绝对路径；`--pnpm-script` 仅保留为可选覆盖。详见[环境输入](docs/configuration-v2.md)。
+本次接口迁移与验证边界见 [RC.2 适配方案](docs/dsh-0.3.0-rc.2-plan.md)。普通 Node 26.15.0 需要在 PATH 中，或使用绝对路径启动脚本。无需 config init 或 local.json；工具按命令需要解析。pnpm 默认自动发现，支持 npm 与 Corepack 安装，不需要手填绝对路径；`--pnpm-script` 仅保留为可选覆盖。详见[环境输入](docs/configuration-v2.md)。
 
 ```sh
 git clone https://github.com/mbda9091/dsh-plugin.git
@@ -136,7 +136,7 @@ GitHub Actions 在 Windows、macOS 和 Linux runner 上准备 Node、pnpm 和冻
 
 ## Linux 开发
 
-使用普通 Node 24 和 pnpm 11.28.5；在仓库根目录运行：
+使用普通 Node 26.15.0 和 pnpm 11.28.5；在仓库根目录运行：
 
 ```sh
 pnpm install --frozen-lockfile

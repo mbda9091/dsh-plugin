@@ -3,7 +3,7 @@
 //
 // Used by dev.mjs and install.mjs.
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -12,8 +12,9 @@ export function compileScripts() {
   const repo = dirname(here)
   const tsc = join(repo, 'node_modules', 'typescript', 'bin', 'tsc')
 
-  if (process.versions.node.split('.')[0] !== '24' || process.versions.electron !== undefined) {
-    console.error(`ordinary Node 24 required; current Node ${process.versions.node}; select Node 24 explicitly`)
+  const expected = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).engines?.node
+  if (process.versions.node !== expected || process.versions.electron !== undefined) {
+    console.error(`ordinary Node ${expected} required; current Node ${process.versions.node}; select Node ${expected} explicitly`)
     process.exit(1)
   }
 

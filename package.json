@@ -2,6 +2,7 @@
   "name": "dsh-plugin",
   "private": true,
   "type": "module",
+  "engines": { "node": "26.15.0" },
   "packageManager": "pnpm@11.28.5",
   "scripts": {
     "postinstall": "node scripts/git-hooks.mjs setup && .security/setup.sh",
@@ -22,10 +23,12 @@
     "install-plugins": "node scripts/install.mjs install"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@deepseek-ai/dsh": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-session-store": "0.3.0-rc.2",
     "@mbda9091/notify-core": "workspace:*",
     "@mbda9091/notify-host": "workspace:*",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.0.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.64.1",
     "typescript": "7.0.2",

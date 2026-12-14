@@ -1,3 +1,4 @@
+import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 // Native tool execution in a disposable profile; model decisions are scripted, not scored.
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
@@ -106,7 +107,10 @@ export async function checkM5(ctx, create, inspect, signal) {
       assert.ok(await ctx.sessions.flush(receiver.session))
       const reader=await ctx.sessionPersistence.open(receiver.session.id,'read')
       try{const log=(await reader.read()).events;assert.ok(log.some(e=>e.type==='user/message'&&e.data.source.kind==='schedule'));
-      const tools=await ctx.tools.resolve({agent:receiver,modelSelection:{provider:'role-contract',model:'synthetic'},signal});try{const rejected=await ctx.tools.execute({calls:[{type:'tool-call',id:randomUUID(),name:'role_note_feedback',arguments:'{\"kind\":\"review-request\"}'}],signal,agent:receiver,toolSet:tools});assert.equal(rejected.results[0].result.isError,true);assert.ok(JSON.stringify(rejected.results[0].result).includes('current open turn'))}finally{tools.dispose()}
+      const toolStep = ToolStep.capture(ctx.tools, receiver)
+       const rejected = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: randomUUID(), name: 'role_note_feedback', arguments: '{"kind":"review-request"}' }], signal, agent: receiver, toolStep })
+       assert.equal(rejected.results[0].result.isError, true)
+       assert.ok(JSON.stringify(rejected.results[0].result).includes('current open turn'))
 writeFileSync(join(cwd,'m5-schedule-evidence.json'),JSON.stringify(log,null,2)+'\n')}finally{await reader.close()}
     } finally {release();await ctx.schedule.edit({id:task.id,action:'delete'},role.session.id,signal)}
     assert.ok(await ctx.sessions.flush(role.session))
