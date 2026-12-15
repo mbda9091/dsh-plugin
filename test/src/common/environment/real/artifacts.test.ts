@@ -15,6 +15,9 @@ import { loadArtifacts } from "../../../../../scripts/.build/core/artifacts.js"
 import { readVerification, validateVerification, verificationPath, validateArtifactReport } from "../../../../../scripts/.build/core/verification-contract.js"
 import { resolveTarget } from "../../../../../scripts/.build/core/targets.js"
 import type { TestReport } from '../../../../../scripts/.build/core/test-contract.js'
+import type { ScopedVerification } from '../../../../../scripts/.build/core/verification-contract.js'
+import { readL5Suites } from '../../../../../scripts/.build/core/l5-contract.js'
+import { failureSummary } from '../../harness/failure.js'
 import { artifactPrerequisites, installArtifacts, checkArtifactInstallations } from "../../../../.runtime/common/harness/artifact-install.js"
 import { runIsolatedTest } from "../../../../.runtime/common/harness/test-run.js"
 import { initProfile } from "../../../../.runtime/common/harness/web.js"
@@ -64,10 +67,18 @@ it('ART-02-real replaced same-version bytes fail before any profile creation', {
 let accepted: ReturnType<typeof acceptNotify> | undefined
 async function acceptNotify(f: ReturnType<typeof fixture>) {
   const { settings, set, manifest } = await prepare(f)
-  assert.equal(await runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings), 0)
-  const target = resolveTarget({ surface: 'web' }), record = readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
-  for (const [scope, host] of [[{ ...target, surface: 'desktop' as const }, workspaceDshVersion], [{ ...target, platform: target.platform === 'windows' ? 'mac' as const : 'windows' as const }, workspaceDshVersion], [target, '0.2.2']] as const) assert.throws(() => validateVerification(set, record, scope, host, ['@mbda9091/notify-web']))
+  const target = resolveTarget({ surface: 'web' })
   const path = verificationPath(set, target.platform)
+  const code = await runVerifyArtifacts({ manifest, keep: false, suites: ['notify-web'] }, settings)
+  if (code !== 0) {
+    const { functions } = JSON.parse(readFileSync(path, 'utf8')) as ScopedVerification
+    const report = functions.l5?.suites.find(s => !s.report.ok)?.report ?? functions.l4
+    const step = report?.steps.find(s => !s.ok)
+    const checks = step?.name === 'baseline' || step?.name === 'fixture' ? readL5Suites()['notify-web']![step.name] : []
+    assert.fail(`notify-web verification exited ${code}: ${step ? `${report!.kind} ${failureSummary(step, checks)}` : 'no failed step recorded'}`)
+  }
+  const record = readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
+  for (const [scope, host] of [[{ ...target, surface: 'desktop' as const }, workspaceDshVersion], [{ ...target, platform: target.platform === 'windows' ? 'mac' as const : 'windows' as const }, workspaceDshVersion], [target, '0.2.2']] as const) assert.throws(() => validateVerification(set, record, scope, host, ['@mbda9091/notify-web']))
   rmSync(join(f.root, '.tmp'), { recursive: true })
   assert.ok(existsSync(path)); readVerification(set, target, workspaceDshVersion, ['@mbda9091/notify-web'])
   return { manifest: set.manifest, record }

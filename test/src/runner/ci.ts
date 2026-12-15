@@ -110,7 +110,10 @@ export async function runCi(options: CiOptions, context: CommandContext = loadCo
       steps.push({name:stage.name,exitCode,status,durationMs:Date.now()-start,...(notApplicable?{reason:reason!}:{}),...(error?{error}:{})})
       console.log(`ci: ${status} ${stage.name}`)
       if(exitCode!==0) {
-        if(process.env.GITHUB_ACTIONS==='true')console.error(failureAnnotation(`CI ${stage.name}: ${error ?? JSON.stringify(functionalReports[stage.name])}`))
+        if (process.env.GITHUB_ACTIONS === 'true') {
+          const detail = error ?? JSON.stringify(functionalReports[stage.name]) ?? `exit ${exitCode}; see ${stage.name} diagnostics`
+          console.error(failureAnnotation(`CI ${stage.name}: ${detail}`))
+        }
         break
       }
     }
