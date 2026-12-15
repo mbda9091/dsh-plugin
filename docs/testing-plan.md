@@ -1,6 +1,6 @@
 # 测试与 Web L5 方案（v0.1）
 
-**当前入口（2026-12-15）**：从仓库根目录用 `node scripts/dev.mjs test plugin ID` 快速验证，追加 `--accept` 验收交付包；仓库检查用 `test repo [--real]`，组合用 `test integration`。固定包复验用 `verify-artifacts --manifest`，CI 另核对当前源码并共享同批 L5/L6 输入。具体命令、报告与隔离规则见[测试指南](../test/README.md)，本轮进度见[脚本重构方案](scripts-refactoring-plan.md)。
+**当前入口（2026-12-15）**：从仓库根目录用 `node scripts/dev.mjs test plugin ID` 快速验证，追加 `--accept` 验收交付包；仓库检查用 `test repo [--real]`，组合用 `test integration`。固定包复验用 `verify-artifacts --manifest`，CI 另核对当前源码并共享同批 L5/L6 输入。具体命令、报告与隔离规则见[测试指南](../test/README.md)，实施结果见[脚本重构记录](archive/scripts-refactoring-plan.md)。
 
 **下文为历史记录**，包括各轮次所称的“当前”入口、插件、平台与 §20 的待办。旧基线不代表本次实现或平台已通过。独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](archive/l5-feature-isolation-plan.md)（2026-12-05）。当时 M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。
 

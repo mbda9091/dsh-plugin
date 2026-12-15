@@ -104,7 +104,7 @@ node scripts/dev.mjs test integration                  # 同一 profile 组合�
 node scripts/dev.mjs ci --suite notify-web --integration
 ```
 
-真实测试使用一次性环境，不占用日常 profile。CI 在每个平台执行一次环境套件，复用同批产物，核验本次报告；汇总见 `.tmp/ci/last-report.json`。GitHub Actions 配置为 macOS 和 Ubuntu，不自动上传日志、截图或 trace。完整 CI 需要网络和测试浏览器。功能选择、固定包复验和旧入口见[测试指南](test/README.md)；本轮边界见[脚本重构记录](docs/scripts-refactoring-plan.md)。
+真实测试使用一次性环境，不占用日常 profile。CI 在每个平台执行一次环境套件，复用同批产物，核验本次报告；汇总见 `.tmp/ci/last-report.json`。GitHub Actions 配置为 macOS 和 Ubuntu，不自动上传日志、截图或 trace。完整 CI 需要网络和测试浏览器。功能选择、固定包复验和旧入口见[测试指南](test/README.md)；本轮边界见[脚本重构记录](docs/archive/scripts-refactoring-plan.md)。
 
 ## 文档
 
