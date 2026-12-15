@@ -1,92 +1,54 @@
-import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
-import { commandEnv, configuredPnpm, isolatedTestEnv } from '../../../scripts/.build/core/command-context.js'
-import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
+import { commandEnv, configuredPnpm, isolatedTestEnv, type CommandContext } from '../../../scripts/.build/core/command-context.js'
 import type { BuildTask, TestOptions } from '../../../scripts/.build/core/test-contract.js'
+import { compileTestProject } from '../../../scripts/.build/core/test-entry.js'
 import { runNodeTests } from './node-tests.js'
 
-/** Test layers implemented as `node:test` files under `test/src/`. */
-export const TEST_KINDS = ['l1', 'l2', 'l3'] as const
-export type TestKind = (typeof TEST_KINDS)[number]
+const layers = ['l1', 'l2', 'l3']
 
-/**
- * Run the L1–L3 suites.
- *
- * Tests are TypeScript, compiled by `tsc` into `test/.build` before `node
- * --test` runs them; Vitest is deliberately not used here (see
- * docs/testing-plan.md §6/§9). Plugin packages must be built first because the
- * tests import their published entry points (`lib/index.js`), exactly what DSH
- * loads. `--skip-build` is for iterating when `lib/` is already current.
- */
-export async function runTest(options: TestOptions, context: CommandContext, runBuild: BuildTask): Promise<number> {
-  const kinds = options.kinds.length === 0 ? [...TEST_KINDS] : parseKinds(options.kinds)
-  if (kinds.includes('l2')) configuredPnpm(context) // Real tarball contracts need pnpm.
-  const env = isolatedTestEnv(commandEnv(context))
-
-  if (options.build) {
-    const buildCode = await runBuild({ check: false }, context)
-    if (buildCode !== 0) return buildCode
+function parseKinds(values: readonly string[]): string[] {
+  if (!values.length) return layers
+  const kinds = new Set(values.join(',').toLowerCase().split(',').map(s => s.trim()).filter(Boolean))
+  if (!kinds.size) throw new Error(`no test kind selected; use ${layers.join(', ')}`)
+  for (const kind of kinds) {
+    if (!layers.includes(kind)) throw new Error(`unknown test kind '${kind}'; use ${layers.join(', ')}`)
   }
-
-  const tsc = join(repoRoot, 'node_modules', 'typescript', 'bin', 'tsc')
-  if (!existsSync(tsc)) throw new Error('typescript is not installed. Run `pnpm install` first.')
-
-  const project = join(repoRoot, 'test', 'tsconfig.json')
-  if (!existsSync(project)) throw new Error(`test project not found: ${project}`)
-
-  const buildDir = join(repoRoot, 'test', '.build')
-  rmSync(buildDir, { recursive: true, force: true })
-
-  console.log(`test: compiling ${project}`)
-  const compiled = spawnSync(process.execPath, [tsc, '-p', project], { stdio: 'inherit', env })
-  if (compiled.error) throw new Error(`cannot run tsc: ${compiled.error.message}`)
-  if (compiled.status !== 0) return compiled.status ?? 1
-
-  const files = collectTests(buildDir, kinds)
-  if (files.length === 0) throw new Error(`no compiled tests found for ${kinds.join(', ')} under ${buildDir}`)
-
-  console.log(`test: ${files.length} file(s) for ${kinds.join(', ')}`)
-  return runNodeTests(files, env)
+  return [...kinds]
 }
 
-function parseKinds(values: readonly string[]): TestKind[] {
-  const kinds: TestKind[] = []
-  for (const value of values) {
-    for (const part of value.split(',')) {
-      const kind = part.trim().toLowerCase()
-      if (kind === '') continue
-      if (!TEST_KINDS.includes(kind as TestKind)) {
-        throw new Error(`unknown test kind '${kind}'; use ${TEST_KINDS.join(', ')}`)
-      }
-      if (!kinds.includes(kind as TestKind)) kinds.push(kind as TestKind)
-    }
-  }
-  if (kinds.length === 0) throw new Error(`no test kind selected; use ${TEST_KINDS.join(', ')}`)
-  return kinds
-}
-
-/** Depth-first, code-unit ordered list of compiled `*.test.js` files. */
-export function collectTests(buildDir: string, kinds: readonly TestKind[]): string[] {
+/** Select by owner and layer, not by an arbitrary matching subdirectory. */
+export function collectTests(buildDir: string, kinds: readonly string[]): string[] {
   if (!existsSync(buildDir)) return []
   const found: string[] = []
-
-  const walk = (directory: string): void => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name)
-      if (entry.isDirectory()) {
-        walk(path)
-        continue
-      }
-      if (!entry.name.endsWith('.test.js')) continue
-      const relativePath = relative(buildDir, path)
-      const parts = relativePath.split(sep)
-      const kind = parts[0] === 'common' ? parts[1] : parts[0] === 'plugins' ? parts[2] : undefined
-      if (kind !== undefined && (kinds as readonly string[]).includes(kind)) found.push(path)
-    }
+  for (const entry of readdirSync(buildDir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.test.js')) continue
+    const parts = relative(buildDir, entry.parentPath).split(sep)
+    const kind = parts[0] === 'common' ? parts[1] : parts[0] === 'plugins' ? parts[2] : undefined
+    if (kind && kinds.includes(kind)) found.push(join(entry.parentPath, entry.name))
   }
+  return found.sort()
+}
 
-  walk(buildDir)
-  return found.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0))
+/** Compile against the published plugin entry points that DSH loads. */
+export async function runTest(options: TestOptions, context: CommandContext, runBuild: BuildTask): Promise<number> {
+  const kinds = parseKinds(options.kinds)
+  if (kinds.includes('l2')) configuredPnpm(context)
+  const env = isolatedTestEnv(commandEnv(context))
+  if (options.build) {
+    const code = await runBuild({ check: false }, context)
+    if (code !== 0) return code
+  }
+  const project = join(repoRoot, 'test/tsconfig.json')
+  if (!existsSync(project)) throw new Error(`test project not found: ${project}`)
+  const buildDir = join(repoRoot, 'test/.build')
+  rmSync(buildDir, { recursive: true, force: true })
+  console.log(`test: compiling ${project}`)
+  const code = compileTestProject(project, env)
+  if (code !== 0) return code
+  const files = collectTests(buildDir, kinds)
+  if (!files.length) throw new Error(`no compiled tests found for ${kinds.join(', ')} under ${buildDir}`)
+  console.log(`test: ${files.length} file(s) for ${kinds.join(', ')}`)
+  return runNodeTests(files, env)
 }

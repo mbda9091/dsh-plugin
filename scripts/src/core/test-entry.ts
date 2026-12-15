@@ -30,19 +30,20 @@ let prepared = false
 /** Scripts compile first. Only test commands prepare the separate test runtime. */
 export function prepareTestRuntime(project: 'runtime' | 'quick' = 'runtime'): void {
   if (prepared && project === 'runtime') return
-  compileTestProject(join(repoRoot, `test/tsconfig.${project}.json`))
+  compileRuntime(join(repoRoot, `test/tsconfig.${project}.json`))
   if (project === 'runtime') prepared = true
 }
 
-function compileTestProject(project: string): void {
+export function compileTestProject(project: string, env: NodeJS.ProcessEnv): number {
   const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
   if (!existsSync(tsc)) throw new Error('typescript is not installed; run pnpm install --frozen-lockfile first')
-  const result = spawnSync(process.execPath, [tsc, '-p', project], {
-    cwd: repoRoot, stdio: 'inherit', env: isolatedTestEnv(process.env),
-  })
-  if (result.error || result.status !== 0) {
-    throw new Error(`test runtime compilation failed${result.error ? `: ${result.error.message}` : ''}; prepare workspace dependencies with pnpm install --frozen-lockfile`)
-  }
+  const result = spawnSync(process.execPath, [tsc, '-p', project], { cwd: repoRoot, stdio: 'inherit', env })
+  if (result.error) throw new Error(`cannot run tsc: ${result.error.message}`)
+  return result.status ?? 1
+}
+
+function compileRuntime(project: string): void {
+  if (compileTestProject(project, isolatedTestEnv(process.env))) throw new Error('test runtime compilation failed; prepare workspace dependencies with pnpm install --frozen-lockfile')
 }
 
 /** A fresh sibling of .runtime preserves relative imports without exposing stale probes. */
@@ -65,7 +66,7 @@ export async function withAcceptanceEntry<K extends 'l4' | 'l5' | 'verify-artifa
   try {
     const project = join(out, 'tsconfig.json')
     writeFileSync(project, JSON.stringify({ extends: '../tsconfig.runtime.json', include: [], files, compilerOptions: { outDir: out } }))
-    compileTestProject(project)
+    compileRuntime(project)
     return await run(await import(pathToFileURL(join(out, 'runner', `${name}.js`)).href))
   } finally {
     rmSync(out, { recursive: true, force: true })

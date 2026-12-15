@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
+import { compileTestProject } from '../../../scripts/.build/core/test-entry.js'
 
 /** Compile just the selected repository-relative roots and their imports. */
 export function runScopedTests(scope: string, roots: readonly string[], env: NodeJS.ProcessEnv, tap?: string): number {
@@ -14,10 +15,8 @@ export function runScopedTests(scope: string, roots: readonly string[], env: Nod
       extends: '../tsconfig.json', include: [], files: roots.map(file => join(repoRoot, file)),
       compilerOptions: { outDir: out, noEmitOnError: true },
     }))
-    const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
-    const compiled = spawnSync(process.execPath, [tsc, '-p', project], { cwd: repoRoot, env, stdio: 'inherit' })
-    if (compiled.error) throw new Error(`cannot run tsc: ${compiled.error.message}`)
-    if (compiled.status !== 0) return compiled.status ?? 1
+    const code = compileTestProject(project, env)
+    if (code !== 0) return code
 
     const files = roots.map(file => join(out, file.slice('test/src/'.length).replace(/\.ts$/, '.js')))
     for (const file of files) if (!existsSync(file)) throw new Error(`missing compiled test: ${file}`)

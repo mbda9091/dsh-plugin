@@ -1,4 +1,5 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { compileTestProject } from '../../../scripts/.build/core/test-entry.js'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -87,8 +88,7 @@ export async function runTestEnv(suite: string, keep: boolean, pnpmScript?: stri
   try {
     if (suite !== 'fast' && !pnpmScript) throw new Error('real environment tests require explicit --pnpm-script')
     const env = isolatedTestEnv(process.env, directory)
-    const compiled = spawnSync(process.execPath, [join(repoRoot, 'node_modules/typescript/bin/tsc'), '-p', join(repoRoot, 'test/tsconfig.environment.json')], { cwd: repoRoot, env, stdio: 'inherit' })
-    if (compiled.error || compiled.status !== 0) throw new Error('environment test compilation failed; prepare workspace dependencies with pnpm install --frozen-lockfile')
+    if (compileTestProject(join(repoRoot, 'test/tsconfig.environment.json'), env)) throw new Error('environment test compilation failed; prepare workspace dependencies with pnpm install --frozen-lockfile')
     env.DSH_ENV_TEST_RUN = directory
     env.DSH_ENV_TEST_KEEP = keep ? '1' : '0'
     env.DSH_ENV_TEST_ONLY = expected.join(',')
