@@ -32,7 +32,7 @@
 ```sh
 git clone https://github.com/mbda9091/dsh-plugin.git
 cd dsh-plugin
-pnpm install --frozen-lockfile
+sh scripts/init.sh
 ```
 
 下文命令均在仓库根目录执行。根脚本也可用 `node --run build`、`node --run test -- plugin notify-web` 等方式调用，不要在插件目录直接运行内部 Wireit 任务。
@@ -120,10 +120,10 @@ node scripts/dev.mjs ci --suite notify-web --integration
 
 ## Linux 开发
 
-使用普通 Node 26.15.0 和 pnpm 11.28.5；在仓库根目录运行：
+使用普通 Node 26.15.0、pnpm 11.28.5、Git ≥ 2.54.0 和 uv ≥ 0.13.0；在仓库根目录运行：
 
 ```sh
-pnpm install --frozen-lockfile
+sh scripts/init.sh
 node scripts/dev.mjs build --check
 node scripts/dev.mjs dev-install
 node scripts/dev.mjs dev-web --no-open

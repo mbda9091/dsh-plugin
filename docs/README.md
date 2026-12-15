@@ -36,7 +36,8 @@
 
 ## 当前独立调整
 
-- [scripts 重构：研发自动化与用户安装](<archive/scripts-refactoring-plan.md>)：2026-12-15 已完成并归档。§6.3–6.5 说明 Wireit 增量复用；§9–10 记录 A1–A8、本地计量与双平台验收。
+- [第一轮：研发流程轻量化](archive/scripts-refactoring-plan.md)：2026-12-15 已完成并归档。单插件研发与安装、Wireit 增量执行、CI 去重；§9–10 记录 A1–A8 与双平台验收。
+- [第二轮：工程维护轻量化](engineering-maintainability-plan.md)：实施中，分批迁移初始化、插件级验证和独立安装。公开测试入口在第四批统一切换。
 
 - [已下线配置系统清理](<legacy-configuration-cleanup.md>)：2026-12-10 已完成，清理实现 `08ba3b8` 已推送；旧初始化、迁移、命名目标管理及静态 schema/example 已删除，现用安全检查和用户数据保留。Linux 类型/构建、L1–L3（509 通过、1 项平台跳过）、fast 28 项、真实 L4 11 步及独立审查通过；完整 CI/L5/L6 未执行。
 

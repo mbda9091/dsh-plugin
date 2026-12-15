@@ -1,18 +1,18 @@
 # 本地安全扫描
 
-本仓库使用 my-py-utils 提供并入库的安全扫描脚本及 Git 原生 hook，要求 Git **2.54.0 及以上**和 uv。自动初始化和提交扫描不依赖全局 `repo-security` 命令。当前安装脚本支持 Linux/macOS；原生 Windows 未支持。
+本仓库使用 my-py-utils 提供并入库的安全扫描脚本及 Git 原生 hook，要求 Git **2.54.0 及以上**和 uv **0.13.0 及以上**。初始化和提交扫描不依赖全局 `repo-security` 命令。当前安装脚本支持 Linux/macOS。
 
-准备上述工具、Node 24 和 pnpm 11.28.5 后，新 clone 的仓库只需照常安装依赖：
+准备上述工具、普通 Node 26.15.0 和 pnpm 11.28.5 后，在新 clone 的仓库执行：
 
 ```sh
-pnpm install --frozen-lockfile
+sh scripts/init.sh
 ```
 
-根 `package.json` 的 `postinstall` 先运行 `node scripts/git-hooks.mjs setup` 校验当前 checkout 并注册独立的测试清理 pre-push，然后自动执行 `.security/setup.sh`；清理 hook 与原安全 hook 并存，安全失败仍使安装失败。清理 hook 先注册不代表安全环境已准备成功。缺少 Git/uv、下载失败、校验失败或 hook 注册失败时，脚本打印原因并返回非零，`pnpm install` 随之报错；不能把依赖已下载当作安全配置成功。修复原因后重新运行安装命令即可。使用 `--ignore-scripts` 会跳过自动配置；`git clone` 本身不执行初始化脚本。
+初始化先检查工具版本，再执行 `pnpm install --frozen-lockfile`，最后注册并核对两个本地钩子。提交前安全扫描失败阻断提交；推送前只尝试清理过期现场，失败告警。注册失败恢复原钩子配置，修复原因后重跑初始化。单独运行 `pnpm install` 不会注册或修复钩子。
 
-GitHub Actions 在冻结安装前准备 uv 并检查、按需升级 Git。`TOOL-04` 的无 Git 元数据源码副本显式移除副本自身的根 `postinstall`，保留依赖构建脚本；它验证依赖隔离，不代表新 clone 的 hook 验收。
+GitHub Actions 在初始化前准备 uv 并检查、按需升级 Git。无 Git 元数据源码副本的冻结安装只验证依赖隔离，不代表钩子验收。
 
-安装脚本会按锁文件准备 Python 3.13、Semgrep 和 Presidio，并校验固定版本 Gitleaks 的下载摘要。首次安装可能需要联网，重复执行脚本会校验并复用本地工具。pnpm 11.28.5 在依赖未变化的重复安装中可能跳过 `postinstall`，因此它不是每次安装时的健康检查。工具及本机安装记录保存在 `.security/.venv/`、`.security/bin/` 和 `.security/install-manifest.json`，不入库。
+安装脚本会按锁文件准备 Python 3.13、Semgrep 和 Presidio，并校验固定版本 Gitleaks 的下载摘要。首次安装可能需要联网，重复执行脚本会校验并复用本地工具。工具及本机安装记录保存在 `.security/.venv/`、`.security/bin/` 和 `.security/install-manifest.json`，不入库。
 
 安装脚本在仓库本地 Git 配置中注册 `hook.repo-security.command = ./.security/hooks/pre-commit`、`hook.repo-security.event = pre-commit`。提交时自动扫描本次暂存变更，发现问题或安装未就绪时阻止提交。不创建 `.git/hooks/pre-commit` 分发器或 `pre-commit.d/10-security` 链接。
 

@@ -58,8 +58,8 @@ jobs:
       - uses: ./.github/actions/security-prerequisites
       - name: Install pinned toolchain
         run: npm install --global pnpm@11.28.5
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Initialize workspace and repository hooks
+        run: sh scripts/init.sh
       - name: Install matching Chromium
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Environment evidence, type check, L1-L4, selected L5 and shared L6

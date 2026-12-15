@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { syncBuiltinESMExports } from 'node:module'
 import { finishEnvironmentCleanup, keepEnvironmentPaths, startEnvironmentCleanup, usesEnvironmentPaths, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
 import { cleanupEnvironmentTests } from '../../../../scripts/.build/commands/test-env-clean.js'
-import { FAILURE_RETENTION_MS } from '../../../.runtime/runner/cleanup.js'
+import { FAILURE_RETENTION_MS } from '../../../../test/.runtime/runner/cleanup.js'
 import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
 import { runToFilesAsync, sleep } from "../../../../scripts/.build/core/exec.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'

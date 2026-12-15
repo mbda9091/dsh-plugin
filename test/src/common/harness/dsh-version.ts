@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { repoRoot } from '../../../../scripts/.build/core/repo.js'
 
 /** Match real-host fixtures and evidence to the workspace's exact DSH pin. */
 export const workspaceDshVersion: string = JSON.parse(
-  readFileSync(new URL("../../../../package.json", import.meta.url), 'utf8'),
+  readFileSync(join(repoRoot, 'package.json'), 'utf8'),
 ).devDependencies['@deepseek-ai/dsh']

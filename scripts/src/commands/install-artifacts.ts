@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { artifactLock, assertArtifactsUnchanged, assertConsumed, copyArtifact, loadArtifacts } from '../core/artifacts.js'
 import { checkInstalledPackage } from '../core/artifact-package.js'
 import { readVerification } from '../core/verification-contract.js'
-import { configuredPnpm, commandEnv } from '../core/command-context.js'
+import { configuredPnpm, commandEnv, commandScratch } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
 import { runToFilesAsync } from '../core/exec.js'
 import { writePnpmShim } from '../core/pnpm.js'
@@ -96,10 +96,10 @@ async function deliver(options: InstallOptions, context: CommandContext, direct:
     if (!selected.length) throw new Error('no compatible artifacts')
     if (selected.some(p => !isTargetCompatible(p, target))) throw new Error('selected artifact is incompatible with target surface/platform')
     const { runner, directory } = initial, pnpm = configuredPnpm(context)
-    const base = join(context.root, 'dist/consumption'); safeConfigPath(context.root, base); mkdirSync(base, { recursive: true })
-    const scratch = mkdtempSync(join(base, 'run-'))
+    using work = commandScratch(context, 'install')
+    const scratch = work.path
     writePnpmShim(scratch, pnpm)
-    const env = { ...commandEnv(context), ...runner.env }
+    const env: NodeJS.ProcessEnv = { ...commandEnv(context), ...runner.env, ...work.env }
     for (const key of Object.keys(env)) if (/^DSH_/i.test(key)) delete env[key]
     env.DSH_HOME = initial.target.home; env.DSH_PROFILE = initial.target.profile; env.DSH_PROFILE_DIR = directory
     env.PATH = `${scratch}${delimiter}${env.PATH ?? ''}`
@@ -123,14 +123,16 @@ async function deliver(options: InstallOptions, context: CommandContext, direct:
     console.log(JSON.stringify({ target: initial.target, identity: initial.identity, host, manifest: set.path, manifestSha256: set.hash,
       coverage: evidence?.coverage.filter(c => selected.some(p => p.name === c.name)) ?? [],
       packages: packages.map(p => ({ ...p, path: join(dirname(set.path), set.manifest.packages.find(a => a.name === p.name)!.path), operations: p.selected ? ['dsh plugin add', 'pnpm update', 'verify spec/path/content/bundle'] : [] })),
-      inputsAndLogs: scratch, archiveRoot, persistentReceipts: archiveRoot ? join(dirname(archiveRoot), 'receipts') : undefined, packageConfiguration: 'system', dryRun: options.dryRun }, null, 2))
+      archiveRoot, persistentReceipts: archiveRoot ? join(dirname(archiveRoot), 'receipts') : undefined, packageConfiguration: 'system', dryRun: options.dryRun }, null, 2))
     if (options.dryRun) return 0
+    const base = join(context.root, 'dist/consumption'); safeConfigPath(context.root, base); mkdirSync(base, { recursive: true })
+    const receipt = mkdtempSync(join(base, 'run-'))
     const report: DeliveryReport = { version: 1, batch: set.manifest.batch, manifestSha256: set.hash, startedAt: new Date().toISOString(), status: 'installing', target: initial.target, identity: initial.identity, host, packageConfiguration: 'system', packages }
     if (patchPlan) report.configuration = { status: 'pending', path: patchPlan.path, added: patchPlan.added, preserved: patchPlan.preserved }
-    const reportPath = join(scratch, 'report.json'), candidate = join(scratch, 'report.next.json')
+    const reportPath = join(receipt, 'report.json'), candidate = join(receipt, 'report.next.json')
     const save = () => {
       safeConfigPath(context.root, reportPath); writeFileSync(candidate, JSON.stringify(report, null, 2) + '\n'); renameSync(candidate, reportPath)
-      if (archiveRoot) { archiveLocation(context.root, initial.target.home, archiveRoot); saveDailyReceipt(archiveRoot, basename(scratch), report) }
+      if (archiveRoot) { archiveLocation(context.root, initial.target.home, archiveRoot); saveDailyReceipt(archiveRoot, basename(receipt), report) }
     }
     const recheck = () => {
       const next = inspectTarget(context)
@@ -145,7 +147,7 @@ async function deliver(options: InstallOptions, context: CommandContext, direct:
     let active: DeliveryPackage | undefined
     try {
       const archived = archiveRoot ? archiveArtifacts(set, selected, evidence, archiveRoot, initial.target.home) : undefined
-      for (const p of selected) packages.find(r => r.name === p.name)!.archive = archived?.get(p.name) ?? copyArtifact(set, p, join(scratch, 'inputs', p.path))
+      for (const p of selected) packages.find(r => r.name === p.name)!.archive = archived?.get(p.name) ?? copyArtifact(set, p, join(receipt, 'inputs', p.path))
       save()
       for (const [index, p] of selected.entries()) {
         active = packages.find(r => r.name === p.name)!
@@ -158,7 +160,7 @@ async function deliver(options: InstallOptions, context: CommandContext, direct:
           active!.warnings.push(...diagnostic.warnings)
           if (active!.loaded !== 'failed' && diagnostic.loaded !== 'unconfirmed') active!.loaded = diagnostic.loaded
           assertConsumed(set, p, active!.archive!)
-          if (result.status !== 0 || result.timedOut) throw new Error(`${stage} failed (${result.status}); inspect ${scratch}`)
+          if (result.status !== 0 || result.timedOut) throw new Error(`${stage} failed (${result.status}); inspect ${reportPath}`)
           return result
         }
         await execute('add', runner.command, runner.build(['plugin', '--profile', initial.target.profile, 'add', active.archive!]), scratch)

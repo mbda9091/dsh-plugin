@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { makeTempDir, removeDir } from '../../../common/harness/tmp.js'
 import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
@@ -18,7 +16,7 @@ import type {} from "../../../../../node_modules/@deepseek-ai/dsh-schedule/lib/t
 import { RoleEngine, Hindsight, initial, spec, digest, operationId, type MemoryBackend, type Episode, type ReflectionResult, type EnginePorts, type Source, proposalSchema, validateProposal } from '@mbda9091/role-agent'
 
 async function setup() {
-  const root = await mkdtemp(join(tmpdir(), 'role-contract-'))
+  const root = makeTempDir('role-contract')
   const ctx = new Context(); const storage = new Storage(ctx); const backend = new JsonStorageBackend(root)
   storage.backend.register('json', backend)
   const facility = new DomainFacility(ctx, { backend: 'json' })
@@ -48,7 +46,7 @@ async function setup() {
   await engine.bind(session.id)
   return { ctx, session, createSession, logs, ports, memory, retained, removed, get table() { return table }, get engine() { return engine }, get reflectCount() { return reflectCount },
     async reopen() { await engine.close(); await domain.close(); domain = await facility.open(spec); table = domain.table('characters'); engine = make() },
-    async close() { await engine.close(); off(); for (const release of cleanup.reverse()) await release(); await domain.close(); await backend.close(); await rm(root, { recursive: true, force: true }) },
+    async close() { await engine.close(); off(); for (const release of cleanup.reverse()) await release(); await domain.close(); await backend.close(); removeDir(root) },
   }
 }
 function turn(s: Session, n: number, user: string, answer = '我会先听你说，也想知道为什么。'): void {

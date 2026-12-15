@@ -1,20 +1,14 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, rmSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
-import { compileTestProject } from '../../../scripts/.build/core/test-entry.js'
+import { compileTestProject, createScopedTestProject } from '../../../scripts/.build/core/test-entry.js'
 
 /** Compile just the selected repository-relative roots and their imports. */
 export function runScopedTests(scope: string, roots: readonly string[], env: NodeJS.ProcessEnv, tap?: string): number {
   if (!roots.length) throw new Error(`no tests for ${scope}`)
-  // Sibling of .build, not a subdirectory: tests resolve repository files by depth.
-  const out = mkdtempSync(join(repoRoot, 'test', `.tmp-quick-${scope}-`))
+  const { out, project } = createScopedTestProject('quick', roots.map(file => join(repoRoot, file)))
   try {
-    const project = join(out, 'tsconfig.json')
-    writeFileSync(project, JSON.stringify({
-      extends: '../tsconfig.json', include: [], files: roots.map(file => join(repoRoot, file)),
-      compilerOptions: { outDir: out, noEmitOnError: true },
-    }))
     const code = compileTestProject(project, env)
     if (code !== 0) return code
 

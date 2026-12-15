@@ -50,5 +50,24 @@ if ! command -v uv >/dev/null 2>&1; then
     echo 'uv is required. Install uv, then rerun .security/setup.sh.' >&2
     exit 2
 fi
-exec uv run --no-project --no-config --isolated --python 3.13 \
+root=$(CDPATH= cd -P -- "$security_dir/.." && pwd -P)
+for dir in "$root/.tmp" "$root/.tmp/security"; do
+    if [ -L "$dir" ]; then
+        echo "Linked security temporary directory: $dir" >&2
+        exit 2
+    fi
+    [ -d "$dir" ] || mkdir -m 700 "$dir" || [ -d "$dir" ]
+    [ "$(CDPATH= cd -P -- "$dir" && pwd -P)" = "$dir" ] || exit 2
+done
+work=$(mktemp -d "$root/.tmp/security/setup-XXXXXXXX")
+cleanup() {
+    if [ "$(CDPATH= cd -P -- "$work" && pwd -P)" != "$work" ]; then
+        echo 'Refusing to clean a redirected security setup directory' >&2
+        exit 2
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+export TMPDIR="$work" TMP="$work" TEMP="$work"
+uv run --no-project --no-config --isolated --python 3.13 \
     python -B "$security_dir/setup.py" --install-hooks "$@"

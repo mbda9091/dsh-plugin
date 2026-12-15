@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { it } from 'node:test'
 import { commandEnv, isolatedTestEnv, loadCommandContext } from '../../../../scripts/.build/core/command-context.js'
-import { runToFiles } from '../../../../scripts/.build/core/exec.js'
-import { childEnv } from '../../../.runtime/common/harness/web.js'
+import { runToFiles, runToTemporaryFiles } from '../../../../scripts/.build/core/exec.js'
+import { childEnv } from '../../../../test/.runtime/common/harness/web.js'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 const parent = {
@@ -12,6 +12,44 @@ const parent = {
   DSH_ENV_TEST_RUN: 'stale', DSH_CLI: 'external', DSH_E2E_BROWSER: 'chromium',
   DSH_PNPM: join(repoRoot, 'pnpm.cjs'), npm_config_registry: 'system', PNPM_HOME: 'shared',
 }
+
+it('compiler, CLI and tool probes never inherit external scratch or infer it from cwd', () => {
+  const fixture = makeTempDir('scratch boundary')
+  try {
+    const root = join(fixture, 'checkout'), external = join(fixture, 'external')
+    mkdirSync(external)
+    const env = { ...process.env, TMPDIR: external, TMP: external, TEMP: external }
+    const entry = join(root, 'scripts/dev.mjs')
+    for (const name of ['dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'scripts', name), join(root, 'scripts', name))
+    cpSync(join(repoRoot, 'package.json'), join(root, 'package.json'))
+    const compiler = join(root, 'node_modules/typescript/bin')
+    mkdirSync(compiler, { recursive: true })
+    mkdirSync(join(root, 'scripts/.build'))
+    const probe = `
+      const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
+      const base = process.getBuiltinModule('os').tmpdir();
+      fs.mkdtempSync(path.join(base, 'probe-'));
+      for (const key of ['TMPDIR', 'TMP', 'TEMP']) {
+        if (process.env[key] !== base || !base.startsWith(${JSON.stringify(join(root, '.tmp/'))})) throw Error(base);
+      }`
+    writeFileSync(join(compiler, 'tsc'), probe)
+    writeFileSync(join(root, 'scripts/.build/dev-cli.js'), `export function main() { ${probe} }`)
+    const launch = (cwd: string) => runToFiles(process.execPath, [entry], { cwd, env,
+      stdoutPath: join(fixture, 'stdout'), stderrPath: join(fixture, 'stderr') })
+    for (const cwd of [root, join(root, 'scripts'), external]) {
+      const result = launch(cwd)
+      assert.equal(result.status, 0, result.stderr)
+      const tool = runToTemporaryFiles(root, process.execPath, ['-e', probe], { cwd, env })
+      assert.equal(tool.status, 0, tool.stderr)
+    }
+    assert.deepEqual(readdirSync(join(root, '.tmp'), { recursive: true }).filter(p => String(p).includes('probe-')), [])
+    removeDir(join(root, '.tmp'))
+    symlinkSync(external, join(root, '.tmp'), 'junction')
+    assert.notEqual(launch(root).status, 0)
+    assert.throws(() => runToTemporaryFiles(root, process.execPath, ['-e', probe], { env }))
+    assert.deepEqual(readdirSync(external), [])
+  } finally { removeDir(fixture) }
+})
 
 it('L1 child environments: test workers get a private destination, not the parent session', () => {
   const run = makeTempDir('worker env-')

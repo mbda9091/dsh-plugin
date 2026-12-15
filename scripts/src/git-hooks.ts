@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { runToTemporaryFiles } from './core/exec.js'
@@ -10,7 +11,7 @@ const commandSuffix = ' scripts/git-hooks.mjs pre-push || :'
 const quoteShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 /** Register only our named native hook; never replace hooksPath or other hooks. */
-export function setupGitHooks(root = repoRoot): void {
+export function setupGitHooks(root = repoRoot, security = false): number {
   root = realpathSync(root)
   if (!existsSync(join(root, '.git'))) throw new Error('Git hook setup requires the repository root with its own Git metadata, not an exported source directory')
   const git = (args: string[], missing = false): string => {
@@ -23,25 +24,61 @@ export function setupGitHooks(root = repoRoot): void {
   git(['-c', 'hook.repo-test-cleanup-probe.command=:', '-c', 'hook.repo-test-cleanup-probe.event=',
     '-c', 'hook.repo-test-cleanup-probe.event=pre-push', '-c', 'hook.repo-test-cleanup-probe.enabled=true',
     '-c', 'hook.pre-push.enabled=true', 'hook', 'list', '-z', 'pre-push'])
-  const values = (key: string, local: boolean) => git(['config', ...(local ? ['--local'] : []), '--get-all', key], true)
-  for (const field of ['command', 'event', 'enabled']) {
-    const key = `hook.${hookName}.${field}`
-    if (values(key, false) !== values(key, true)) throw new Error(`Git hook setup: ${key} also exists outside local configuration; review it first`)
+  const hooks = [{ name: hookName, event: 'pre-push', command: quoteShell(process.execPath) + commandSuffix }]
+  if (security) hooks.push({ name: 'repo-security', event: 'pre-commit', command: './.security/hooks/pre-commit' })
+  const before = new Map<string, string | undefined>()
+  const values = (key: string, local = true) => git(['config', '-z', ...(local ? ['--local'] : []), '--get-all', key], true)
+  const check = (verify: boolean) => {
+    for (const { name, command, event } of hooks) {
+      for (const field of ['command', 'event', 'enabled']) {
+        const key = `hook.${name}.${field}`, raw = values(key)
+        if (values(key, false) !== raw) throw new Error(`Git hook setup: ${key} also exists outside local configuration; review it first`)
+        if (raw && raw.split('\0').length !== 2) throw new Error(`Git hook setup: duplicate ${key}`)
+        const value = raw ? raw.slice(0, -1) : undefined
+        if (!verify) before.set(key, value)
+        if (field === 'enabled' || (!verify && value === undefined)) continue
+        // Permit a Node path change, but only for our exact shell-quoted cleanup invocation.
+        if (!verify && name === hookName && field === 'command' && value?.endsWith(commandSuffix) &&
+            /^'\/(?:[^'\r\n]|'\\'')*'$/.test(value.slice(0, -commandSuffix.length))) continue
+        if (value !== (field === 'command' ? command : event)) throw new Error(`Git hook setup: ${key} was modified; review it first`)
+      }
+      for (const key of [`hook.${name}.enabled`, `hook.${event}.enabled`]) {
+        if (git(['config', '--type=bool', '--get', key], true) === 'false') throw new Error(`Git hook setup: ${key} is disabled; review it first`)
+      }
+      if (verify && git(['hook', 'list', '-z', event]).split('\0').filter(item => item === name).length !== 1) {
+        throw new Error(`Git hook setup did not activate exactly one ${name} hook`)
+      }
+    }
   }
-  const oldCommand = values(`hook.${hookName}.command`, true)
-  if (oldCommand && (!oldCommand.startsWith("'") || !oldCommand.endsWith(commandSuffix) || oldCommand.includes('\n'))) throw new Error('Git hook setup: our hook command was modified; review it first')
-  const oldEvent = values(`hook.${hookName}.event`, true)
-  if (oldEvent && oldEvent !== 'pre-push') throw new Error('Git hook setup: our hook event was modified; review it first')
-  for (const key of [`hook.${hookName}.enabled`, 'hook.pre-push.enabled']) {
-    if (git(['config', '--type=bool', '--get', key], true) === 'false') throw new Error(`Git hook setup: ${key} is disabled; review it first`)
+  check(false)
+  let status = 1
+  try {
+    const cleanup = hooks[0]!
+    for (const [field, target] of Object.entries({ command: cleanup.command, enabled: 'true', event: cleanup.event })) {
+      const key = `hook.${hookName}.${field}`
+      if (before.get(key) !== target) git(['config', '--local', '--replace-all', key, target])
+    }
+    if (security) {
+      const result = spawnSync('sh', ['.security/setup.sh'], { cwd: root, stdio: 'inherit' })
+      if (result.error) throw result.error
+      if (result.status !== 0) {
+        status = result.status ?? 1
+        throw new Error(`security setup failed (${result.signal ?? status})`)
+      }
+    }
+    check(true)
+    console.log('Git pre-push test cleanup enabled; ordinary git push will attempt cleanup before pushing')
+    return 0
+  } catch (error) {
+    // Do not replace the entire config: unrelated edits must survive a failed installation.
+    for (const [key, original] of before) {
+      if (values(key) === (original === undefined ? '' : original + '\0')) continue
+      git(['config', '--local', ...(original === undefined ? ['--unset-all', key] : ['--replace-all', key, original])])
+    }
+    if (!security) throw error
+    console.error(`Git hook setup: ${errorMessage(error)}; restored previous registrations`)
+    return status
   }
-  // Git uses a shell for native hook commands. The fallback also covers missing
-  // Node/dependencies/compiler failures, which cannot be caught inside the CLI.
-  git(['config', '--local', '--replace-all', `hook.${hookName}.command`, quoteShell(process.execPath) + commandSuffix])
-  git(['config', '--local', '--replace-all', `hook.${hookName}.enabled`, 'true'])
-  git(['config', '--local', '--replace-all', `hook.${hookName}.event`, 'pre-push'])
-  if (git(['hook', 'list', '-z', 'pre-push']).split('\0').filter(name => name === hookName).length !== 1) throw new Error('Git hook setup did not activate exactly one cleanup hook')
-  console.log('Git pre-push test cleanup enabled; ordinary git push will attempt cleanup before pushing')
 }
 
 export async function main(args: string[]): Promise<number> {
@@ -51,7 +88,7 @@ export async function main(args: string[]): Promise<number> {
     } catch (error) { console.error(`pre-push: test cleanup failed; push may continue: ${errorMessage(error)}`) }
     return 0
   }
-  if (args.length !== 1 || args[0] !== 'setup') { console.error('Usage: node scripts/git-hooks.mjs setup'); return 1 }
-  try { setupGitHooks(); return 0 }
+  if (args.length !== 1 || !['setup', 'init'].includes(args[0]!)) { console.error('Usage: node scripts/git-hooks.mjs setup | init'); return 1 }
+  try { return setupGitHooks(repoRoot, args[0] === 'init') }
   catch (error) { console.error(errorMessage(error)); return 1 }
 }

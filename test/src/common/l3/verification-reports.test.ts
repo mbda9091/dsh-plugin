@@ -10,9 +10,9 @@ import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { runToFiles } from "../../../../scripts/.build/core/exec.js"
-import { assertBrowserResults } from "../../../.runtime/plugins/notify-web/l5/results.js"
-import { assertTestReport } from "../../../.runtime/common/harness/test-run.js"
-import { assertCodexBrowserReport, codexBrowserChecks } from "../../../.runtime/plugins/codex-login/l5/results.js"
+import { assertBrowserResults } from "../../../../test/.runtime/plugins/notify-web/l5/results.js"
+import { assertTestReport } from "../../../../test/.runtime/common/harness/test-run.js"
+import { assertCodexBrowserReport, codexBrowserChecks } from "../../../../test/.runtime/plugins/codex-login/l5/results.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 it('L3 Codex browser evidence rejects missing, partial, misordered and failed checks', () => {

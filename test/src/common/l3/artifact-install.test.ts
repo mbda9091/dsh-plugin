@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { dirname, join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
@@ -17,7 +17,10 @@ it('L3 artifact delivery validates evidence before target writes and installs th
   try {
     const parser = pathToFileURL(join(repoRoot, 'scripts/.build/core/artifact-package.js')).href
     writeFileSync(f.entry, `const fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(2);
-      if(args[0]==='--version'){console.log('0.2.1-rc.2');process.exit(0)}
+      if(args[0]==='--version'){
+        require('node:assert/strict').ok(process.cwd().startsWith(${JSON.stringify(join(f.root, '.tmp/'))}));
+        require('node:assert/strict').equal(require('node:os').tmpdir(), process.cwd());
+        console.log('0.2.1-rc.2');process.exit(0)}
       if(args.includes('--dump-config')){console.log("- id: alpha\\n  name: '@mbda9091/alpha'");process.exit(0)}
       fs.appendFileSync(${JSON.stringify(trace)},'add\\n');
       import(${JSON.stringify(parser)}).then(({readPackage})=>{const p=readPackage(fs.readFileSync(args[4])),profile=process.env.DSH_PROFILE_DIR;
@@ -38,7 +41,10 @@ it('L3 artifact delivery validates evidence before target writes and installs th
     writeFileSync(path, JSON.stringify(record))
     assert.equal(await runInstall({ ...options, dryRun: true }, context), 0)
     assert.equal(existsSync(directory), false)
+    assert.equal(existsSync(join(f.root, 'dist/consumption')), false)
+    assert.deepEqual(readdirSync(join(f.root, '.tmp/install')), [])
     assert.equal(await runInstall(options, context), 0)
+    assert.deepEqual(readdirSync(join(f.root, '.tmp/install')), [])
     assert.equal(readFileSync(trace, 'utf8'), 'add\nupdate\n')
     const spec = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).dependencies['@mbda9091/alpha'] as string
     assert.ok(existsSync(spec.slice(5)), 'stable spec references a persistent snapshot outside .tmp')

@@ -7,7 +7,7 @@ import { runWeb } from "../../../../../scripts/.build/commands/web.js"
 import { acquireDevelopmentLock, assertSeparatePaths, developmentEnvironment, developmentPaths, readDevelopmentOwner, recordDevelopmentLinks, validateDevelopmentPaths } from "../../../../../scripts/.build/core/development.js"
 import { developmentStatus, stopDevelopment } from "../../../../../scripts/.build/core/development-process.js"
 import { waitForExit } from "../../../../../scripts/.build/core/exec.js"
-import { environmentCase, snapshot } from '../../harness/environment.js'
+import { environmentCase, snapshot, sourceRoot } from '../../harness/environment.js'
 import { launchDevelopment, prepareDevelopment } from '../../harness/development.js'
 
 it('DEV-01 initialization and supervised restart preserve development data', () => environmentCase('DEV-01', async f => {
@@ -136,6 +136,6 @@ it('DEV-06 dedicated template never imports personal patch; generated data is ig
   assert.deepEqual(readFileSync(f.paths.patch), before)
   assert.doesNotMatch(readFileSync(p.patch, 'utf8'), /PERSONAL_PATCH_SENTINEL|credentials/)
   assert.deepEqual(Object.keys(snapshot(p.home)).filter(key => /credentials|session/.test(key)), [])
-  const sourceIgnore = readFileSync(join(import.meta.dirname, '../../../../../.gitignore'), 'utf8')
+  const sourceIgnore = readFileSync(join(sourceRoot, '.gitignore'), 'utf8')
   assert.match(sourceIgnore, /^\.local\/$/m)
 }))

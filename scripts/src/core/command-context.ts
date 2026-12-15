@@ -1,5 +1,6 @@
 import { platformFromNode } from './targets.js'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { envValue } from './config.js'
 import type { ConfigOverrides, InstallTarget } from './config.js'
@@ -16,10 +17,24 @@ import { resolveInstallTarget } from './install-target.js'
  */
 export interface CommandContext {
   readonly root: string
+  readonly workDir?: string
   readonly config: RuntimeSettings
   readonly env: NodeJS.ProcessEnv
   readonly purpose: 'tools' | 'development' | 'test' | 'target'
   readonly target?: InstallTarget
+}
+
+/** Nested operations belong to their test run; standalone operations clean up on exit. */
+export function commandScratch(context: CommandContext, purpose: string) {
+  const root = join(context.root, '.tmp')
+  const base = join(context.workDir ?? root, purpose)
+  safeConfigPath(root, base)
+  mkdirSync(base, { recursive: true })
+  const path = mkdtempSync(join(base, 'run-'))
+  return { path, env: { TMPDIR: path, TMP: path, TEMP: path }, [Symbol.dispose]() {
+    safeConfigPath(root, path)
+    rmSync(path, { recursive: true, force: true })
+  } }
 }
 
 export function loadCommandContext(
@@ -63,6 +78,10 @@ export function isolatedTestEnv(parent: NodeJS.ProcessEnv, runDir = join(repoRoo
 /** Export only resolved supported values; avoid Windows Path/PATH duplicates. */
 export function commandEnv(context: CommandContext): NodeJS.ProcessEnv {
   const env = { ...context.env }
+  if (context.workDir) {
+    safeConfigPath(join(context.root, '.tmp'), context.workDir)
+    env.TMPDIR = env.TMP = env.TEMP = context.workDir
+  }
   const managed = ['PATH', 'DSH_CLI', 'DSH_PNPM', 'CHROME_PATH', 'DSH_E2E_BROWSER', 'DSH_HOME', 'DSH_PROFILE', 'DSH_PROFILE_DIR', 'DSH_WEB_URL', 'ELECTRON_RUN_AS_NODE']
   for (const key of Object.keys(env)) if (managed.includes(key.toUpperCase())) delete env[key]
   env.PATH = [dirname(process.execPath), envValue(context.env, 'PATH')].filter(Boolean).join(delimiter)
@@ -79,7 +98,7 @@ export function commandEnv(context: CommandContext): NodeJS.ProcessEnv {
   if (context.config.test.browserPath !== null) env.CHROME_PATH = context.config.test.browserPath
   env.DSH_E2E_BROWSER = context.config.test.browser
   if (context.purpose === 'tools' || context.purpose === 'test') {
-    return isolatedTestEnv(env, resolve(context.root, '.tmp/children', randomUUID()))
+    return isolatedTestEnv(env, resolve(context.workDir ?? join(context.root, '.tmp'), 'children', randomUUID()))
   }
   return env
 }

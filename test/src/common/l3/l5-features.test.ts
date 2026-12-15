@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import { cpSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertL5Report, readL5Suites, selectedSuiteIds } from '../../../../scripts/.build/core/l5-contract.js'
-import { resolveL5Suites } from '../../../.runtime/runner/l5-suites.js'
+import { resolveL5Suites } from '../../../../test/.runtime/runner/l5-suites.js'
 import { l5ReportFixture } from '../harness/l5-report.js'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 

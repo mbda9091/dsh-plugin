@@ -64,8 +64,11 @@ it('ISO-05 declared CI matrix uses shared environment and functional gate with l
   assert.equal(main['timeout-minutes'], 45)
   const steps: { uses?: string; run?: string; with?: Record<string, string> }[] = main.steps
   assert.equal(steps.find(s => s.uses?.startsWith('actions/setup-node@'))?.with?.['node-version'], process.versions.node)
-  assert.ok(steps.some(s => s.uses === './.github/actions/security-prerequisites'))
-  assert.ok(steps.some(s => s.run === 'pnpm install --frozen-lockfile'))
+  const prerequisites = steps.findIndex(s => s.uses === './.github/actions/security-prerequisites')
+  const pnpm = steps.findIndex(s => s.run === 'npm install --global pnpm@11.28.5')
+  const initIndex = steps.findIndex(s => s.run === 'sh scripts/init.sh')
+  assert.ok(prerequisites >= 0 && pnpm >= 0 && initIndex > prerequisites && initIndex > pnpm)
+  assert.ok(!steps.some(s => s.run === 'pnpm install --frozen-lockfile'))
   assert.ok(steps.some(s => s.run?.includes('install --with-deps chromium')))
   assert.doesNotMatch(workflow, /(?:npm|pnpm) (?:install|add).*global.*(?:@deepseek-ai\/dsh| dsh)/)
   assert.doesNotMatch(workflow, /scripts\/dev\.mjs test-env/)

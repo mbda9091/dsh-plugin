@@ -6,7 +6,7 @@ import { artifactFixture, packageFixture, tarball, verificationFixture } from '.
 import { l5ReportFixture } from '../harness/l5-report.js'
 import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
-import { runVerifyArtifacts } from '../../../.runtime/runner/verify-artifacts.js'
+import { runVerifyArtifacts } from '../../../../test/.runtime/runner/verify-artifacts.js'
 import { scopedPackageCoverage, scopedFeatureCoverage, validateVerification, verificationPath } from '../../../../scripts/.build/core/verification-contract.js'
 import type { ScopedVerification } from '../../../../scripts/.build/core/verification-contract.js'
 import { loadCommandContext } from '../../../../scripts/.build/core/command-context.js'

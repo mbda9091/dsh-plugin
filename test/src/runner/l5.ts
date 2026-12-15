@@ -4,6 +4,7 @@ import { checkTestBrowser, commandEnv, isolatedTestEnv, loadCommandContext } fro
 import type { CommandContext } from '../../../scripts/.build/core/command-context.js'
 import { runToFilesAsync } from '../../../scripts/.build/core/exec.js'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
+import { createScopedTestProject } from '../../../scripts/.build/core/test-entry.js'
 import { writeText } from '../../../scripts/.build/core/json.js'
 import { assertL5Report, assertSuiteBrowser } from '../../../scripts/.build/core/l5-contract.js'
 import type { L5Options, L5Report, L5SuiteEvidence } from '../../../scripts/.build/core/test-contract.js'
@@ -44,12 +45,10 @@ export async function runL5(input: L5Options, settings: CommandContext = loadCom
         if (definition.compileBrowser) await step('compile-browser', async () => {
           const relative = definition.entry.slice('test/.runtime/'.length)
           if (!definition.entry.startsWith(`test/.runtime/plugins/${definition.plugin}/l5/`) || !relative.endsWith('.js') || relative.includes('..')) throw new Error(`invalid compiled browser entry: ${definition.entry}`)
-          browserOut = mkdtempSync(join(repoRoot, 'test/.tmp-browser-'))
+          const source = join(repoRoot, 'test/src', relative.replace(/\.js$/, '.ts'))
+          const { out, project } = createScopedTestProject('browser', [source])
+          browserOut = out
           browserEntry = join(browserOut, relative)
-          const project = join(browserOut, 'tsconfig.json')
-          writeFileSync(project, JSON.stringify({
-            extends: '../tsconfig.browser.json', include: [], files: [`../src/${relative.replace(/\.js$/, '.ts')}`], compilerOptions: { outDir: browserOut },
-          }))
           const result = await runToFilesAsync(process.execPath, [join(repoRoot, 'node_modules/typescript/bin/tsc'), '-p', project], {
             env: isolatedTestEnv(commandEnv(settings), context.runDir), signal: context.signal, timeoutMs,
             stdoutPath: join(context.logDir, 'compile.out.log'), stderrPath: join(context.logDir, 'compile.err.log'),

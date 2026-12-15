@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { integrationMembers } from '../../../.runtime/runner/l6-scenarios.js'
+import { integrationMembers } from '../../../../test/.runtime/runner/l6-scenarios.js'
 import { assertL6Report } from '../../../../scripts/.build/core/l6-contract.js'
 import { resolveTarget } from '../../../../scripts/.build/core/targets.js'
 import { artifactFixture } from '../harness/artifacts.js'
@@ -66,7 +66,7 @@ it('L3 L6 rejects independent reports, missing members/scenarios, fake applicabi
 it('L3 L6 rejects legacy or wrong-host fixed manifests before creating a test profile', async () => {
   const {runtimeFixture}=await import('../harness/runtime-fixture.js')
   const {loadCommandContext}=await import('../../../../scripts/.build/core/command-context.js')
-  const {runL6}=await import('../../../.runtime/runner/l6.js')
+  const {runL6}=await import('../../../../test/.runtime/runner/l6.js')
   const {existsSync}=await import('node:fs')
   const f=runtimeFixture()
   try {

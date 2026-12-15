@@ -1,13 +1,13 @@
 import { workspaceDshVersion } from './dsh-version.js'
 import assert from 'node:assert/strict'
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { repoRoot as sourceRoot } from '../../../../scripts/.build/core/repo.js'
 import { it as test } from 'node:test'
 import type { TestFn, TestOptions } from 'node:test'
 import { digest } from "../../../../scripts/.build/core/fs-safety.js"
 
-export const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+export { sourceRoot }
 /** node:test run() does not filter in-process registrations on Node 24. */
 export function environmentTest(name: string, optionsOrBody: TestOptions | TestFn, body?: TestFn): void {
   const selected = process.env.DSH_ENV_TEST_ONLY?.split(',')

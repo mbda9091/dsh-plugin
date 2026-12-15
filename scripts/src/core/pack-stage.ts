@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, globSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, globSync, lstatSync, mkdirSync, readFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkPackedSource, readPackage, type PackageContent } from './artifact-package.js'
 import { artifactMetadata } from './artifacts.js'
-import { commandEnv, isolatedTestEnv, type CommandContext } from './command-context.js'
+import { commandEnv, commandScratch, isolatedTestEnv, type CommandContext } from './command-context.js'
 import { digest, safeConfigPath } from './fs-safety.js'
 import { isRecord, readJson } from './json.js'
 import { runPackageTask } from './package-task.js'
@@ -84,15 +84,10 @@ export async function stagePackage(plugin: Plugin, context: CommandContext, pnpm
   packFiles(plugin)
   const config = { ...context.config, tools: { ...context.config.tools, pnpmScript: script } }
   const resolved = { ...context, config }
-  const base = join(context.root, '.tmp/tool-probes')
-  safeConfigPath(context.root, base)
-  mkdirSync(base, { recursive: true })
-  const temp = mkdtempSync(join(base, 'pack-'))
-  let settings: string
-  try {
-    settings = await pnpmInstallConfig(script, { cwd: plugin.dir, env: isolatedTestEnv(commandEnv(resolved)), timeoutMs: 30_000,
-      stdoutPath: join(temp, 'out'), stderrPath: join(temp, 'err') })
-  } finally { rmSync(temp, { recursive: true, force: true }) }
+  using probe = commandScratch(context, 'tool-probes')
+  const settings = await pnpmInstallConfig(script, { cwd: plugin.dir,
+    env: isolatedTestEnv({ ...commandEnv(resolved), ...probe.env }, probe.path), timeoutMs: 30_000,
+    stdoutPath: join(probe.path, 'out'), stderrPath: join(probe.path, 'err') })
   const fingerprint = digest(JSON.stringify([expectedPnpm(context.root), script, settings]))
   if (await runPackageTask(plugin, 'pack:stage', resolved, fingerprint)) throw new Error(`pack:stage failed: ${plugin.packageName}`)
   return candidate(plugin)

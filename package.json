@@ -5,7 +5,6 @@
   "engines": { "node": "26.15.0" },
   "packageManager": "pnpm@11.28.5",
   "scripts": {
-    "postinstall": "node scripts/git-hooks.mjs setup && .security/setup.sh",
     "ci": "node scripts/dev.mjs ci",
     "build": "node scripts/dev.mjs build",
     "check": "node scripts/dev.mjs build --check",

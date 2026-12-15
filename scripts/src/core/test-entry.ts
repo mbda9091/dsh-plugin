@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, globSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { repoRoot } from './repo.js'
+import { safeConfigPath } from './fs-safety.js'
 import { isolatedTestEnv, type CommandContext } from './command-context.js'
 import type { ArtifactSet } from './artifacts.js'
 import { isTargetCompatible, resolveTarget } from './targets.js'
@@ -46,7 +47,27 @@ function compileRuntime(project: string): void {
   if (compileTestProject(project, isolatedTestEnv(process.env))) throw new Error('test runtime compilation failed; prepare workspace dependencies with pnpm install --frozen-lockfile')
 }
 
-/** A fresh sibling of .runtime preserves relative imports without exposing stale probes. */
+/** Keep output at the depth of test/src for imports of scripts/.build and plugins. */
+export function createScopedTestProject(kind: 'quick' | 'accept' | 'browser', files: readonly string[]) {
+  const base = join(repoRoot, '.tmp')
+  safeConfigPath(repoRoot, base)
+  mkdirSync(base, { recursive: true })
+  const out = mkdtempSync(join(base, `${kind}-`))
+  const project = join(out, 'tsconfig.json')
+  const config = { quick: 'tsconfig.json', accept: 'tsconfig.runtime.json', browser: 'tsconfig.browser.json' }[kind]
+  try {
+    writeFileSync(project, JSON.stringify({
+      extends: join(repoRoot, 'test', config), include: [], files,
+      compilerOptions: { outDir: out, noEmitOnError: true },
+    }))
+    return { out, project }
+  } catch (error) {
+    rmSync(out, { recursive: true, force: true })
+    throw error
+  }
+}
+
+/** Compile a fresh selection without exposing stale probes. */
 export async function withAcceptanceEntry<K extends 'l4' | 'l5' | 'verify-artifacts'>(
   name: K, probes: ArtifactSet | undefined, run: (entry: TestEntries[K]) => Promise<number>,
 ): Promise<number> {
@@ -62,10 +83,8 @@ export async function withAcceptanceEntry<K extends 'l4' | 'l5' | 'verify-artifa
       }
     }
   }
-  const out = mkdtempSync(join(repoRoot, 'test/.tmp-accept-'))
+  const { out, project } = createScopedTestProject('accept', files)
   try {
-    const project = join(out, 'tsconfig.json')
-    writeFileSync(project, JSON.stringify({ extends: '../tsconfig.runtime.json', include: [], files, compilerOptions: { outDir: out } }))
     compileRuntime(project)
     return await run(await import(pathToFileURL(join(out, 'runner', `${name}.js`)).href))
   } finally {

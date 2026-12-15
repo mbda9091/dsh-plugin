@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path'
 import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { repoRoot, removeDir } from '../harness/tmp.js'
-import { integrationMembers } from '../../../.runtime/runner/l6-scenarios.js'
+import { integrationMembers } from '../../../../test/.runtime/runner/l6-scenarios.js'
 import { l6ReportFixture } from '../harness/l6-report.js'
 import { runToFiles } from '../../../../scripts/.build/core/exec.js'
 

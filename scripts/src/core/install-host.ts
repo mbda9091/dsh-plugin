@@ -1,10 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { commandEnv } from './command-context.js'
+import { commandEnv, commandScratch } from './command-context.js'
 import type { CommandContext } from './command-context.js'
 import { inspectTarget } from './formal-target.js'
 import { runToFilesAsync } from './exec.js'
-import { safeConfigPath } from './fs-safety.js'
 
 /** Direct installation supports only the repository's exact DSH API version. */
 export function assertInstallHostVersion(root: string, host: string): void {
@@ -16,21 +15,18 @@ export function assertInstallHostVersion(root: string, host: string): void {
 /** Probe in disposable data, including for previews; never use the target home. */
 export async function checkInstallHost(context: CommandContext): Promise<void> {
   const { runner, target } = inspectTarget(context)
-  const base = join(context.root, '.tmp/install-host')
-  safeConfigPath(context.root, base); mkdirSync(base, { recursive: true })
-  const scratch = mkdtempSync(join(base, 'probe-'))
-  try {
-    const env = { ...commandEnv(context), ...runner.env }
-    for (const key of Object.keys(env)) if (/^DSH_/i.test(key)) delete env[key]
-    env.DSH_HOME = join(scratch, 'home')
-    env.DSH_PROFILE = target.profile
-    env.DSH_PROFILE_DIR = join(env.DSH_HOME, 'profiles', target.profile)
-    const result = await runToFilesAsync(runner.command, runner.build(['--version']), {
-      cwd: scratch, env, verbatim: runner.verbatim, timeoutMs: 30_000,
-      stdoutPath: join(scratch, 'version.out'), stderrPath: join(scratch, 'version.err'),
-    })
-    const host = /\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/.exec(result.stdout.trim())?.[0]
-    if (result.status !== 0 || result.timedOut || !host) throw new Error('cannot determine selected target DSH version')
-    assertInstallHostVersion(context.root, host)
-  } finally { rmSync(scratch, { recursive: true, force: true }) }
+  using probe = commandScratch(context, 'install-host')
+  const scratch = probe.path
+  const env: NodeJS.ProcessEnv = { ...commandEnv(context), ...runner.env, ...probe.env }
+  for (const key of Object.keys(env)) if (/^DSH_/i.test(key)) delete env[key]
+  env.DSH_HOME = join(scratch, 'home')
+  env.DSH_PROFILE = target.profile
+  env.DSH_PROFILE_DIR = join(env.DSH_HOME, 'profiles', target.profile)
+  const result = await runToFilesAsync(runner.command, runner.build(['--version']), {
+    cwd: scratch, env, verbatim: runner.verbatim, timeoutMs: 30_000,
+    stdoutPath: join(scratch, 'version.out'), stderrPath: join(scratch, 'version.err'),
+  })
+  const host = /\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/.exec(result.stdout.trim())?.[0]
+  if (result.status !== 0 || result.timedOut || !host) throw new Error('cannot determine selected target DSH version')
+  assertInstallHostVersion(context.root, host)
 }

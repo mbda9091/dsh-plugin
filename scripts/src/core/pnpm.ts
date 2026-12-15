@@ -2,9 +2,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { envValue } from './config.js'
 import { runToTemporaryFiles } from './exec.js'
+import { repoRoot } from './repo.js'
 
 /** Resolve supported npm package layouts; runtime consumers use configuredPnpm. */
-export function discoverPnpmScript(env: NodeJS.ProcessEnv, root = process.cwd()): string | null {
+export function discoverPnpmScript(env: NodeJS.ProcessEnv, root = repoRoot): string | null {
   const candidates: string[] = []
   const corepack: string[] = []
   for (const directory of (envValue(env, 'PATH') ?? '').split(delimiter).filter(Boolean)) {

@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { configuredDsh, configuredPnpm, loadCommandContext, operationTarget } from '../core/command-context.js'
+import { commandScratch, configuredDsh, configuredPnpm, loadCommandContext, operationTarget } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
 import { discoverPlugins, requirePlugin } from '../core/plugins.js'
 import { runPackageTask } from '../core/package-task.js'
@@ -81,24 +81,19 @@ async function installLinks(options: InstallOptions, context: CommandContext): P
     return false
   })
   if (!pending.length) return 0
-  const scratch = join(context.root, '.tmp/install')
-  mkdirSync(scratch, { recursive: true })
-  const runDir = mkdtempSync(join(scratch, 'run-'))
-  try {
-    writePnpmShim(runDir, pnpm)
-    const env = { ...developmentEnvironment(context), ...runner.env }
-    env.PATH = `${runDir}${delimiter}${env.PATH ?? ''}`
-    for (const plugin of pending) {
-      console.log(`· add ${plugin.packageName}`)
-      const installed = runInherited(runner.command, runner.build(['plugin', '--profile', profile, 'add', plugin.dir]), context.root, env, runner.verbatim)
-      if (installed !== 0) return installed
-      // A spec change alone can leave a stale junction/lock resolution.
-      const updated = runInherited(process.execPath, [pnpm, 'update', plugin.packageName], directory, env)
-      if (updated !== 0) return updated
-      verifyDevelopmentLinks(context, [plugin])
-    }
-  } finally {
-    rmSync(runDir, { recursive: true, force: true })
+  using scratch = commandScratch(context, 'install')
+  const runDir = scratch.path
+  writePnpmShim(runDir, pnpm)
+  const env: NodeJS.ProcessEnv = { ...developmentEnvironment(context), ...runner.env, ...scratch.env }
+  env.PATH = `${runDir}${delimiter}${env.PATH ?? ''}`
+  for (const plugin of pending) {
+    console.log(`· add ${plugin.packageName}`)
+    const installed = runInherited(runner.command, runner.build(['plugin', '--profile', profile, 'add', plugin.dir]), context.root, env, runner.verbatim)
+    if (installed !== 0) return installed
+    // A spec change alone can leave a stale junction/lock resolution.
+    const updated = runInherited(process.execPath, [pnpm, 'update', plugin.packageName], directory, env)
+    if (updated !== 0) return updated
+    verifyDevelopmentLinks(context, [plugin])
   }
   console.log(`installed ${pending.length} plugin(s); restart DSH if loaded Host code changed`)
   return 0

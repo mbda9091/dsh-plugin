@@ -91,7 +91,8 @@ export function runToTemporaryFiles(root: string, command: string, args: readonl
   mkdirSync(base, { recursive: true })
   const directory = mkdtempSync(join(base, 'probe-'))
   try {
-    return runToFiles(command, args, { ...options, stdoutPath: join(directory, 'stdout'), stderrPath: join(directory, 'stderr') })
+    const env = { ...(options.env ?? process.env), TMPDIR: directory, TMP: directory, TEMP: directory }
+    return runToFiles(command, args, { ...options, env, stdoutPath: join(directory, 'stdout'), stderrPath: join(directory, 'stderr') })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

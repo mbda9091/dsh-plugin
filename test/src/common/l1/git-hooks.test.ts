@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setupGitHooks } from "../../../../scripts/.build/git-hooks.js"
 import { runToFiles } from "../../../../scripts/.build/core/exec.js"
@@ -124,7 +124,7 @@ it('Git hooks: cleanup errors and missing prepared output or Node never block pu
   } finally { removeDir(f.root) }
 })
 
-it('Git hooks: a full exported-source postinstall stops before touching parent configuration or security setup', () => {
+it('Git hooks: explicit initialization rejects an export before touching parent configuration or security setup', () => {
   const f = fixture()
   try {
     const exported = join(f.root, 'exported'); mkdirSync(exported)
@@ -134,8 +134,8 @@ it('Git hooks: a full exported-source postinstall stops before touching parent c
     mkdirSync(join(exported, '.security'))
     writeFileSync(join(exported, '.security/setup.sh'), '#!/bin/sh\nprintf touched > ../security-was-run\n', { mode: 0o755 })
     const config = readFileSync(join(f.root, '.git/config'))
-    const postinstall = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).scripts.postinstall
-    const result = runToFiles('sh', ['-c', postinstall], { cwd: exported, timeoutMs: 15000,
+    cpSync(join(repoRoot, 'scripts/init.sh'), join(exported, 'scripts/init.sh'))
+    const result = runToFiles('sh', ['scripts/init.sh'], { cwd: exported, timeoutMs: 15000,
       stdoutPath: join(f.root, '.tmp/export.out'), stderrPath: join(f.root, '.tmp/export.err') })
     assert.notEqual(result.status, 0); assert.match(result.stderr, /requires the repository root/)
     assert.equal(existsSync(join(f.root, 'security-was-run')), false)
@@ -143,16 +143,89 @@ it('Git hooks: a full exported-source postinstall stops before touching parent c
   } finally { removeDir(f.root) }
 })
 
-it('Git hooks: a security setup failure still fails the complete postinstall', () => {
-  const f = fixture()
+function initFixture() {
+  const f = fixture(), bin = join(f.root, 'bin'), marker = join(f.root, 'install-ran')
+  mkdirSync(bin); mkdirSync(join(f.root, '.security'))
+  cpSync(join(repoRoot, 'package.json'), join(f.root, 'package.json'))
+  cpSync(join(repoRoot, 'scripts/init.sh'), join(f.root, 'scripts/init.sh'))
+  const shim = (name: string, script: string) => writeFileSync(join(bin, name), `#!/bin/sh\nset -eu\n${script}\n`, { mode: 0o755 })
+  shim('pnpm', `if [ "$1" = --version ]; then echo "\${PNPM_V-11.28.5}"; exit; fi
+    [ "$*" = 'install --frozen-lockfile' ] || exit 72
+    printf '%s' "$TMPDIR" > install-ran
+    exit "\${INSTALL_STATUS-0}"`)
+  shim('uv', 'echo "uv ${UV_V-0.13.0}"')
+  shim('git', `if [ "$1" = --version ]; then echo "git version \${GIT_V-2.54.0}"; exit; fi
+    PATH="$ORIGINAL_PATH" exec git "$@"`)
+  writeFileSync(join(f.root, '.security/setup.sh'), `#!/bin/sh
+set -eu
+git config --local hook.repo-security.command ./.security/hooks/pre-commit
+git config --local hook.repo-security.event pre-commit
+exit "\${SECURITY_STATUS-0}"
+`, { mode: 0o755 })
+  const init = (env: NodeJS.ProcessEnv = {}) => runToFiles('/bin/sh', [join(f.root, 'scripts/init.sh')], {
+    cwd: bin, timeoutMs: 30000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORIGINAL_PATH: process.env.PATH, ...env },
+    stdoutPath: join(f.root, 'init.out'), stderrPath: join(f.root, 'init.err'),
+  })
+  return { ...f, bin, marker, init }
+}
+
+it('V1: preflight rejects missing tools, unsupported versions and an escaping temporary root before install', () => {
+  const f = initFixture()
   try {
-    mkdirSync(join(f.root, '.security'))
-    writeFileSync(join(f.root, '.security/setup.sh'), '#!/bin/sh\nexit 23\n', { mode: 0o755 })
-    const postinstall = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).scripts.postinstall
-    const result = runToFiles('sh', ['-c', postinstall], { cwd: f.root, timeoutMs: 15000,
-      stdoutPath: join(f.root, '.tmp/postinstall.out'), stderrPath: join(f.root, '.tmp/postinstall.err') })
-    assert.equal(result.status, 23)
-    assert.equal(f.git(['config', '--get-all', 'hook.repo-test-cleanup.event']).stdout.trim(), 'pre-push')
+    symlinkSync('/usr/bin/dirname', join(f.bin, 'dirname'))
+    symlinkSync(process.execPath, join(f.bin, 'node'))
+    for (const tool of ['node', 'git', 'uv', 'pnpm']) {
+      const original = join(f.bin, tool), hidden = join(f.bin, `missing-${tool}`)
+      renameSync(original, hidden)
+      const result = f.init({ PATH: f.bin })
+      renameSync(hidden, original)
+      assert.notEqual(result.status, 0); assert.match(result.stderr, new RegExp(tool, 'i'))
+    }
+    for (const env of [{ GIT_V: '2.9.99' }, { GIT_V: '2.54.0.rc1' }, { UV_V: '0.12.99' }, { PNPM_V: '11.28.4' }]) {
+      assert.notEqual(f.init(env).status, 0)
+    }
+    const manifest = JSON.parse(readFileSync(join(f.root, 'package.json'), 'utf8'))
+    assert.equal(manifest.scripts.postinstall, undefined)
+    manifest.engines.node = '1.2.3'
+    writeFileSync(join(f.root, 'package.json'), JSON.stringify(manifest))
+    assert.match(f.init().stderr, /1\.2\.3/)
+    cpSync(join(repoRoot, 'package.json'), join(f.root, 'package.json'))
+    mkdirSync(join(f.root, 'sentinel'))
+    renameSync(join(f.root, '.tmp/init'), join(f.root, '.tmp/previous-init'))
+    symlinkSync(join(f.root, 'sentinel'), join(f.root, '.tmp/init'), 'dir')
+    assert.notEqual(f.init().status, 0); assert.deepEqual(readdirSync(join(f.root, 'sentinel')), [])
+    assert.ok(!existsSync(f.marker))
+  } finally { removeDir(f.root) }
+})
+
+it('V1/V2: failed frozen install skips setup, interrupted registration restores both hooks, retry is idempotent', () => {
+  const f = initFixture()
+  try {
+    f.git(['config', 'core.hooksPath', 'mine'])
+    f.git(['config', 'hook.repo-test-cleanup.command', "'/old/node' scripts/git-hooks.mjs pre-push || :"])
+    assert.equal(f.init({ INSTALL_STATUS: '17' }).status, 17)
+    assert.equal(f.git(['config', 'hook.repo-test-cleanup.event'], 1).stdout, '')
+    assert.equal(f.init({ SECURITY_STATUS: '23' }).status, 23)
+    assert.equal(f.git(['config', 'hook.repo-security.event'], 1).stdout, '')
+    assert.equal(f.git(['config', 'hook.repo-test-cleanup.command']).stdout.trim(), "'/old/node' scripts/git-hooks.mjs pre-push || :")
+    assert.equal(f.git(['config', 'hook.repo-test-cleanup.event'], 1).stdout, '')
+    for (let i = 0; i < 2; i++) {
+      const result = f.init(); assert.equal(result.status, 0, result.stderr)
+      for (const [event, name] of [['pre-commit', 'repo-security'], ['pre-push', 'repo-test-cleanup']] as const) {
+        assert.equal(f.git(['hook', 'list', '-z', event]).stdout.split('\0').filter(item => item === name).length, 1)
+      }
+    }
+    assert.equal(f.git(['config', 'core.hooksPath']).stdout.trim(), 'mine')
+    assert.ok(readFileSync(f.marker, 'utf8').startsWith(join(f.root, '.tmp/init/')))
+    assert.deepEqual(readdirSync(join(f.root, '.tmp/init')), [])
+    const outside = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'hook.repo-security.event', GIT_CONFIG_VALUE_0: 'pre-commit' }
+    assert.match(f.init(outside).stderr, /outside local configuration/)
+    f.git(['config', 'hook.pre-commit.enabled', 'false'])
+    assert.match(f.init().stderr, /is disabled/)
+    f.git(['config', '--unset', 'hook.pre-commit.enabled'])
+    f.git(['config', 'hook.repo-security.command', 'custom'])
+    assert.notEqual(f.init().status, 0)
+    assert.equal(f.git(['config', 'hook.repo-security.command']).stdout.trim(), 'custom')
   } finally { removeDir(f.root) }
 })
 

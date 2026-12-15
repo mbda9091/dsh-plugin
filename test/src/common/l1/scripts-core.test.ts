@@ -6,8 +6,8 @@ import { profileDir, profileName, readProfileManifest, resolveInstallMode } from
 import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
 import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/core/json.js"
 import { compare, discoverPlugins } from "../../../../scripts/.build/core/plugins.js"
-import { collectTests } from '../../../.runtime/runner/quick.js'
-import { repoTestFiles } from '../../../.runtime/runner/repo-quick.js'
+import { collectTests } from '../../../../test/.runtime/runner/quick.js'
+import { repoTestFiles } from '../../../../test/.runtime/runner/repo-quick.js'
 import { discover } from '../l2/discovery.js'
 import {
   formatPluginTarget,
