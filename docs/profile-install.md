@@ -1,10 +1,12 @@
 # 将当前插件安装到已有 profile
 
-日常 DSH 的启动、停止和 profile 创建由用户负责。本命令仅支持本机 macOS/Windows/Linux Web，不适配 Desktop。用插件目录名选择单个插件，不要填包名或磁盘路径。
+日常 DSH 的启动、停止、profile 创建和安装由用户负责。严格安装仅支持本机 macOS/Linux Web，不适配 Desktop。用插件目录名选择单个插件，不要填包名或磁盘路径。
 
-先准备普通 Node 26.15.0、仓库声明的 pnpm 和冻结 workspace 依赖，并由用户创建目标 profile。无需 config init 或命名目标配置。从仓库根目录执行：
+先按[环境输入](configuration-v2.md)初始化仓库并准备测试浏览器。已有匹配的通过报告时不必重验。以下命令在仓库根目录执行：
 
 ```sh
+node scripts/dev.mjs test real notify-web
+# 真实验证在独立环境结束，不安装到日常 profile。以下是用户主动操作：
 node scripts/install.mjs notify-web --profile custom-web --dry-run
 node scripts/install.mjs notify-web --profile custom-web
 node scripts/install.mjs status --profile custom-web
@@ -16,11 +18,15 @@ node scripts/install.mjs notify-web --profile custom-web --dsh-cli /path/to/dsh/
 
 profile 必填；默认解析当前 Node 全局环境中的外部 DSH，home 使用 `DSH_HOME` 或 `~/.dsh`，`--platform` 默认当前系统。固定 Web，不接受 `--surface` 或 `--target`。找不到唯一宿主时提示显式 `--dsh-cli`；不回退到 workspace 开发 DSH。pnpm 默认自动识别 npm/Corepack 安装，可用 `--pnpm-script` 覆盖；工具未准备好或版本不匹配则报错。
 
-安装（含 `--dry-run`）先检查目标 DSH 版本，要求与仓库根 `package.json` 中 `@deepseek-ai/dsh` 的精确版本一致（当前 `0.3.0-rc.2`）；不匹配或无法读取版本时，在安装包和写入配置前停止。安装不要求功能验收记录，也不声明功能已验收。
+## 预览和实装共用预检
 
-`--dry-run` 只预览目标、所选插件和配置计划，不构建插件、不打包、不写目标。正式安装按选中范围请求安装包：Wireit 可跳过或恢复构建和候选包，仓库核对发布记录与实际字节后输出 `reused` 或 `published` 清单。`--rebuild` 强制重建所选插件并重新打包，不能绕过同名同版本交付内容不得变化的检查。损坏的正式包不会自动用缓存覆盖。
+1. 目标须是已有 Web profile，外部 DSH 精确匹配仓库声明（当前 `0.3.0-rc.2`），插件支持当前平台。
+2. 按当前包名、版本和 SHA-256 找到同平台、同 DSH 最近登记的真实验收。核对 v3 报告、报告指向的正式清单及包字节。相同包跨批次共享最近登记；新一次登记后失败、中断或缺报告，不能回退旧成功。
+3. 批量安装先核完全部所选包。拒绝和预览均不写目标或归档。实装会重新核对，不沿用预览授权。两者都不构建、打包或代跑验收。缺少通过报告时运行 `node scripts/dev.mjs test real ID`；同名同版本内容变化须先升版。
 
 清单和所选 tarball 默认归档到 `~/.local/share/dsh-plugin/releases`；可用 `--archive-root <绝对路径>` 指定独立持久目录。安装从外部归档取包，仍被 profile 引用的包不得随意删除。安装报告位于 `dist/consumption/run-*/report.json`，外部收据位于归档目录的同级 `receipts/`。失败可能已经安装部分包，不自动卸载或回滚。
+
+## 加载默认配置
 
 默认配置位于：
 
@@ -34,7 +40,7 @@ profile 必填；默认解析当前 Node 全局环境中的外部 DSH，home 使
 
 该子目录不会被 DSH 自动扫描。用户可在自己的 Web 启动命令中传 `--patch <配置绝对路径>`；显式 patch 的优先级高于 profile/home 配置，config 为整段替换，请自行决定加载顺序。安装不申请通知权限、不重启宿主，也不声称功能已验收。
 
-指定旧批次进行[固定包验收](../test/README.md)属于内部测试，不是用户安装步骤。外部安装不接收 `--manifest`；`status --manifest <清单>` 可用于比对安装文件。旧 stable-install 入口已移除。
+`status` 只读查询，不构建、安装或授予安装许可。安装不会用用户指定的旧清单绕过[验收规则](../test/README.md)。
 
 自有包名前缀改为 `@mbda9091/`。命令不检查或清理旧 `@local/` 包、bundle 和个人引用，由用户手动处理；开发环境也不因旧 scope 拦截初始化。
 

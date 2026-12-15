@@ -1,0 +1,75 @@
+[
+  {
+    "plugin": "notify-web",
+    "fixtures": [
+      "test/fixtures/common/web-hello"
+    ],
+    "entry": "test/src/plugins/notify-web/l5/web-l5.ts",
+    "checks": [
+      "notification-reopen-continues",
+      "slot-interaction-theme-locale-reload",
+      "question-real-tool-sse",
+      "question-ptc-received-sse",
+      "question-leader-handover",
+      "legacy-question-identity-three-tabs",
+      "completion-goal",
+      "completion-subagents",
+      "mainview-completion-retract",
+      "approval-live-service",
+      "question-hide-cross-page",
+      "notification-en",
+      "notification-zh",
+      "notification-denied"
+    ]
+  },
+  {
+    "plugin": "codex-login",
+    "fixtures": [],
+    "entry": "test/src/plugins/codex-login/l5/login.mjs",
+    "checks": [
+      "native-flow-status-and-authentication",
+      "native-keyless-route-saved-through-model-settings",
+      "native-slot-light-dark-en-zh",
+      "synthetic-select-text-device-code-sign-out-and-sensitive-cleanup",
+      "synthetic-old-host-begin-response-rejected",
+      "reload-single-panel-native-credentials-unchanged"
+    ]
+  },
+  {
+    "plugin": "codex-login",
+    "fixtures": [
+      "test/fixtures/common/web-ui-support"
+    ],
+    "entry": "test/src/plugins/codex-login/l5/quota-entry.mjs",
+    "checks": [
+      "composer-quota-silent-loading-and-error-recovery",
+      "composer-quota-retains-last-state-while-reloading",
+      "composer-quota-native-selection-and-trigger-only",
+      "composer-quota-light-dark-locales-and-narrow",
+      "composer-quota-stale-signout-and-other-provider-cleanup",
+      "composer-model-badge-tones-light-dark"
+    ]
+  },
+  {
+    "plugin": "compaction-count",
+    "fixtures": [
+      "test/fixtures/plugins/compaction-count/contract"
+    ],
+    "entry": "test/src/plugins/compaction-count/l5/browser.ts",
+    "checks": [
+      "status-bar-hidden-no-session",
+      "manual-compact-count-and-events",
+      "automatic-pressure-count-and-events",
+      "insufficient-history-keeps-zero",
+      "summary-failure-keeps-zero",
+      "fork-child-inherits-one",
+      "fork-child-independent-to-two",
+      "fork-parent-retains-two",
+      "session-switch-zero-and-refresh",
+      "status-bar-order-and-host-controls",
+      "status-bar-en-zh",
+      "status-bar-light-dark",
+      "status-bar-narrow-390"
+    ]
+  }
+]

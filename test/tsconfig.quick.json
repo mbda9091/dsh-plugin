@@ -1,5 +1,0 @@
-{
-  "extends": "./tsconfig.runtime.json",
-  "include": [],
-  "files": ["src/runner/plugin-quick.ts"]
-}

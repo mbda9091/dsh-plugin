@@ -249,6 +249,7 @@ async function openFollower(context: BrowserContext, sessionId?: string): Promis
 async function runActiveViewFocus(): Promise<Record<string, unknown>> {
   const focusBrowser = await chromium.launch({
     headless: true,
+    env: { ...process.env, TMPDIR: '.' },
     ...(downloaded ? { channel: 'chromium' } : { executablePath }),
   })
   try {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it as test, mock } from 'node:test'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { acquireEnvironmentHost, assertEnvironmentHostEvidence, EnvironmentHostError, environmentHostCases, supportsSharedEnvironmentHost } from "../../../../scripts/.build/core/environment-host.js"
@@ -261,42 +261,6 @@ it('shared host: failed lock initialization reports an unreleased lock if unlink
     })
     assert.ok(existsSync(join(f.directory, 'host.lock')))
   } finally { writing.mock.restore(); unlinking.mock.restore(); syncBuiltinESMExports(); removeDir(f.root) }
-})
-
-it('shared host: the runner preserves failed preparation proof in its final report', async () => {
-  const f = fixture()
-  try {
-    cpSync(join(repoRoot, 'scripts/.build'), join(f.root, 'scripts/.build'), { recursive: true })
-    cpSync(join(repoRoot, 'test/.runtime/runner'), join(f.root, 'test/.runtime/runner'), { recursive: true })
-    cpSync(join(repoRoot, 'scripts/src'), join(f.root, 'scripts/src'), { recursive: true })
-    cpSync(join(repoRoot, 'test/contracts'), join(f.root, 'test/contracts'), { recursive: true })
-    for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json',
-      'test/src/runner/environment.ts', 'test/src/runner/environment-worker.ts', 'test/src/common/harness/environment.ts',
-      'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
-      f.write(path, readFileSync(join(repoRoot, path), 'utf8'))
-    }
-    f.write('package.json', JSON.stringify({ type: 'module', engines: { node: process.versions.node }, packageManager: 'pnpm@11.28.5' }))
-    f.write('node_modules/typescript/package.json', '{"version":"test-fixture"}')
-    f.write('node_modules/typescript/bin/tsc', '')
-    // Only report orchestration is under test; no real host or acceptance is faked as passed.
-    f.write('test/.build-env/common/environment/real/proof.test.js', `
-      import {it} from 'node:test';import fs from 'node:fs';import path from 'node:path';
-      it('TGT-04 preparation failed',()=>{
-        fs.writeFileSync(path.join(process.env.DSH_ENV_TEST_RUN,'shared-host.json'),JSON.stringify({version:1,status:'failed',installCount:1,host:'known-host',error:'install failed fixture'}));
-        throw new Error('install failed fixture');
-      });
-    `)
-    f.write('entry.mjs', `import {runTestEnv} from './scripts/.build/commands/test-env.js';process.exitCode=await runTestEnv('real',false,${JSON.stringify(f.options.pnpmScript)},'TGT-04');`)
-    const result = await runToFilesAsync(process.execPath, [join(f.root, 'entry.mjs')], { cwd: f.root, timeoutMs: 10000,
-      stdoutPath: join(f.runDir, 'runner.out'), stderrPath: join(f.runDir, 'runner.err') })
-    assert.equal(result.status, 1)
-    const base = join(f.root, '.tmp/environment-tests'), run = readdirSync(base)[0]!
-    const report = JSON.parse(readFileSync(join(base, run, 'report.json'), 'utf8'))
-    assert.equal(report.status, 'failed')
-    assert.equal(report.sharedHost.installCount, 1)
-    assert.equal(report.sharedHost.host, 'known-host')
-    assert.equal(report.sharedHost.error, 'install failed fixture')
-  } finally { removeDir(f.root) }
 })
 
 for (const source of ['environment', 'configuration-file'] as const) {

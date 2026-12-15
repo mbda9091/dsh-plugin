@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it, mock } from 'node:test'
-import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import fs, { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { syncBuiltinESMExports } from 'node:module'
 import { finishWork, keepEnvironmentPaths, startWork, usesEnvironmentPaths, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
 import { cleanupEnvironmentTests } from '../../../../scripts/.build/commands/test-env-clean.js'
@@ -87,71 +87,22 @@ it('V3: refusing linked roots and swapped work directories also applies during f
   } finally { removeDir(f.root) }
 })
 
-it('test cleanup: a handled in-process L4 interruption cannot publish a normal environment finish', async () => {
+it('test cleanup: unconfirmed worker exit keeps both work and the parent lock', async () => {
   const f = fixture()
-  const write = (path: string, value: string) => { mkdirSync(dirname(join(f.root, path)), { recursive: true }); writeFileSync(join(f.root, path), value) }
   try {
-    cpSync(join(repoRoot, 'scripts/.build'), join(f.root, 'scripts/.build'), { recursive: true })
-    cpSync(join(repoRoot, 'test/.runtime'), join(f.root, 'test/.runtime'), { recursive: true })
-    cpSync(join(repoRoot, 'test/contracts'), join(f.root, 'test/contracts'), { recursive: true })
-    cpSync(join(repoRoot, 'scripts/src'), join(f.root, 'scripts/src'), { recursive: true })
-    for (const path of ['scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/tsconfig.json', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
-      'test/src/runner/environment.ts', 'test/src/runner/environment-worker.ts',
-      'test/src/common/harness/environment.ts', 'test/src/common/harness/development.ts', 'test/src/common/harness/isolation.ts', 'profiles/web/cordis.dev.patch.yml']) {
-      write(path, readFileSync(join(repoRoot, path), 'utf8'))
-    }
-    write('package.json', readFileSync(join(repoRoot, 'package.json'), 'utf8'))
-    write('node_modules/typescript/package.json', '{"version":"fixture"}'); write('node_modules/typescript/bin/tsc', '')
-    mkdirSync(join(f.root, 'node_modules/@deepseek-ai'), { recursive: true })
-    symlinkSync(join(repoRoot, 'node_modules/@deepseek-ai/dsh'), join(f.root, 'node_modules/@deepseek-ai/dsh'), process.platform === 'win32' ? 'junction' : 'dir')
-    write('test/.build-env/common/environment/fast/interrupt.test.js', `
-      import {it} from 'node:test';import fs from 'node:fs';import path from 'node:path';import assert from 'node:assert/strict';
-      import {runIsolatedTest} from '../../../../.runtime/common/harness/test-run.js';
-      import {loadCommandContext} from '../../../../../scripts/.build/core/command-context.js';
-      it('CFG-01 handled interruption',async()=>{
-        const run=process.env.DSH_ENV_TEST_RUN;
-        assert.equal(process.ppid,Number(process.env.FIXTURE_PARENT));
-        assert.equal(process.env.DSH_HOME,path.join(run,'worker-home'));
-        assert.equal(process.env.DSH_PROFILE,'web');
-        assert.equal(process.env.DSH_PROFILE_DIR,path.join(run,'worker-home','profiles','web'));
-        assert.equal(process.env.DSH_WEB_URL,undefined);
-        assert.equal(process.env.DSH_ENV_TEST_BROWSER_PATH,undefined);
-        assert.equal(process.env.DSH_ENV_TEST_KEEP,'0');
-        assert.equal(process.env.DSH_ENV_TEST_ONLY,'CFG-01');
-        assert.equal(process.env.DSH_ENV_TEST_PNPM,undefined);
-        assert.equal(process.env.FIXTURE_SETTING,'shared');
-        assert.ok(fs.existsSync(path.join(process.cwd(),'.tmp/test-work.lock')));
-        const home=path.join(run,'repo 中文 space-signal/.formal-home');fs.mkdirSync(home,{recursive:true});
-        await runIsolatedTest('l4',loadCommandContext({},process.cwd(),process.env,'test'),{keep:false,timeoutMs:5000},async c=>{process.emit('SIGINT');c.signal.throwIfAborted()});
-        fs.writeFileSync(path.join(run,'CFG-01.json'),JSON.stringify({id:'CFG-01',passed:false,cleanup:'retained failure'}));
-        throw new Error('handled interruption fixture');
-      });`)
-    write('entry.mjs', `import {runTestEnv} from './scripts/.build/commands/test-env.js';import assert from 'node:assert/strict';
-      Object.assign(process.env,{FIXTURE_PARENT:String(process.pid),FIXTURE_SETTING:'shared',DSH_HOME:'fake-home',DSH_WEB_URL:'fake-url',
-        DSH_PROFILE:'personal',DSH_ENV_TEST_RUN:'stale',DSH_ENV_TEST_KEEP:'1',DSH_ENV_TEST_BROWSER_PATH:'stale',DSH_ENV_TEST_PNPM:'stale'});
-      const before={...process.env};
-      const monitor=setInterval(()=>assert.deepEqual({...process.env},before),5);
-      try {process.exitCode=await runTestEnv('fast',false,undefined,'CFG-01');assert.deepEqual({...process.env},before)}
-      finally {clearInterval(monitor)}`)
-    const result = await runToFilesAsync(process.execPath, [join(f.root, 'entry.mjs')], { cwd: f.root, timeoutMs: 15000,
+    const result = await runToFilesAsync(process.execPath, ['--input-type=module', '-e', `
+      import { noteUnconfirmedWorkerExit } from './scripts/.build/core/exec.js'
+      import { withTestWorkLock, finishWork } from './scripts/.build/core/test-storage.js'
+      const root = process.argv[1]
+      await withTestWorkLock(root, 'test', async () => {
+        noteUnconfirmedWorkerExit()
+        finishWork(root, 'one', 'passed')
+      })
+    `, f.root], { cwd: repoRoot, timeoutMs: 15000,
       stdoutPath: join(f.root, 'runner.out'), stderrPath: join(f.root, 'runner.err') })
     assert.equal(result.status, 1, result.stdout + result.stderr)
-    assert.match(result.stderr, /handled interruption fixture/)
-    assert.equal(existsSync(join(f.root, '.tmp/test-work.lock')), false)
-    const base = join(f.root, '.tmp/environment-tests'), name = readdirSync(base).find(name => name !== 'run-one')!
-    const record = JSON.parse(readFileSync(join(base, name, 'cleanup-state.json'), 'utf8'))
-    assert.equal(record.complete, false); assert.equal(record.status, 'failed')
-    const retained = await cleanupEnvironmentTests(f.root, true, Date.now() + 100 * FAILURE_RETENTION_MS)
-    assert.ok(!retained.items.some(item => item.path.startsWith(base)))
-    assert.ok(existsSync(join(base, name, 'repo 中文 space-signal/.formal-home')))
-
-    // Unlike a handled cancellation, a worker disappearing before its exit proof
-    // must not release the lock on behalf of possibly detached descendants.
-    write('test/.runtime/runner/environment-worker.js', 'process.exit(2)')
-    const crashed = await runToFilesAsync(process.execPath, [join(f.root, 'entry.mjs')], { cwd: f.root, timeoutMs: 15000,
-      stdoutPath: join(f.root, 'crash.out'), stderrPath: join(f.root, 'crash.err') })
-    assert.equal(crashed.status, 1, crashed.stdout + crashed.stderr)
-    assert.match(crashed.stderr, /exit unconfirmed; lock retained/)
+    assert.match(result.stderr, /exit unconfirmed; lock retained/)
+    assert.ok(existsSync(f.home))
     assert.equal((await cleanupEnvironmentTests(f.root, true)).status, 'skipped')
   } finally { removeDir(f.root) }
 })

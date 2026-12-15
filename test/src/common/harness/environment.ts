@@ -3,18 +3,10 @@ import assert from 'node:assert/strict'
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { repoRoot as sourceRoot } from '../../../../scripts/.build/core/repo.js'
-import { it as test } from 'node:test'
-import type { TestFn, TestOptions } from 'node:test'
 import { digest } from "../../../../scripts/.build/core/fs-safety.js"
 
 export { sourceRoot }
-/** node:test run() does not filter in-process registrations on Node 24. */
-export function environmentTest(name: string, optionsOrBody: TestOptions | TestFn, body?: TestFn): void {
-  const selected = process.env.DSH_ENV_TEST_ONLY?.split(',')
-  if (selected && !selected.includes(name.split(' ')[0]!)) return
-  if (typeof optionsOrBody === 'function') test(name, optionsOrBody)
-  else test(name, optionsOrBody, body)
-}
+export { it as environmentTest } from 'node:test'
 export function snapshot(root: string): Record<string, string> {
   const result: Record<string, string> = {}
   function visit(path: string, key: string): void {
@@ -27,28 +19,18 @@ export function snapshot(root: string): Record<string, string> {
   return result
 }
 
-export async function environmentCase(id: string, body: (f: ReturnType<typeof fixture>) => void | Promise<void>, captureWorkspace = true): Promise<void> {
+export async function environmentCase(id: string, body: (f: ReturnType<typeof fixture>) => void | Promise<void>): Promise<void> {
   const base = process.env.DSH_ENV_TEST_RUN
-  assert.ok(base, 'use test-env runner')
-  const f = fixture(base)
-  const before = snapshot(f.root)
-  let after: Record<string, string> | undefined
-  let passed = false
-  let cleanup = 'retained failure'
-  try {
-    await body(f)
-    assert.deepEqual(snapshot(f.personal), f.personalBefore)
-    after = captureWorkspace ? snapshot(f.root) : { scope: 'real suite: dependency trees omitted; assertions and command evidence recorded separately' }
-    if (process.env.DSH_ENV_TEST_KEEP !== '1') { rmSync(f.root, { recursive: true }); cleanup = 'removed owned fixture (links not followed)' }
-    else cleanup = 'retained --keep'
-    passed = true
-  } finally {
-    writeFileSync(join(base, `${id}.json`), JSON.stringify({ id, passed, cleanup, fixture: f.root, personalSentinelsUnchanged: passed, before, after }, null, 2))
-  }
+  assert.ok(base, 'missing verification work directory')
+  const f = fixture(base, id)
+  await body(f)
+  assert.deepEqual(snapshot(f.personal), f.personalBefore)
+  rmSync(f.root, { recursive: true }) // Failed cases stay under this run's work/.
 }
 
-export function fixture(base: string) {
-  const root = mkdtempSync(join(base, 'repo 中文 space-'))
+export function fixture(base: string, id = 'repo') {
+  assert.match(id, /^[\w-]+$/)
+  const root = mkdtempSync(join(base, `${id} 中文 space-`))
   // Test-owned legacy locations, never configuration inputs for current commands.
   const paths = { local: join(root, 'scripts/config/local.json'), patch: join(root, 'profiles/web/cordis.patch.yml') }
   mkdirSync(dirname(paths.local), { recursive: true })

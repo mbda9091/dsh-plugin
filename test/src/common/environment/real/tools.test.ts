@@ -70,10 +70,8 @@ it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TO
     }});
   `)
   env.NODE_OPTIONS = `--require ${JSON.stringify(hook)}`
-  const evidence: { label: string; status: number | null }[] = []
   const run = (label: string, command: string, args: string[], cwd = clean, timeoutMs = 300_000) => {
     const result = runToFiles(command, args, { cwd, env, timeoutMs, stdoutPath: join(f.root, `${label}.out`), stderrPath: join(f.root, `${label}.err`) })
-    evidence.push({ label, status: result.status })
     assert.equal(result.status, 0, `${label}: ${result.stderr}\n${result.stdout}`)
     return result.stdout
   }
@@ -107,7 +105,6 @@ it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TO
   const tgz = join(artifacts, `${manifest.name.slice(1).replace('/', '-')}-${manifest.version}.tgz`)
   // Windows' system tar can corrupt Unicode paths through its locale encoding.
   const files = [...readPackage(readFileSync(tgz)).files.keys()].map(file => `package/${file}`)
-  evidence.push({ label: 'tar-content', status: 0 })
   assert.ok(files.includes('package/lib/index.js')); assert.ok(files.includes('package/lib/client.js'))
   for (const file of files) assert.doesNotMatch(file, /node_modules|\.local\/|local\.json|\.credentials|node\.exe|dsh\/lib\/bin/)
   const records = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { node: string; entry: string })
@@ -115,5 +112,4 @@ it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TO
   assert.ok(records.some(record => record.entry === host.source))
   assert.ok(records.some(record => record.entry === pnpm))
   assert.ok(records.some(record => /typescript[/\\]bin[/\\]tsc$/.test(record.entry)))
-  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'TOOL-04-details.json'), JSON.stringify({ coverage: ['TOOL-03 real', 'TOOL-04', 'TOOL-05 real'], node: process.execPath, dsh: host.version, pnpm: '11.28.5', evidence, files, internalPnpmRecords: internalRecords, nodeRecords: records }, null, 2))
-}, false))
+}))

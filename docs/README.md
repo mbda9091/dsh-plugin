@@ -4,7 +4,7 @@
 
 ## 当前使用与约定
 
-- [环境输入](configuration-v2.md)、[指定 profile 安装](profile-install.md)、[开发与测试 Web](../profiles/web/README.md)：操作指南，按当前实现维护。
+- [初始化与安全扫描](repo-security.md)、[环境输入](configuration-v2.md)、[开发 Web](../profiles/web/README.md)、[测试指南](../test/README.md)、[指定 profile 安装](profile-install.md)：操作指南，按当前实现维护。
 - [插件概念](dsh-concepts.md)、[适用场景](plugin-targets.md)：机制与约定；文中注明的旧宿主版本是原调研基线，未因此宣称新版本全部重新核验。
 - [方案模板](plan-template.md)、[归档索引](archive/README.md)：按轮次填写与归档，保留真实 commit 和证据边界。
 - 各插件与共享包 README：用途、配置、安装及限制；生成的 [CATALOG](../CATALOG.md) 不手工修改。

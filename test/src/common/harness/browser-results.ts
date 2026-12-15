@@ -14,7 +14,9 @@ export async function runBrowser(owner: string, body: (browser: Browser, checks:
   const checks: string[] = []
   const engine = process.env.DSH_E2E_BROWSER === 'firefox' ? firefox : chromium
   const start = Date.now()
-  const browser = await engine.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined, timeout: Math.min(30_000, timeout) })
+  // Browser subprocess cwd is this run's work. Avoid the Unix socket path limit on long checkouts.
+  const browser = await engine.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined,
+    env: { ...process.env, TMPDIR: '.' }, timeout: Math.min(30_000, timeout) })
   let timer: NodeJS.Timeout | undefined
   try {
     await Promise.race([body(browser, checks), new Promise<never>((_, reject) => {

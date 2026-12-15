@@ -6,8 +6,6 @@ import { profileDir, profileName, readProfileManifest, resolveInstallMode } from
 import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
 import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/core/json.js"
 import { compare, discoverPlugins } from "../../../../scripts/.build/core/plugins.js"
-import { collectTests } from '../../../../test/.runtime/runner/quick.js'
-import { repoTestFiles } from '../../../../test/.runtime/runner/repo-quick.js'
 import { discover } from '../l2/discovery.js'
 import {
   formatPluginTarget,
@@ -245,33 +243,6 @@ describe('L1 scripts/core: profile paths and install modes', () => {
 })
 
 describe('L1 scripts/core: plugin discovery basics', () => {
-  it('includes repository contracts without selecting plugin builds or plugin business tests', () => {
-    const files = repoTestFiles(repoRoot)
-    assert.ok(files.includes('test/src/common/l1/tool-probe.test.ts'))
-    assert.ok(files.includes('test/src/common/l2/repository.test.ts'))
-    assert.ok(files.includes('test/src/common/l3/profile-install.test.ts'))
-    assert.ok(files.every(file => /^test\/src\/common\/l[123]\//.test(file)))
-    assert.ok(!files.some(file => /\/(plugin-target-guard|contracts|l4-retention|target-environment)\.test\.ts$/.test(file)))
-  })
-
-  it('selects layers across common and plugin tests without including environment, browser or archived tests', () => {
-    const root = makeTempDir('test-discovery')
-    try {
-      const files = ['common/l1/a.test.js', 'common/l2/contract.test.js', 'common/l3/tool.test.js',
-        'plugins/notify-web/l1/notify.test.js', 'plugins/role-agent/l3/role.test.js',
-        'common/environment/fast/env.test.js', 'plugins/notify-web/l5/browser.test.js',
-        'archive-plugins/old/l1/old.test.js']
-      for (const file of files) {
-        mkdirSync(join(root, file, '..'), { recursive: true })
-        writeFileSync(join(root, file), '')
-      }
-      assert.deepEqual(collectTests(root, ['l1']).map(file => file.slice(root.length + 1).replaceAll('\\', '/')),
-        ['common/l1/a.test.js', 'plugins/notify-web/l1/notify.test.js'])
-      assert.equal(collectTests(root, ['l1', 'l2', 'l3']).length, 5)
-      assert.deepEqual(collectTests(join(root, 'missing'), ['l1']), [])
-    } finally { removeDir(root) }
-  })
-
   it('only treats dsh.bundle packages as plugins', () => {
     const repo = makeTempDir('discovery')
     try {

@@ -39,33 +39,42 @@ export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
   const runtime = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'test/.runtime/common/harness', `${name}.js`)).href)
   const mod = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/core', `${name}.js`)).href)
   writeFileSync(script, `
-    import fs from 'node:fs'; import {join} from 'node:path';
-    import {loadCommandContext} from ${mod('command-context')};
-    import {runIsolatedTest} from ${runtime('test-run')};
+    import fs from 'node:fs'; import {dirname,join} from 'node:path';
+    import {loadCommandContext,configuredDsh} from ${mod('command-context')};
+    import {startWork,finishWork} from ${mod('test-storage')};
     import {childEnv,ensurePnpmShim,initProfile,runDsh,serveAndCheck} from ${runtime('web')};
     import {runToFilesAsync,sleep} from ${mod('exec')};
-    const [root,id,mode]=process.argv.slice(2), settings=loadCommandContext({},root,process.env,'test');
-    process.exitCode=await runIsolatedTest('iso',settings,{keep:mode==='keep',timeoutMs:60000},async c=>{
-      await c.step('init',async()=>{ensurePnpmShim(c);await initProfile(c,'init',c.home);return 'initialized'});
+    const [root,id,mode]=process.argv.slice(2), runDir=startWork(root,id), home=join(runDir,'home');
+    const settings={...loadCommandContext({},root,process.env,'test'),workDir:runDir};
+    const control=new AbortController(), {signal}=control;
+    process.once('SIGINT',()=>control.abort()); process.once('SIGTERM',()=>control.abort());
+    const c={settings,runner:configuredDsh(settings,true),runDir,home,logDir:runDir,signal,options:{timeoutMs:60000}};
+    const result={ok:false,runDir:dirname(runDir),home};
+    try {
+      fs.mkdirSync(home);ensurePnpmShim(c);await initProfile(c,'init',home);
       const env=childEnv(c,c.home);
-      if(mode==='probe') await c.step('pnpm-config',async()=>{
-        const result=await runToFilesAsync(process.execPath,[settings.config.tools.pnpmScript,'store','path'],{cwd:c.runDir,env,timeoutMs:30000,stdoutPath:join(c.logDir,'store.out'),stderrPath:join(c.logDir,'store.err')});
-        if(result.status!==0||!result.stdout.trim().startsWith(env.pnpm_config_store_dir))throw new Error('pnpm ignored shared store: '+result.stdout+result.stderr);
+      if(mode==='probe') {
+        const store=await runToFilesAsync(process.execPath,[settings.config.tools.pnpmScript,'store','path'],{cwd:c.runDir,env,timeoutMs:30000,stdoutPath:join(c.logDir,'store.out'),stderrPath:join(c.logDir,'store.err')});
+        if(store.status!==0||!store.stdout.trim().startsWith(env.pnpm_config_store_dir))throw new Error('pnpm ignored shared store: '+store.stdout+store.stderr);
         const config=await runToFilesAsync(process.execPath,[settings.config.tools.pnpmScript,'config','get','network-concurrency'],{cwd:c.runDir,env,timeoutMs:30000,stdoutPath:join(c.logDir,'config.out'),stderrPath:join(c.logDir,'config.err')});
         if(config.status!==0||config.stdout.trim()!=='7')throw new Error('pnpm ignored shared system configuration');
-        return 'real pnpm uses shared store and system config';
-      });
+        result.pnpmChecked=true;
+      }
       fs.writeFileSync(join(root,id+'.env.json'),JSON.stringify({home:env.DSH_HOME,profile:env.DSH_PROFILE_DIR,store:env.pnpm_config_store_dir,userconfig:env.npm_config_userconfig,globalconfig:env.npm_config_globalconfig,config:env.XDG_CONFIG_HOME,patch:env.DSH_PATCH,web:env.DSH_WEB_URL}));
-      if(mode==='install-fail') await c.step('install',()=>runDsh(c,'install',['plugin','--profile','web','add',join(root,'missing-package.tgz')],c.home).then(()=>''));
+      if(mode==='install-fail') await runDsh(c,'install',['plugin','--profile','web','add',join(root,'missing-package.tgz')],home);
       if(mode==='start-fail') c.runner.build=()=>[c.runner.source,'web','--host','not-a-real-host.invalid'];
-      await c.step('serve',()=>serveAndCheck(mode==='timeout'?{...c,options:{timeoutMs:1}}:c,'server',async url=>{
+      await serveAndCheck(mode==='timeout'?{...c,options:{timeoutMs:1}}:c,'server',async url=>{
         fs.writeFileSync(join(root,id+'.ready'),JSON.stringify({runDir:c.runDir,home:c.home,url:url.replace(/\\?.*$/,''),pid:process.pid}));
         if(mode==='interrupt') {process.emit('SIGINT'); c.signal.throwIfAborted()}
         if(mode==='hold') while(!fs.existsSync(join(root,id+'.release'))){c.signal.throwIfAborted();await sleep(50)}
         if(mode==='check-fail') throw new Error('fake http://localhost/?token=FAKE_TOKEN Bearer FAKE_BEARER');
         return 'HTTP ready';
-      }));
-    },report=>fs.writeFileSync(join(root,id+'.report.json'),JSON.stringify(report)));
+      });
+      result.ok=true;
+    } catch(error) {result.error=String(error);process.exitCode=1}
+    result.cleanup=signal.aborted?'interrupted':result.ok?'passed':'failed';
+    finishWork(root,id,result.cleanup);
+    fs.writeFileSync(join(root,id+'.report.json'),JSON.stringify(result));
   `)
   return { script, env, development, shared }
 }

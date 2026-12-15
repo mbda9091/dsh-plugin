@@ -22,7 +22,7 @@ node scripts/dev.mjs dev-web --no-open
 | 用途 | 端口 | 数据目录 |
 |---|---|---|
 | 开发预览（`dev-web`） | 默认随机空闲端口 | `.local/dsh-dev/home`，停止后保留 |
-| 自动化测试（L4/L5） | 每次通过 `--port 0` 由系统分配空闲端口 | `.tmp/<suite>/run-*/dsh-home`，一次性独立数据 |
+| 真实验证 | 每次通过 `--port 0` 由系统分配空闲端口 | `.tmp/tests/<run>/work/home`，一次性独立数据 |
 
 另一个终端可运行：
 

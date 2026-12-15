@@ -60,7 +60,6 @@ it('TGT-04 independent real Node host receives accepted bytes with only selected
   const spec = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).dependencies[pkg.name]
   assert.equal(resolve(directory, spec.slice(5)), pkg.archive)
   checkDeliveryLock(directory, pkg.name, pkg.archive!)
-  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'TGT-04-details.json'), JSON.stringify({ delivery, separateCli: t.harness.runner.source, selectedProfileOnly: true, hostUnchanged: true, developmentUnchanged: true, explicitTestStart: true }, null, 2))
 }))
 
 it('TGT-05-real real add overwrites link and old tarball and update removes residual source resolution', { timeout: 600000 }, t => sharedEnvironmentCase('TGT-05-real', t.signal, async f => {
@@ -76,7 +75,7 @@ it('TGT-05-real real add overwrites link and old tarball and update removes resi
   // Repeat against an existing tarball spec, retaining the exact accepted bytes.
   assert.equal(await runProfileInstall(installOptions(t.root), t.context, p => { report = p }), 0)
   assert.deepEqual(snapshot(source), before)
-  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'TGT-05-real-details.json'), JSON.stringify(deliveryReport(report), null, 2))
+  assert.equal(deliveryReport(report).status, 'installed')
 }))
 
 it('TGT-06-real real first package survives an injected second-consumer failure with no rollback or restart', { timeout: 600000 }, t => sharedEnvironmentCase('TGT-06-real', t.signal, async f => {
@@ -92,5 +91,4 @@ it('TGT-06-real real first package survives an injected second-consumer failure 
   assert.equal(delivery.packages[0]!.bundle, 'registered'); assert.equal(delivery.packages[0]!.loaded, 'unconfirmed')
   assert.ok(existsSync(delivery.packages[0]!.actual!))
   assert.ok(delivery.packages.every(p => p.capability === 'unverified'))
-  writeFileSync(join(process.env.DSH_ENV_TEST_RUN!, 'TGT-06-real-details.json'), JSON.stringify(delivery, null, 2))
 }))

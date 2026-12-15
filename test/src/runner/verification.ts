@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { prepareArtifacts } from '../../../scripts/.build/commands/pack.js'
@@ -19,7 +18,7 @@ import { UnconfirmedTestExit } from '../common/harness/failure.js'
 import { childEnv, initProfile, runDsh, serveAndCheck } from '../common/harness/web.js'
 import { prepareHost, readyHost, checkLoad, checkHost } from './host.js'
 import { runNodeTests } from './node-tests.js'
-import { browserSource, runUnits } from './units.js'
+import { runUnits } from './units.js'
 
 function diagnostic(error: unknown) { return redactLaunchTokens(String(error)).slice(0, 1500) }
 
@@ -105,8 +104,8 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
     // Exercise the empty session before any other browser has created a session.
     const suites = scope.real.flatMap(browserSuites).sort((a, b) => Number(b.plugin === 'compaction-count') - Number(a.plugin === 'compaction-count'))
     for (const suite of suites) {
-      const entry = suite.compileBrowser ? emitted(browserSource(suite.entry)) : join(set.root, suite.entry)
-      await browser(suite.plugin, entry, suite.fixture)
+      const entry = suite.entry.endsWith('.ts') ? emitted(suite.entry) : join(set.root, suite.entry)
+      await browser(suite.plugin, entry, suite.checks)
     }
     if (scope.all) await browser('repo', join(set.root, 'test/src/integration/l6/browser.mjs'), integrationChecks)
     return 'verified'
@@ -114,19 +113,10 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
   await step(checks, 'repo', 'verify-artifacts', async () => checkArtifactInstallations(context, set))
 }
 
-export async function runVerification(scope: Scope, settings: CommandContext): Promise<number> {
+export async function runVerification(run: string, report: Report, settings: CommandContext): Promise<number> {
   const { root } = settings
+  const { scope, checks } = report
   return withTestSession(root, async () => {
-    // Headless Chromium's full browser uses a Unix socket under TMPDIR.
-    // Keep this segment short; startWork reserves it exclusively.
-    const run = randomBytes(10).toString('hex'), checks = plannedChecks(scope)
-    if (process.platform !== 'linux' && process.platform !== 'darwin') throw new Error('verification requires Linux or macOS')
-    const report: Report = { version: 3, startedAt: new Date().toISOString(), finishedAt: '', node: process.version,
-      platform: process.platform === 'linux' ? 'linux' : 'mac', scope, checks, status: 'failed' }
-    if (!checks.length) {
-      report.status = 'not-applicable'; report.finishedAt = report.startedAt
-      console.log(`not-applicable (no affected checks): ${writeReport(root, run, report)}`); return 0
-    }
     const workDir = startWork(root, run), context = { ...settings, workDir }
     console.log(`verification ${run}: ${workDir}`)
     const controller = new AbortController(), { signal } = controller

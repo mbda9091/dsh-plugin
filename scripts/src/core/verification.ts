@@ -1,4 +1,6 @@
-import { readL5Suites } from './l5-contract.js'
+import { join } from 'node:path'
+import { readJson } from './json.js'
+import { repoRoot } from './repo.js'
 
 export type Scope = { all: boolean; repo: string[]; unit: string[]; real: string[] }
 export type Check = { owner: string; id: string; status: 'passed' | 'failed' | 'not-run'; error?: string }
@@ -11,7 +13,11 @@ export type Report = {
 }
 
 export const repoChecks = ['init', 'build', 'install', 'test', 'shared']
-export const browserSuites = (id: string) => Object.values(readL5Suites()).filter(s => s.plugin === id)
+type BrowserSuite = { plugin: string; fixtures: string[]; entry: string; checks: string[] }
+export function browserSuites(id: string) {
+  const suites = readJson(join(repoRoot, 'test/contracts/browser.json')) as BrowserSuite[]
+  return suites.filter(suite => suite.plugin === id)
+}
 export const hasBrowser = (id: string) => browserSuites(id).length > 0
 export const supportsReal = (id: string, client: boolean) => client ? hasBrowser(id) : id === 'role-agent'
 
@@ -38,8 +44,8 @@ export function plannedChecks(scope: Scope): Check[] {
     for (const owner of real) add(owner, 'load')
     for (const owner of real) add(owner, 'host')
     for (const owner of real) for (const suite of browserSuites(owner)) {
-      if (!suite.fixture.length) throw new Error(`empty browser checks for ${owner}`)
-      for (const id of suite.fixture) add(owner, id)
+      if (!suite.checks.length) throw new Error(`empty browser checks for ${owner}`)
+      for (const id of suite.checks) add(owner, id)
     }
     if (all) for (const id of integrationChecks) add('repo', id)
     add('repo', 'verify-artifacts')

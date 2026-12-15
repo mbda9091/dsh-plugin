@@ -80,7 +80,7 @@ export async function runUnits(scope: Scope, checks: Check[], context: CommandCo
       if (selected.some(f => f.includes('/l2/contracts.'))) env.DSH_PNPM = configuredPnpm(context)
       const groups = publicRealGroups(scope)
       selected.push(...globSync('test/src/common/environment/real/**/*.test.ts', { cwd: root }).filter(f => groups.includes(commonGroup(f))))
-      for (const suite of scope.real.flatMap(browserSuites)) if (suite.compileBrowser) selected.push(browserSource(suite.entry))
+      for (const { entry } of scope.real.flatMap(browserSuites)) if (entry.endsWith('.ts')) selected.push(entry)
       emitted = compileSelected(context, selected, env)
       return
     }
@@ -96,5 +96,3 @@ export async function runUnits(scope: Scope, checks: Check[], context: CommandCo
   })
   return emitted
 }
-
-export const browserSource = (entry: string) => entry.replace('test/.runtime/', 'test/src/').replace(/\.js$/, '.ts')

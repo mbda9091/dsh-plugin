@@ -2,44 +2,16 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { it } from 'node:test'
-import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState, type ArtifactSet } from '../../../../scripts/.build/core/artifacts.js'
 import { digest } from '../../../../scripts/.build/core/fs-safety.js'
-import { plannedChecks, type Report, type Scope } from '../../../../scripts/.build/core/verification.js'
+import type { Scope } from '../../../../scripts/.build/core/verification.js'
 import { currentPackage, readVerifiedPackage, registerVerification, writeReport } from '../../../../scripts/.build/core/verification-store.js'
-import { packageFixture, tarball } from '../harness/artifacts.js'
+import { fixtureDsh as dsh, publish, pass } from '../harness/artifacts.js'
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 
-const dsh = '0.3.0-rc.2', id = 'codex-login', name = `@mbda9091/${id}`
+const id = 'codex-login', name = `@mbda9091/${id}`
 const single: Scope = { all: false, repo: [], unit: [id], real: [id] }
 const members = [id, 'compaction-count', 'notify-web', 'role-agent']
 const all: Scope = { all: true, repo: ['init', 'build', 'install', 'test', 'shared'], unit: members, real: members }
-
-function publish(root: string, scope: Scope, extra = ''): ArtifactSet {
-  const { batch, directory } = newBatch(root)
-  const packages = scope.real.map(plugin => {
-    const { manifest, files } = packageFixture()
-    if (plugin !== 'role-agent') {
-      Object.assign(manifest.dsh, { client: { platform: 'web' } })
-      Object.assign(manifest.exports, { './client': './lib/client.js' })
-      files['lib/client.js'] = 'void 0'
-    }
-    files['package.json'] = JSON.stringify(manifest)
-    for (const key in files) files[key] = files[key]!.replaceAll('alpha', plugin)
-    files['README.md'] += extra
-    const file = `${plugin}.tgz`
-    writeFileSync(join(directory, file), tarball(files))
-    return describeArtifact(join(directory, file), file)
-  })
-  const path = publishManifest(root, { version: 2, batch, packages, scope: scope.all ? 'all' : scope.real.join('+'),
-    source: sourceState(root), createdAt: new Date().toISOString(), fingerprint: {}, tools: { node: process.version, pnpm: '11.28.5', dsh } })
-  return loadArtifacts(root, path, false)
-}
-
-function pass(scope: Scope, artifact?: Report['artifact']): Report {
-  const now = new Date().toISOString()
-  return { version: 3, status: 'passed', startedAt: now, finishedAt: now, platform: 'linux', node: process.version, scope,
-    ...(artifact ? { dsh, artifact } : {}), checks: plannedChecks(scope).map(check => ({ ...check, status: 'passed' })) }
-}
 
 it('V13: a failed all run supersedes a single pass across batches; revalidating A restores only its own package', () => {
   const root = makeTempDir('report history')

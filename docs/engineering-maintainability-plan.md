@@ -1,6 +1,6 @@
 # 第二轮：工程维护轻量化——仓库流程剪枝
 
-> 2026-12-16（Asia/Shanghai）｜实施中，分批结果见 §6。代码基线 `e5dcb3ae6618817adb7a025c2bf323fcd234f90a`。完成：否。
+> 2026-12-16（Asia/Shanghai）｜四批已实施，Linux 结果见 §6，macOS 待验收。代码基线 `e5dcb3ae6618817adb7a025c2bf323fcd234f90a`。完成：否。
 
 **研发只包含初始化、开发和验证。验证结束即停止。日常安装是独立操作，只能由用户主动发起。** 本轮只考虑 Linux 和 macOS，不设计 Windows 兼容流程。
 
@@ -12,18 +12,18 @@
 |---|---|---|
 | 初始化 | 按[根包声明](../package.json)准备工具，执行 `pnpm install --frozen-lockfile`。`postinstall` 调用[钩子入口](../scripts/git-hooks.mjs)注册推送前清理，再[配置提交前安全扫描](../.security/setup.sh) | 安装会编译脚本、修改 Git 钩子配置并调用 uv。配置失败会使安装失败；清理、扫描本身分别在推送、提交时执行 |
 | 开发 | [`dev-install ID`](../scripts/src/commands/install.ts) 默认准备构建，初始化开发 profile，缺少有效链接才执行 add/update。[`dev-web`](../scripts/src/commands/web.ts) 单独启动 Web，等待服务就绪 | 首次调试不必再手动预构建。已有实例不能重复启动；停止服务后仍保留开发数据 |
-| 单插件快测 | [`test plugin ID`](../scripts/src/commands/test.ts) 准备目标构建或可复用快测任务，再执行相关用例或报告复用 | 当前快测含部分契约检查，不是纯单测；不要求启动 Web，但可能编译插件和测试代码 |
-| 真实验证 | [`test plugin ID --accept`](../scripts/src/commands/accept.ts) 选择范围、[准备固定包](../scripts/src/commands/pack.ts)，再做加载和适用的功能验证 | 成功通常已清理临时 home，仍保留日志、截图、trace 和报告。正式批次与清单另存于 `dist/` |
-| 仓库回归 | `test repo` 跑公共检查和快速环境用例，`--real` 扩至环境全套。[CI](../test/src/runner/ci.ts) 还跑类型检查、批次准备、全仓基础用例、源码加载、指定浏览器套件及可选组合验证 | 部分专项会另装宿主。它们不是单插件快测的前置条件 |
-| 日常安装 | [现有安装器](../scripts/src/commands/profile-install.ts#L40-L48)预览后可直接返回，实装时按需构建打包，经仓外归档安装；[直接安装](../scripts/src/commands/install-artifacts.ts#L109-L113)不要求验收报告 | 可能在安装时生成新包；安装成功不能说明这份包已通过真实验证 |
+| 单插件快测 | `test plugin ID`（基线 `scripts/src/commands/test.ts`） 准备目标构建或可复用快测任务，再执行相关用例或报告复用 | 当前快测含部分契约检查，不是纯单测；不要求启动 Web，但可能编译插件和测试代码 |
+| 真实验证 | `test plugin ID --accept`（基线 `scripts/src/commands/accept.ts`） 选择范围、[准备固定包](../scripts/src/commands/pack.ts)，再做加载和适用的功能验证 | 成功通常已清理临时 home，仍保留日志、截图、trace 和报告。正式批次与清单另存于 `dist/` |
+| 仓库回归 | `test repo` 跑公共检查和快速环境用例，`--real` 扩至环境全套。CI（基线 `test/src/runner/ci.ts`） 还跑类型检查、批次准备、全仓基础用例、源码加载、指定浏览器套件及可选组合验证 | 部分专项会另装宿主。它们不是单插件快测的前置条件 |
+| 日常安装 | [现有安装器](../scripts/src/commands/profile-install.ts#L40-L48)预览后可直接返回，实装时按需构建打包，经仓外归档安装；直接安装（基线 `scripts/src/commands/install-artifacts.ts`）不要求验收报告 | 可能在安装时生成新包；安装成功不能说明这份包已通过真实验证 |
 
 所有开发与安装命令都经过[启动器](../scripts/launch.mjs)：检查普通 Node、调用编译器，再加载命令。调用构建任务不等于每次都重新编译；复用包也不等于本次实测通过。
 
-临时目录目前不统一：[快测编译](../test/src/runner/node-tests.ts#L11)、[验收编译](../scripts/src/core/test-entry.ts#L65)和[浏览器编译](../test/src/runner/l5.ts#L47)写在 `test/` 下，[角色用例](../test/src/plugins/role-agent/l3/role-agent.test.ts#L21)及[安全扫描](../.security/scan.py#L143)使用系统临时目录。[测试辅助函数](../test/src/common/harness/tmp.ts#L5-L21)还依赖编译后目录深度反推仓库根，迁移输出时须一起改。
+临时目录目前不统一：[快测编译](../test/src/runner/node-tests.ts#L11)、[验收编译](../scripts/src/core/test-entry.ts#L65)和浏览器编译（基线 `test/src/runner/l5.ts`）写在 `test/` 下，[角色用例](../test/src/plugins/role-agent/l3/role-agent.test.ts#L21)及[安全扫描](../.security/scan.py#L143)使用系统临时目录。[测试辅助函数](../test/src/common/harness/tmp.ts#L5-L21)还依赖编译后目录深度反推仓库根，迁移输出时须一起改。
 
 ### 1.1 新旧流程对照：删什么、加什么、保留什么
 
-下表是**计划变更**，不是已经删除的功能。旧命令以[开发入口](../scripts/src/dev-cli.ts#L31-L36)、[根脚本](../package.json#L7-L27)和[当前工作流](../.github/workflows/tests.yml#L59-L66)为准。
+下表对应本轮已实施的变更。旧命令和下文退役路径以改造前基线为准；当前入口见[开发命令](../scripts/src/dev-cli.ts)及[工作流](../.github/workflows/tests.yml)。
 
 | 环节 | 移除或停止 | 新增或改用 | 保留 |
 |---|---|---|---|
@@ -89,7 +89,7 @@ link 指向本地插件目录。**重建**是更新目录里的产物，**重装
 
 #### 什么时候启动 DSH？
 
-**已决定废弃 L1–L6 分级，插件测试只分单元测试和 DSH 真实环境测试。** 不再按层级选择用例、安排执行顺序或汇报结果。现有命令和目录仍是旧实现，废弃分级不等于删除用例。
+**已决定废弃 L1–L6 分级，插件测试只分单元测试和 DSH 真实环境测试。** 不再按层级选择用例、安排执行顺序或汇报结果。保留部分目录名以免无关搬迁，命令和报告不按层级区分。
 
 判断标准：**单测是否足以证明这次改动的行为正确？** 这决定单测通过后是否还需要真实验证。现有契约用例也按这个标准逐项归类，不另设一级。
 
@@ -143,7 +143,7 @@ flowchart TD
 
 目标命令 `test real codex-login` 自动先跑单测，通过后再验证登录和额度，不需要先手动运行 `test unit codex-login`。真实验证使用 `dist/` 中的正式包，日常安装使用该包字节一致的仓外副本，不重新打包。测试 home 和运行现场在 `.tmp` 下隔离，不借用开发或日常 profile。
 
-当前[加载检查](../test/src/runner/l4.ts)和[浏览器测试](../test/src/runner/l5.ts)仍分别装包，后者还会先启动未装插件的 Web。上面是已确认的目标流程，尚未实施。
+当前加载检查（基线 `test/src/runner/l4.ts`）和浏览器测试（基线 `test/src/runner/l5.ts`）仍分别装包，后者还会先启动未装插件的 Web。上面是已确认的目标流程，尚未实施。
 
 ### 2.4 临时产物与清理：本次收尾和历史回收分开
 
@@ -323,12 +323,12 @@ sequenceDiagram
 ```
 
 - **目录传递**：入口从当前 checkout 定位根目录并一次性分配 §2.4 的工作目录，向下传绝对路径。子进程的 `TMPDIR`、`TMP`、`TEMP` 指向其中已创建的临时子目录，不改父进程环境。显式指定浏览器、编译器和测试辅助函数的输出位置，不按编译文件层级或 `cwd` 反推。创建和清理前校验实际路径；越界、链接重定向或不可写时停止并报错，不换位置重试。
-- **生命周期**：[验收执行器](../test/src/runner/verify-artifacts.ts)只创建一个运行上下文，复用[安装与内容核对](../test/src/common/harness/artifact-install.ts)和[Web 生命周期](../test/src/common/harness/web.ts)。目标包与辅助包按包名去重，各安装一次。嵌套步骤复用工作锁，固定包访问仍持批次锁。
+- **生命周期**：验收执行器（基线 `test/src/runner/verify-artifacts.ts`）只创建一个运行上下文，复用[安装与内容核对](../test/src/common/harness/artifact-install.ts)和[Web 生命周期](../test/src/common/harness/web.ts)。目标包与辅助包按包名去重，各安装一次。嵌套步骤复用工作锁，固定包访问仍持批次锁。
 - **统一生成测试配置**：每个辅助插件只有一处配置定义。执行器按 `Scope.real` 选取所需辅助包，在启动 DSH 前一次性写出测试 patch，放在本次 `work/` 内。各组检查不再分别写入或覆盖同一插件的配置，不引入通用合并器、冲突处理规则或新的命令行参数。
 - **角色测试示例**：仅当 `role-agent` 在 `Scope.real` 中时，才为[角色测试辅助插件](../test/fixtures/plugins/role-agent/contract/index.js#L88-L91)生成一条 `role-agent-contract` 配置：`{ auditProof: true, m5Proof: true, integrationProof: scope.all }`。单插件验证只启用能力检查所需的前两项；全仓验证再启用协作接口，仍使用同一个实例。此配置不写入开发或日常 profile。
 - **公共用例不嵌套整套验收**：[固定包用例](../test/src/common/environment/real/artifacts.test.ts)和[外部目标用例](../test/src/common/environment/real/targets.test.ts)中的同批正向检查改读本次运行结果；错摘要、错平台等反例用临时副本验证，不改正式批次。必须验证外部安装器时用专用测试包和临时目标，不为同一插件重复安装。按实际 `plugin add` 调用计数，不只统计外层命令。
-- **探针**：`prepare` 只声明所需辅助包和检查 ID，`check` 接收已就绪的上下文并返回结果。[角色能力探针](../test/src/plugins/role-agent/l4/capability.ts#L15-L33)和[组合检查](../test/src/runner/l6.ts#L39-L46)原先各自准备的启动配置移到执行器统一生成，探针不再自行装包或启服。保留 Host-only 能力契约。
-- **浏览器协议**：将[现有功能清单](../test/contracts/l5-suites.v2.json)迁移为唯一功能表，删除 `baseline`，保留 owner、入口、辅助包和安装后必测 ID。传入 `DSH_E2E_URL`、`DSH_E2E_ARTIFACTS`、`DSH_E2E_WORKSPACE`、`DSH_E2E_TIMEOUT_MS`，取消 `DSH_E2E_MODE`。子进程通过临时 `results.json` 直接传递 `Check[]`，不另写整体通过标志。非零退出、超时、缺文件或检查集合不符均失败。
+- **探针**：`prepare` 只声明所需辅助包和检查 ID，`check` 接收已就绪的上下文并返回结果。[角色能力探针](../test/src/plugins/role-agent/l4/capability.ts#L15-L33)和组合检查（基线 `test/src/runner/l6.ts`）原先各自准备的启动配置移到执行器统一生成，探针不再自行装包或启服。保留 Host-only 能力契约。
+- **浏览器协议**：将现有功能清单（基线 `test/contracts/l5-suites.v2.json`）迁移为唯一功能表，删除 `baseline`，保留 owner、入口、辅助包和安装后必测 ID。传入 `DSH_E2E_URL`、`DSH_E2E_ARTIFACTS`、`DSH_E2E_WORKSPACE`、`DSH_E2E_TIMEOUT_MS`，取消 `DSH_E2E_MODE`。子进程通过临时 `results.json` 直接传递 `Check[]`，不另写整体通过标志。非零退出、超时、缺文件或检查集合不符均失败。
 - **隔离状态，不重装**：每组浏览器检查新建上下文和会话。`codex-login` 先做[登录检查](../test/src/plugins/codex-login/l5/login.mjs)，确认路由缺失后配置路由；再做[额度检查](../test/src/plugins/codex-login/l5/quota-entry.mjs)，确认路由已启用。服务端配置不会随浏览器上下文清空。[组合用例](../test/src/integration/l6/browser.mjs#L100-L106)改为确认并使用已配置的路由，不再次添加；各组自行创建会话，不沿用上一组的当前会话。
 - **协作只测新增行为**：复用本次已通过的能力检查，不重复调用[组合用例中的角色能力接口](../test/src/integration/l6/browser.mjs#L152-L158)。保留新建普通与角色会话、检查工具隔离和跨插件界面行为的断言。前置能力缺失或失败即停止，不读历史结果补齐。
 
@@ -341,7 +341,7 @@ sequenceDiagram
 | 断言通过 → 收尾 | 核对结果，确认退出后只清本次临时数据，再原子写入终态报告。清理成功才能标 `passed` |
 | 退出、清理或写入异常 | 返回非零，只保留剩余数据。清理失败时尽可能写失败报告；清理完成后报告写入失败则打印脱敏错误、运行 ID 和可用路径，不承诺恢复已删现场，不恢复旧通过。退出不明时保锁，不按 PID 抢锁 |
 
-[运行器](../test/src/common/harness/test-run.ts)负责本次收尾，不在各阶段提前删现场。[历史回收器](../test/src/runner/cleanup.ts#L20-L46)改用 §2.4 的运行目录和[既有工作锁与归属记录](../scripts/src/core/test-storage.ts)，仅按已确认的结束时间和状态回收失败现场，不按文件修改时间、报告中的 `diagnostics` 或目录名猜测。清理成功后报告中的路径仅表示原现场位置。本次收尾清理出错则验证失败；推送清理失败仅告警。
+运行器（基线 `test/src/common/harness/test-run.ts`）负责本次收尾，不在各阶段提前删现场。[历史回收器](../test/src/runner/cleanup.ts#L20-L46)改用 §2.4 的运行目录和[既有工作锁与归属记录](../scripts/src/core/test-storage.ts)，仅按已确认的结束时间和状态回收失败现场，不按文件修改时间、报告中的 `diagnostics` 或目录名猜测。清理成功后报告中的路径仅表示原现场位置。本次收尾清理出错则验证失败；推送清理失败仅告警。
 
 认证场景不为补 trace 开启敏感录制，报告注明原因。不上传原始日志、trace 或凭据；托管 CI 现场只在执行机生命周期内可用。
 
@@ -359,7 +359,7 @@ sequenceDiagram
 
 ### 5.2 第二批：先打通范围选择和单测
 
-1. **迁移用例发现。** 从[现有快测](../test/src/runner/plugin-quick.ts)和[测试入口](../scripts/src/commands/test.ts)逐组核对原用例。无需启动 DSH 的插件检查归单测，依赖宿主的归真实验证，仓库流程归公共检查。对照新旧发现结果，除 §1.1 明确取消的场景外不得漏项。
+1. **迁移用例发现。** 从现有快测（基线 `test/src/runner/plugin-quick.ts`）和测试入口（基线 `scripts/src/commands/test.ts`）逐组核对原用例。无需启动 DSH 的插件检查归单测，依赖宿主的归真实验证，仓库流程归公共检查。对照新旧发现结果，除 §1.1 明确取消的场景外不得漏项。
 2. **本地与 CI 共用选择器。** 按 §3.1 实现差异映射、升级判断和 `Scope` 去重，再接类型检查、必要构建和单测。新路径不复用快测通过结果，保留构建缓存。先用纯逻辑、混合文件、共享库和依赖升级验证选中对象及调用顺序。
 3. **确定报告读写规则。** 用临时清单和报告副本实现 §4.1 的 `Check[]` 汇总、完整性判定和最近验收定位。按 V13 演练跨批次复用、缺项和中断，不为验证选择规则启动真实 DSH。
 
@@ -367,17 +367,17 @@ sequenceDiagram
 
 ### 5.3 第三批：按单插件、全仓、安装的顺序接通真实验证
 
-1. **先跑通一个插件。** 以 `codex-login` 为首条完整路径。由[验收执行器](../test/src/runner/verify-artifacts.ts)复用[正式打包](../scripts/src/commands/pack.ts)、[安装核对](../test/src/common/harness/artifact-install.ts)和[Web 生命周期](../test/src/common/harness/web.ts)。按 §4.2 迁移登录和额度，确认单测失败时不打包，通过后只安装、启动一次。
+1. **先跑通一个插件。** 以 `codex-login` 为首条完整路径。由验收执行器（基线 `test/src/runner/verify-artifacts.ts`）复用[正式打包](../scripts/src/commands/pack.ts)、[安装核对](../test/src/common/harness/artifact-install.ts)和[Web 生命周期](../test/src/common/harness/web.ts)。按 §4.2 迁移登录和额度，确认单测失败时不打包，通过后只安装、启动一次。
 2. **再扩到全仓。** 接入 `role-agent` 的无浏览器路径、通知与压缩计数；统一生成测试配置，最后接协作检查。迁出旧分级执行器中的有效断言，核对实际安装次数、角色能力接口调用次数和路由状态。
-3. **接通收尾和安装。** 接入验收登记、独立报告和现场归属记录，再改[历史回收器](../test/src/runner/cleanup.ts)。让[安装器](../scripts/src/commands/profile-install.ts#L41-L48)预览、实装和保留的批量入口共用严格预检，取消[直接安装路径](../scripts/src/commands/install-artifacts.ts#L109-L113)绕过报告的行为。批量操作先核完全部选中包再归档。只在隔离目标上验证，不触碰用户 profile。
+3. **接通收尾和安装。** 接入验收登记、独立报告和现场归属记录，再改[历史回收器](../test/src/runner/cleanup.ts)。让[安装器](../scripts/src/commands/profile-install.ts#L41-L48)预览、实装和保留的批量入口共用严格预检，取消直接安装路径（基线 `scripts/src/commands/install-artifacts.ts`）绕过报告的行为。批量操作先核完全部选中包再归档。只在隔离目标上验证，不触碰用户 profile。
 
 **完成条件：** V3 的回收部分及 V7–V14 的内部路径通过。将 V5 的开发重载和 V7 的并行运行放在同一轮验证，确认开发会话不受影响。复用同次运行核对清理与报告，确认失败不能放行安装、重验成功能安装同一份包。报告写入、安装读取和回收规则必须一起就绪。
 
 ### 5.4 第四批：迁移调用方，移除旧链路，再总验收
 
 1. **切换前排查调用方。** 核对开发 CLI、根脚本、Wireit 输入、测试自调用、工作流及外部自动化。分支保护仍依赖旧检查名时，先按 §3.1 保留同名结果转发，确认保护规则已迁移后再移除。外部调用未确认时不直接删名。
-2. **一次切换公开入口。** 按 §1.1 同步切换测试命令、安装器、[CI 执行器](../test/src/runner/ci.ts)和[工作流](../.github/workflows/tests.yml)。根 `test` 只透传新参数；移除 `test:plugin`、`test:repo`、`test:integration`、`test:env`、`test:l4`、`test:e2e:web`、`verify-artifacts` 旧快捷入口。旧 CLI 参数报错并提示替代命令及范围，不静默扩大执行。同步更新仓库约定、开发、测试、安装和安全说明。
-3. **最后删除无调用的实现。** 确认新路径已接收有效断言和包完整性检查，再移除旧分级编排、快测结果缓存读写、[旧报告校验](../scripts/src/core/verification-contract.ts)及未使用的编译输入。检查运行代码和工作流中无旧调用；迁移提示、反例和归档文档不算残留。历史报告、正式包、仓外归档不随代码删除。
+2. **一次切换公开入口。** 按 §1.1 同步切换测试命令、安装器、CI 执行器（基线 `test/src/runner/ci.ts`）和[工作流](../.github/workflows/tests.yml)。根 `test` 只透传新参数；移除 `test:plugin`、`test:repo`、`test:integration`、`test:env`、`test:l4`、`test:e2e:web`、`verify-artifacts` 旧快捷入口。旧 CLI 参数报错并提示替代命令及范围，不静默扩大执行。同步更新仓库约定、开发、测试、安装和安全说明。
+3. **最后删除无调用的实现。** 确认新路径已接收有效断言和包完整性检查，再移除旧分级编排、快测结果缓存读写、旧报告校验（基线 `scripts/src/core/verification-contract.ts`）及未使用的编译输入。检查运行代码和工作流中无旧调用；迁移提示、反例和归档文档不算残留。历史报告、正式包、仓外归档不随代码删除。
 4. **从公开入口总验收。** 在 Linux、macOS 的隔离仓库中，先核对初始化及开发重载，再对照 `ci --base SHA --plan` 与实跑范围，最后核对三个测试入口及严格安装。按 §6 复用同一次执行的观察，不为不同验收条目重装。将实施提交、平台、实际结果和未完成项回写 §6。
 
 **切换失败时：** 成组回退入口、执行器、报告读写及其调用方，不混用新旧协议，不因缺报告降级为直接安装。无法保证严格预检时暂停日常安装。全部适用条目通过后再标记完成。
@@ -415,8 +415,16 @@ sequenceDiagram
 
 **第二批（2026-12-16，Linux，`eb9d9878553b9971a5e5cba6f959df8d35887a49`）**：第一批提交加 §5.2 改动。V4、V6、V13 内部定向复测 13/13 通过。修正跨包契约误选真实范围及共享库说明文件归属，统一选择器与用例发现规则。隔离检出注入 TS2322，首项失败后 24 项未执行，未生成插件或正式包；连续两次压缩计数单测各 10 项通过，第二次只复用构建。内部全范围前置与单测日志 `.tmp/batch2-units.log`：公共 303 通过、1 项平台跳过，四插件 287 通过。测试工程针对插件 `lib/` 声明编译，故先检查插件类型，再构建、检查测试工程，随后才允许执行用例。合成包验证 A/B、缺项、重复和中断；本批未切换入口，未验证 macOS 或真实 DSH。
 
-**第三批（2026-12-16，Linux，未提交）**：基线 `eb9d9878553b9971a5e5cba6f959df8d35887a49` 加 §5.3 改动，DSH 0.3.0-rc.2、Playwright Chromium，以下为内部运行，非公开 CLI 验收。
+**第三批（2026-12-16，Linux，`c1ca3d84e37286430b4515fdd6550f28310f18a8`）**：基线 `eb9d9878553b9971a5e5cba6f959df8d35887a49` 加 §5.3 改动，DSH 0.3.0-rc.2、Playwright Chromium，以下为内部运行，非公开 CLI 验收。
 
 - V3：隔离钩子和回收 28 项两轮通过，含临时裸仓推送、七天边界、链接和中断。V5：隔离插件重建刷新 Client、重启 Host 后，实测链接、配置及会话保留。V7：开发实例 PID 149983 与 `c94c1dee-96f8-4b29-a514-417cc4f39767` 并行，前后状态相同。一次启服完成登录、额度共 12 项；目标包和辅助包各安装一次。V8：无浏览器 `3adf4757-a98b-445c-9875-d03641765011` 通过角色能力契约。
 - V10–V12：`099ea240-6feb-473d-ae69-74e24be1be86` 浏览器中途 SIGTERM，后续 12 项未执行，进程和锁已释放。批次 `423fa9c2-1ace-4844-8596-ea81fe0c7a64` 重验 `94d6fdb7-59b1-4844-b521-da30bb326087` 和并行 V7 均通过，成功运行无 work，历史失败仍保留。修正额度事件与首帧请求竞态、固定包验收期间无关源码改动干扰。V14：隔离安装定向 19 项通过，含专用合成包及报告配真实 DSH 安装、更新、移动模拟仓库、失败和预览，未操作日常目标。
 - V9 联跑先后发现无默认工作区、辅助面板挤占窄屏和跨上下文主题偏好；改为显式创建工作区、按场景启用辅助面板、恢复系统主题。后续修复额度语言持久化及 Chromium 完整版套接字路径过长。全仓 `4bbdae25be3d3498d525`（批次 `3b401fff-d592-4628-9278-9c0fafb84066`）79/79，单实例四插件，浏览器 13+6+6+14、协作 4 项；公共前置 299 通过、1 项平台跳过，插件单测 287、环境后置 14 全过。成功现场已删除。更长仓库路径和 macOS 待第四批验证。
+
+**第四批（2026-12-16，Linux，基线 `c1ca3d84e37286430b4515fdd6550f28310f18a8` 加本批改动）**：切换[公开入口](../scripts/src/dev-cli.ts)、[差异工作流](../.github/workflows/tests.yml)、[浏览器功能表](../test/contracts/browser.json)和[统一执行器](../test/src/runner/verification.ts)。删除旧执行器、基线及旧快测、证明缓存；保留构建、类型和候选包缓存。两份交付清单或说明有改动，codex-login 和 compaction-count 均升至 0.2.4。
+
+- V1、V4、V6–V9：在 `.tmp` 下由暂存区创建独立 Git 副本，单独初始化，不共享 node_modules。公开 `test unit compaction-count`（`9c67ec4428ec91752ace`）、`test real role-agent`（`52be6f05daea43196471`）、`test real codex-login --test-browser chromium`（`aab6da706883d1d75d5f`）均成功。`test all` 冷仓 `38276ba567bb44c53c1a` 和工作仓 `eaffb477643fecf7c513` 均 79/79。公共前置 243、插件 287、公共后置 14 项通过，另有 Windows 专用 shim 1 项跳过。全部适用浏览器断言和 I1–I4 通过。无真实 OAuth、桌面或系统通知人工验收。
+- 差异范围与失败：本地以 `e5dcb3ae` 为基准，预览与 `e9cc156eb6c02782f651` 的 scope 相同，四包、四组公共检查、无协作，74/74。模拟 CI 无差异 `827ba24f6aef54737f30` 为 not-applicable。隔离脚本注入 TS2322，`81930ac8b99b5257646e` 报 type-check 失败，其余 78 项未执行；未知路径预览拒绝。移除命令均有迁移提示。
+- V11–V14：实跑检查报告及成功现场清理。用冷仓全仓批次 `7a699e4a-2535-47cf-9a72-3135d84d624b` 和单独创建的模拟外部 Web profile 实测安装：归档父目录与 home 重叠被拒，分开后预览不创建归档、目标清单不变，实装成功、依赖指向仓外正式包副本，status 可读。未使用日常目标。
+- 修正：早期临时副本共享 node_modules 导致主仓工作区链接被改写，首次公开全仓在通知单测失败。冻结重装恢复六条链接；独立副本和工作仓分别通过，复查链接未变。长路径 Chromium 套接字改以测试工作目录为基准，长路径冷仓通过。类型检查移至范围选择后，避免仅预览时触发检查。
+- **未完成验收**：当前无 macOS 执行环境，未推送、未触发远程 Actions、未核实远端分支保护；兼容检查名保留。未声称跨平台或未记录的故障场景已通过。下一步在 macOS 独立检出按本节实跑，核对远端门禁后再关闭验收。

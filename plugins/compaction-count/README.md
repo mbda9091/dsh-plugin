@@ -45,7 +45,7 @@ node scripts/dev.mjs build
 <仓库>/plugins/compaction-count
 ```
 
-外部安装使用 `node scripts/install.mjs install --profile <名称>`；固定 tarball 批次可用 `--only @mbda9091/compaction-count` 限定本包。替换已加载的 Host 代码或 Client 后需要重启宿主；浏览器页面也需要刷新。
+外部安装前运行 `node scripts/dev.mjs test real compaction-count`。验收通过后，用 `node scripts/install.mjs compaction-count --profile NAME` 安装同一份包（将 `NAME` 替换为目标 profile 名）。替换已加载的 Host 代码或 Client 后需要重启宿主并刷新浏览器页面。
 
 ## 验收状态
 
@@ -54,9 +54,7 @@ node scripts/dev.mjs build
 - L1 归并回归 9 项通过：完整事务、覆盖旧摘要、重复/错配/失败/缺阶段、工具裁剪、seed 边界、重放与检查点恢复。
 - L5 `compaction-count`：独立基线无标签；13 项真实 Web 检查通过，覆盖真实 `/compact`、自动 pressure、历史不足、摘要失败、UI 分叉与日志截点、切换/刷新、状态栏同排/边界/宿主控件/中英文/明暗主题/390 px/0/隐藏。
 - A4 同 home 进程重启：先写入一条成功压缩且不装插件；装入后旧会话投影为 1，再次压缩为 2，停止并重启 Host 后仍为 2。
-- 固定包 `verify-artifacts --suite compaction-count` 通过 Linux Web 覆盖；macOS 仅声明、未实机执行，不据此宣称 macOS 通过。
-
-截图、报告和 trace 保存在本次 `.tmp/l5/`、`.tmp/l4-compaction-count/` 与 `dist/` 证据中，不随包发布。
+- 固定包在 Linux Web 验收通过，未在 macOS 实机执行。
 
 ## 已知限制
 

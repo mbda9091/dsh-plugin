@@ -1,9 +1,25 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { assertComplete, plannedChecks, type Scope, type Report } from '../../../../scripts/.build/core/verification.js'
+import { assertComplete, browserSuites, plannedChecks, repoChecks, type Scope, type Report } from '../../../../scripts/.build/core/verification.js'
+import { pass } from '../harness/artifacts.js'
 
 const owner = 'codex-login'
 const scope: Scope = { all: false, repo: [], unit: [owner], real: [owner] }
+
+it('V9: only the full run needs same-host integration; neither individual probes nor duplicate outcomes suffice', () => {
+  assert.deepEqual(browserSuites(owner).map(s => s.entry.split('/').at(-1)), ['login.mjs', 'quota-entry.mjs'])
+  assert.deepEqual(browserSuites('role-agent'), [])
+  const ids = [owner, 'compaction-count', 'notify-web', 'role-agent']
+  const selected = { all: false, unit: ids, real: ids, repo: repoChecks }
+  const report = pass({ ...selected, all: true })
+  const separate = pass(selected)
+  assertComplete(report)
+  assertComplete(separate)
+  assert.throws(() => assertComplete({ ...report, checks: separate.checks }))
+  for (const id of ['I1', 'I2', 'I3', 'I4', 'host', 'load', 'cleanup']) {
+    assert.throws(() => assertComplete({ ...report, checks: report.checks.filter(c => c.id !== id) }))
+  }
+})
 
 it('V13: each planned check, including every browser assertion, must pass exactly once', () => {
   const checks = plannedChecks(scope)

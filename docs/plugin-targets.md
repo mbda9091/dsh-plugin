@@ -132,7 +132,7 @@ node scripts/dev.mjs check-targets
 - **不要用 `ctx.get('webServer')` 判断 web**：`webServer` 服务在插件 `apply` 执行时还没有就绪（实测 `apply` 时 `false`、约 1.5 s 后为 `true`），此前按它判断会把 Web Host 误判成 `headless`；桌面 Host 同样有 `webServer`，因此也不能用它区分 desktop；
 - **不要用 `ELECTRON_RUN_AS_NODE` 环境变量判断桌面**：它会泄漏到子进程；在 Host 进程内用 `process.versions.electron`；
 - Web 判定使用 profile 组合后的 `startedBundles`：`dsh web` 会加载 `@deepseek-ai/dsh-web-app`，该列表在插件激活时已可用。自定义 Web bundle 名只要以 `/dsh-web-app` 结尾也能识别；
-- **用默认 Node 的 `dsh web` 启动 Web**：桌面安装自带的 CLI 把 Host 跑在 Electron 引擎里，`process.versions.electron` 仍存在，会被判为 `desktop`。仓库 `dev-web` 与 L4/L5 固定使用 workspace 精确声明的普通 Node DSH，不从日常目标或 PATH 切换宿主；日常启动由用户负责，仓库 `web` 入口已移除；
+- **用普通 Node 的 `dsh web` 启动 Web**：桌面安装自带的 CLI 把 Host 跑在 Electron 引擎里，`process.versions.electron` 仍存在，会被判为 `desktop`。仓库开发与真实验证固定使用 workspace 精确声明的普通 Node DSH，日常启动由用户负责；
 - Client 侧不要用 `navigator` 猜平台；由 Host 判定并通过服务或首屏数据告知 Client。
 
 ## 6. 安装过滤与自由组合
@@ -141,7 +141,7 @@ node scripts/dev.mjs check-targets
 
 - `dev-install` 固定使用受管开发 home、Web surface 和当前平台，不接受正式目标参数；默认跳过不兼容插件。
 - `node scripts/install.mjs install|status --profile NAME` 从当前 Node/DSH 环境解析目标，可显式覆盖 CLI、home 和平台；仅支持本机 Web，不接受 `--target` 或 `--surface`。
-- install 按声明筛选插件，保留缓存复用和必要时构建打包；不要求固定包验收记录。内部 `verify-artifacts` 负责固定包验收。
+- 安装按声明筛选插件，只接受本机 Linux/macOS Web 对应的已验收正式包，不自动构建或打包。插件声明支持 Windows 不等于仓库提供该平台的验收或安装流程。
 - `dev-install --all` 仅绕过开发安装筛选，运行时场景守卫仍会拒绝不匹配插件，不代表获得跨场景支持。外部 install 不提供 `--all`。
 - desktop/web 声明与实际宿主形态、平台均须匹配；脚本不提供 desktop 安装入口。
 - `status --profile NAME` 展示插件声明及兼容/跳过结果，不负责卸载不兼容插件。配置生成方式见[安装指南](profile-install.md)。
@@ -154,6 +154,8 @@ node scripts/dev.mjs check-targets
 
 | 插件 | surfaces | platforms | 原因 |
 |---|---|---|---|
+| `@mbda9091/codex-login` | `["web"]` | `["linux","mac"]` | 订阅登录与额度显示 |
+| `@mbda9091/compaction-count` | `["web"]` | `["linux","mac"]` | 会话压缩计数 |
 | `@mbda9091/notify-web` | `["web"]` | `["linux","mac","windows"]` | Host 统一判断并通过认证 SSE 投递，浏览器 `Notification` 展示 |
 | `@mbda9091/role-agent` | `["desktop","web"]` | `["linux","mac","windows"]` | Host 角色 preset、记忆及成长能力 |
 

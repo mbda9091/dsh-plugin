@@ -1,13 +1,8 @@
 import { gzipSync } from 'node:zlib'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
-import { readVerificationPolicy } from "../../../../scripts/.build/core/verification-contract.js"
-import { scopedFeatureCoverage, scopedPackageCoverage } from "../../../../scripts/.build/core/verification-contract.js"
-import { resolveTarget } from "../../../../scripts/.build/core/targets.js"
-import type { ScopedVerification } from "../../../../scripts/.build/core/verification-contract.js"
-import type { ArtifactSet } from "../../../../scripts/.build/core/artifacts.js"
-import type { TestReport } from '../../../../scripts/.build/core/test-contract.js'
+import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState, type ArtifactSet } from '../../../../scripts/.build/core/artifacts.js'
+import { plannedChecks, type Report, type Scope } from '../../../../scripts/.build/core/verification.js'
 
 /** Minimal real USTAR fixture: tests mutate bytes/metadata, not the validator. */
 export function tarball(files: Record<string, string | Buffer>): Buffer {
@@ -37,14 +32,31 @@ export function artifactFixture(root: string, bytes = tarball(packageFixture().f
   const path = publishManifest(root, { version: 1, batch, createdAt: new Date().toISOString(), source: sourceState(root), tools: { node: process.version, pnpm: '11.28.5' }, packages: [describeArtifact(join(directory, file), file)] })
   return loadArtifacts(root, path)
 }
-export function verificationFixture(set: ArtifactSet): ScopedVerification {
-  const startedAt = new Date().toISOString(), platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux'
-  const report: TestReport = { version: 1, kind: 'l4', ok: true, runDir: 'removed', platform: process.platform, node: process.version, startedAt, finishedAt: startedAt, cleanup: 'removed',
-    steps: artifactSteps.l4.map(name => ({ name, ok: true, durationMs: 1, detail: name === 'host-capabilities' ? JSON.stringify(set.manifest.packages.filter(p => !p.client && p.surfaces.includes('web') && p.platforms.includes(platform)).map(p => ({name:p.name,sha256:p.sha256,adapter:'fixture-v1',checks:['registration','response'],status:'passed'}))) : name === 'package-contracts' ? set.hash : name === 'install-artifacts' ? JSON.stringify(set.manifest.packages.filter(p => p.surfaces.includes('web') && p.platforms.includes(platform)).map(p => ({ name: p.name, sha256: p.sha256, actual: 'isolated/store/' + p.name }))) : 'checked' })) }
-  return { version: 2, requestedSuites: [], integration: { status: 'not-run', reason: 'fixture partial batch' }, featureCoverage: scopedFeatureCoverage(set,resolveTarget({surface:'web'}),[]), batch: set.manifest.batch, manifestSha256: set.hash, sourceSha256: set.manifest.source.sha256, startedAt, finishedAt: startedAt, status: 'passed',
-    tools: { node: process.version, pnpm: '11.28.5', dsh: '0.2.1-rc.2' }, platform, surface: 'web', contracts: set.manifest.packages.map(p => ({ name: p.name, sha256: p.sha256, status: 'passed' })),
-    environment: [{ kind: 'l4', cleanup: 'removed', steps: ['context', 'profile-init', 'install-artifacts', 'cleanup'] }], functions: { l4: report },
-    coverage: scopedPackageCoverage(set,resolveTarget({surface:'web'}),'0.2.1-rc.2',[]) }
+
+export const fixtureDsh = '0.3.0-rc.2'
+export function publish(root: string, scope: Scope, extra = ''): ArtifactSet {
+  const { batch, directory } = newBatch(root)
+  const packages = scope.real.map(plugin => {
+    const { manifest, files } = packageFixture()
+    if (plugin !== 'role-agent') {
+      Object.assign(manifest.dsh, { client: { platform: 'web' } })
+      Object.assign(manifest.exports, { './client': './lib/client.js' })
+      files['lib/client.js'] = 'void 0'
+    }
+    files['package.json'] = JSON.stringify(manifest)
+    for (const key in files) files[key] = files[key]!.replaceAll('alpha', plugin)
+    files['README.md'] += extra
+    const file = `${plugin}.tgz`
+    writeFileSync(join(directory, file), tarball(files))
+    return describeArtifact(join(directory, file), file)
+  })
+  const path = publishManifest(root, { version: 2, batch, packages, scope: scope.all ? 'all' : scope.real.join('+'),
+    source: sourceState(root), createdAt: new Date().toISOString(), fingerprint: {}, tools: { node: process.version, pnpm: '11.28.5', dsh: fixtureDsh } })
+  return loadArtifacts(root, path, false)
 }
 
-const artifactSteps = readVerificationPolicy().artifactSteps
+export function pass(scope: Scope, artifact?: Report['artifact']): Report {
+  const now = new Date().toISOString()
+  return { version: 3, status: 'passed', startedAt: now, finishedAt: now, platform: 'linux', node: process.version, scope,
+    ...(artifact ? { dsh: fixtureDsh, artifact } : {}), checks: plannedChecks(scope).map(check => ({ ...check, status: 'passed' })) }
+}

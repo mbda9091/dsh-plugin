@@ -1,24 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { relative } from 'node:path'
 import { repoRoot } from '../../../scripts/.build/core/repo.js'
-import { compileTestProject, createScopedTestProject } from '../../../scripts/.build/core/test-entry.js'
-
-/** Compile just the selected repository-relative roots and their imports. */
-export function runScopedTests(scope: string, roots: readonly string[], env: NodeJS.ProcessEnv, tap?: string): number {
-  if (!roots.length) throw new Error(`no tests for ${scope}`)
-  const { out, project } = createScopedTestProject('quick', roots.map(file => join(repoRoot, file)))
-  try {
-    const code = compileTestProject(project, env)
-    if (code !== 0) return code
-
-    const files = roots.map(file => join(out, file.slice('test/src/'.length).replace(/\.ts$/, '.js')))
-    for (const file of files) if (!existsSync(file)) throw new Error(`missing compiled test: ${file}`)
-    return runNodeTests(files, env, tap)
-  } finally {
-    rmSync(out, { recursive: true, force: true })
-  }
-}
+import { noteUnconfirmedWorkerExit } from '../../../scripts/.build/core/exec.js'
 
 /** Only execute the caller's explicit list; an empty list would trigger Node discovery. */
 export function runNodeTests(files: readonly string[], env: NodeJS.ProcessEnv, tap?: string): number {
@@ -34,6 +17,7 @@ export function runNodeTests(files: readonly string[], env: NodeJS.ProcessEnv, t
     ...(tap ? ['--test-reporter=tap', `--test-reporter-destination=${tap}`] : []),
     ...files.map(file => relative(repoRoot, file)),
   ], { cwd: repoRoot, stdio: 'inherit', env })
+  if (result.signal) noteUnconfirmedWorkerExit()
   if (result.error) throw new Error(`cannot run node --test: ${result.error.message}`)
   return result.status ?? 1
 }

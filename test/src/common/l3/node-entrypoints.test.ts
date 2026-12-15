@@ -39,8 +39,8 @@ it('L3 Node bootstrap works without PS wrappers from another cwd and a spaced, C
     }
     const help = run(['--help'], 0, 'node')
     assert.match(help.stdout, /Development\/testing only/)
-    assert.match(help.stdout, /test plugin ID .*--accept/)
-    assert.match(help.stdout, /test repo .*--real.*test integration/)
+    assert.match(help.stdout, /test unit ID .*test real ID .*test all/)
+    assert.match(help.stdout, /ci --base SHA/)
     assert.doesNotMatch(help.stdout, /\.ps1/)
     assert.match(run(['web'], 1).stderr, /daily launch entry removed/)
     assert.match(run(['status'], 1).stderr, /unknown command/)
@@ -62,13 +62,11 @@ it('L3 Node bootstrap works without PS wrappers from another cwd and a spaced, C
     const install = ['dev-install']
     assert.match(run(['alpha'], 1, process.execPath, 'install.mjs').stderr, /--profile is required/)
     assert.match(run(['alpha', '--only', '@mbda9091/alpha'], 1, process.execPath, 'install.mjs').stderr, /cannot be combined/)
-    assert.match(run(['test', 'plugin', 'alpha', '--suite', 'codex-login'], 1).stderr, /only --accept/)
-    assert.match(run(['test', 'plugin', 'alpha', 'notify-web'], 1).stderr, /one plugin id/)
-    assert.match(run(['test', 'integration', '--suite', 'codex-login'], 1).stderr, /Unknown option/)
-    assert.match(run(['test', 'plugin', 'unregistered'], 1).stderr, /unknown plugin/)
-    mkdirSync(join(f.root, 'test/contracts'), { recursive: true })
-    copyFileSync(join(repoRoot, 'test/contracts/l5-suites.v2.json'), join(f.root, 'test/contracts/l5-suites.v2.json'))
-    assert.match(run(['test', 'plugin', 'alpha', '--accept', '--suite', 'codex-quota'], 1).stderr, /must belong/)
+    for (const request of ['test', 'test plugin alpha', 'test repo', 'test integration', 'test real alpha --check', 'l4', 'l5', 'l6', 'test-env', 'verify-artifacts --check']) {
+      assert.match(run(request.split(' '), 1).stderr, /test unit ID .*test real ID .*test all/)
+    }
+    assert.match(run(['test', 'unit', 'unregistered'], 1).stderr, /unknown plugin/)
+    assert.match(run(['ci', '--suite', 'alpha'], 1).stderr, /ci --base SHA/)
     assert.equal(existsSync(join(f.root, 'dist')), false)
     assert.match(run([...install, '--dry-run']).stdout, /dsh plugin --profile web add/)
     assert.equal(existsSync(env.DSH_HOME!), false)

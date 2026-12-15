@@ -47,7 +47,10 @@ export function compileScripts() {
   env.DSH_PROFILE = 'web'
   env.DSH_PROFILE_DIR = join(env.DSH_HOME, 'profiles/web')
   // stdio must be inherited: DSH's sandbox denies piped child stdio (EPERM).
-  const compiled = spawnSync(process.execPath, [tsc, '-p', join(here, 'tsconfig.json')], {
+  // Test commands select scope before type checking, so preview stays read-only
+  // with respect to package tasks and failures can be recorded in the run report.
+  const deferred = ['ci', 'test'].includes(process.argv[2])
+  const compiled = spawnSync(process.execPath, [tsc, '-p', join(here, 'tsconfig.json'), ...(deferred ? ['--noCheck'] : [])], {
     stdio: 'inherit', env,
   })
   if (compiled.error) {

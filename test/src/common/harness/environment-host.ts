@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { environmentCase, sourceRoot } from './environment.js'
-import { acquireEnvironmentHost, EnvironmentHostError, environmentHostCases, supportsSharedEnvironmentHost } from "../../../../scripts/.build/core/environment-host.js"
+import { acquireEnvironmentHost, assertEnvironmentHostEvidence, EnvironmentHostError, environmentHostCases, sharedHostCases, supportsSharedEnvironmentHost } from "../../../../scripts/.build/core/environment-host.js"
 import type { EnvironmentHostLease } from "../../../../scripts/.build/core/environment-host.js"
 import { redactLaunchTokens } from "../../../../scripts/.build/core/redaction.js"
 import { OwnedProcesses } from "../../../../scripts/.build/core/owned-processes.js"
@@ -19,7 +19,7 @@ const save = () => {
   if (lease && run) writeFileSync(join(run, 'shared-host.json'), redactLaunchTokens(JSON.stringify(lease.evidence, null, 2)))
 }
 
-/** Lazy: importing the real test file for another --only selection prepares nothing. */
+/** Only the external delivery group needs a shared host. */
 export async function sharedEnvironmentHost(id: string, home: string): Promise<EnvironmentHostLease> {
   run = process.env.DSH_ENV_TEST_RUN
   const pnpmScript = process.env.DSH_ENV_TEST_PNPM
@@ -57,7 +57,7 @@ export function sharedEnvironmentCase(id: string, signal: AbortSignal, body: Par
     await body(fixture)
     signal.throwIfAborted()
     if (supportsSharedEnvironmentHost()) processes.assertIdle()
-  }, false)
+  })
   return cases.run(() => supportsSharedEnvironmentHost() ? processes.run(execute) : execute())
 }
 
@@ -65,4 +65,5 @@ after(async () => {
   await cases.drain()
   if (!lease) return
   try { await lease.close() } finally { save() }
+  assertEnvironmentHostEvidence(lease.evidence, run!, [...sharedHostCases])
 })

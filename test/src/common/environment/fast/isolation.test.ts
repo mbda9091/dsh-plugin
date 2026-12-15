@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { environmentTest as it } from '../../harness/environment.js'
 import { environmentCase, snapshot, sourceRoot } from '../../harness/environment.js'
 import { isolationWorker, prepareIsolation } from '../../harness/isolation.js'
 import { freshTestHome } from "../../../../.runtime/common/harness/isolation-paths.js"
-import { runToFiles, stopChild } from "../../../../../scripts/.build/core/exec.js"
-import { assertEnvironmentResults } from "../../../../../scripts/.build/core/environment-results.js"
-import { runIsolatedTest } from "../../../../.runtime/common/harness/test-run.js"
-import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
+import { runToTemporaryFiles, stopChild } from "../../../../../scripts/.build/core/exec.js"
+import { assertComplete, plannedChecks, type Report } from '../../../../../scripts/.build/core/verification.js'
+import { writeReport } from '../../../../../scripts/.build/core/verification-store.js'
 import { digest } from "../../../../../scripts/.build/core/fs-safety.js"
 
 it('ISO-01 child DSH destinations are isolated while system package settings are shared', () => environmentCase('ISO-01', async f => {
@@ -21,7 +20,7 @@ it('ISO-01 child DSH destinations are isolated while system package settings are
   assert.ok(existsSync(prepared.shared), 'test cleanup must preserve shared package data')
   assert.equal(env.patch, undefined); assert.equal(env.web, undefined)
   assert.equal(digest(JSON.stringify({ ...process.env })), digest(JSON.stringify(parent)), 'parent environment unchanged'); assert.deepEqual(snapshot(prepared.development), before)
-  assert.equal(existsSync(report.home), false); assert.ok(existsSync(join(report.runDir, 'report.json')))
+  assert.equal(existsSync(report.home), false); assert.equal(existsSync(join(report.runDir, 'work')), false)
 }))
 
 it('ISO-02 unsafe homes rejected and independent processes own distinct homes stores and ports', () => environmentCase('ISO-02', async f => {
@@ -41,43 +40,48 @@ it('ISO-02 unsafe homes rejected and independent processes own distinct homes st
   } finally { await Promise.all(workers.map(w => stopChild(w.started.child))) }
 }))
 
-it('ISO-04 fast CLI works with broken disk config no plugin lib browser or real host', () => environmentCase('ISO-04', f => {
-  for (const path of ['scripts/src', 'scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/bootstrap.mjs', 'scripts/tsconfig.json', 'test/src', 'test/contracts', 'test/tsconfig.runtime.json', 'test/tsconfig.browser.json', 'test/tsconfig.environment.json', 'test/tsconfig.json', 'tsconfig.base.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'profiles/web/cordis.dev.patch.yml', '.gitignore']) {
+it('ISO-04 CI plan works with broken disk config no plugin lib browser or real host', () => environmentCase('ISO-04', f => {
+  for (const path of ['scripts/src', 'scripts/dev.mjs', 'scripts/launch.mjs', 'scripts/tsconfig.json', 'test/contracts', 'tsconfig.base.json', 'package.json', '.gitignore']) {
     cpSync(join(sourceRoot, path), join(f.root, path), { recursive: true })
   }
   mkdirSync(join(f.root, 'node_modules/@types'), { recursive: true })
-  for (const name of ['typescript', '@types/node', 'undici-types']) symlinkSync(join(sourceRoot, 'node_modules', name), join(f.root, 'node_modules', name), process.platform === 'win32' ? 'junction' : 'dir')
+  for (const name of ['typescript', '@types/node', 'undici-types', 'yaml']) symlinkSync(join(sourceRoot, 'node_modules', name), join(f.root, 'node_modules', name), 'dir')
+  const git = (...args: string[]) => {
+    const result = runToTemporaryFiles(f.root, 'git', args, { cwd: f.root, timeoutMs: 10000 })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
+  git('init', '-q'); git('add', '.')
+  git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
+  const sha = git('rev-parse', 'HEAD')
   writeFileSync(f.paths.local, '{broken'); const before = readFileSync(f.paths.local)
-  const result = runToFiles(process.execPath, [join(f.root, 'scripts/dev.mjs'), 'test-env', '--suite', 'fast', '--only', 'CFG-01'], {
+  const result = runToTemporaryFiles(f.root, process.execPath, [join(f.root, 'scripts/dev.mjs'), 'ci', '--base', sha, '--plan'], {
     cwd: f.personal, env: { ...process.env, DSH_CLI: 'missing', DSH_PNPM: '', CHROME_PATH: 'missing' }, timeoutMs: 60_000,
-    stdoutPath: join(f.root, 'cli.out'), stderrPath: join(f.root, 'cli.err'),
   })
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.deepEqual(readFileSync(f.paths.local), before)
-  assert.equal(existsSync(join(f.root, 'plugins/notify-web/lib')), false)
+  assert.equal(existsSync(join(f.root, 'plugins')), false)
+  assert.equal(existsSync(join(f.root, 'dist')), false)
+  assert.equal(existsSync(join(f.root, '.tmp/tests')), false)
 }))
 
-it('ISO-06 missing skipped incomplete unwritable reports and cleanup failures never pass; tokens redacted', () => environmentCase('ISO-06', async f => {
-  const path = join(f.root, 'report.json')
-  assert.throws(() => assertEnvironmentResults(path, ['X']), /ENOENT/)
-  const good = { status: 'passed', started: new Date().toISOString(), results: [{ id: 'X', status: 'pass', evidence: 'X.json' }] }
-  writeFileSync(join(f.root, 'X.json'), JSON.stringify({ id: 'X', passed: true, cleanup: 'removed owned fixture' }))
-  for (const report of [{ ...good, results: [] }, { ...good, results: [{ ...good.results[0], status: 'skip' }] }, { ...good, results: [...good.results, ...good.results] }]) {
-    writeFileSync(path, JSON.stringify(report)); assert.throws(() => assertEnvironmentResults(path, ['X']))
+it('ISO-06 missing checks, unwritable reports and cleanup failures never pass; tokens redacted', () => environmentCase('ISO-06', async f => {
+  const scope = { all: false, repo: ['test'], unit: [], real: [] }
+  const now = new Date().toISOString()
+  const good: Report = { version: 3, status: 'passed', startedAt: now, finishedAt: now, platform: 'linux', node: process.version,
+    scope, checks: plannedChecks(scope).map(c => ({ ...c, status: 'passed' })) }
+  assertComplete(good)
+  assert.throws(() => assertComplete({ ...good, checks: good.checks.filter(c => c.id !== 'environment-test') }))
+  for (const status of ['failed', 'not-run'] as const) {
+    assert.throws(() => assertComplete({ ...good, checks: good.checks.map(c => c.id === 'cleanup' ? { ...c, status } : c) }))
   }
-  writeFileSync(path, JSON.stringify(good)); assert.doesNotThrow(() => assertEnvironmentResults(path, ['X']))
+  mkdirSync(join(f.root, '.tmp/tests/blocked/report.json'), { recursive: true })
+  assert.throws(() => writeReport(f.root, 'blocked', good))
   const prepared = prepareIsolation(f)
   const failed = await (await isolationWorker(f.root, prepared, 'redaction', 'check-fail')).finish()
   assert.equal(failed.ok, false); assert.ok(existsSync(failed.home))
   assert.doesNotMatch(JSON.stringify(failed), /FAKE_TOKEN|FAKE_BEARER/)
-  const context = loadCommandContext({}, f.root, prepared.env, 'test')
-  const code = await runIsolatedTest('cleanup-test', context, { keep: false, timeoutMs: 1000 }, async c => {
-    const escape = join(c.runDir, 'workspace'); symlinkSync(f.personal, escape, process.platform === 'win32' ? 'junction' : 'dir')
-  })
-  assert.equal(code, 1)
-  const report = JSON.parse(readFileSync(join(f.root, '.tmp/cleanup-test/last-report.json'), 'utf8'))
-  assert.match(report.cleanup, /failed/); assert.equal(report.steps.at(-1).name, 'cleanup')
-  await assert.rejects(runIsolatedTest('write-fail', context, { keep: true, timeoutMs: 1000 }, async c => {
-    mkdirSync(join(c.runDir, 'report.json'))
-  }), /EISDIR|EPERM|EACCES/)
+  const interrupted = await (await isolationWorker(f.root, prepared, 'cancelled', 'interrupt')).finish()
+  assert.equal(interrupted.cleanup, 'interrupted')
+  assert.equal(JSON.parse(readFileSync(join(interrupted.runDir, 'cleanup-state.json'), 'utf8')).status, 'interrupted')
 }))

@@ -7,9 +7,6 @@ import { isRecord } from './json.js'
 import { hasUnstoppedOwnedProcesses, sleep } from './exec.js'
 
 const stateFile = 'cleanup-state.json'
-let handledInterruptions = 0
-export const handledTestInterruptionCount = () => handledInterruptions
-export const noteTestInterruption = () => { handledInterruptions++ }
 
 export interface CleanupState {
   version: 2; root: string; run: string; started: string; ended: string | null
@@ -18,7 +15,7 @@ export interface CleanupState {
 export interface CleanupItem { path: string; action: 'remove' | 'retain' | 'skip'; reason: string; removed?: boolean }
 export interface CleanupResult { status: 'preview' | 'passed' | 'failed' | 'skipped'; items: CleanupItem[]; error?: string }
 
-function writeState(root: string, run: string, state: object): void {
+function writeState(root: string, run: string, state: CleanupState): void {
   const path = join(run, stateFile), temporary = join(run, `.cleanup-${randomUUID()}.json`)
   safeConfigPath(root, path); safeConfigPath(root, temporary)
   try { writeFileSync(temporary, JSON.stringify(state, null, 2), { flag: 'wx' }); renameSync(temporary, path) }
@@ -68,17 +65,6 @@ export function finishWork(root: string, run: string, status: 'passed' | 'failed
     rmSync(work, { recursive: true }) // nested links are unlinked without traversing them
     unlinkSync(join(dir, stateFile))
   } else writeState(root, dir, { ...state, ended: new Date().toISOString(), status })
-}
-
-// Until the legacy command is removed, keep its exit diagnostic but never reclaim its data.
-export function startEnvironmentCleanup(root: string, dir: string, keep: boolean): void {
-  safeConfigPath(join(realpathSync(root), '.tmp/environment-tests'), dir)
-  writeState(root, dir, { version: 1, root, run: basename(dir), keep, complete: false })
-}
-
-export function finishEnvironmentCleanup(root: string, dir: string, status: 'passed' | 'failed', complete: boolean): void {
-  safeConfigPath(join(realpathSync(root), '.tmp/environment-tests'), dir)
-  writeState(root, dir, { version: 1, root, run: basename(dir), status, complete: complete && !hasUnstoppedOwnedProcesses() })
 }
 
 /** Rare explicit consumers keep their containing historical run, without a reference graph. */

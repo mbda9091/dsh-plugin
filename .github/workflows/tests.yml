@@ -5,13 +5,21 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      base:
+        description: Base commit SHA (required unless running all tests)
+        type: string
+      all:
+        description: Run all tests instead of comparing changes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   # Preserve the existing required check names until branch protection is known.
-  # Both suites run inside test; a skipped, failed or cancelled matrix cannot pass.
+  # Forward the selected plan result only. These jobs do not run extra suites.
   environment-fast:
     needs: test
     if: always()
@@ -22,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require full CI including fast environment evidence
+      - name: Require selected checks on both platforms
         run: test '${{ needs.test.result }}' = success
 
   environment-real:
@@ -35,7 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require full CI including real environment evidence
+      - name: Require selected checks on both platforms
         run: test '${{ needs.test.result }}' = success
 
   test:
@@ -52,6 +60,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '26.15.0'
@@ -60,9 +70,36 @@ jobs:
         run: npm install --global pnpm@11.28.5
       - name: Initialize workspace and repository hooks
         run: sh scripts/init.sh
+      - name: Resolve comparison base and preview selected checks
+        id: plan
+        if: inputs.all != true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+        run: |
+          if [[ ! $BASE =~ ^[a-fA-F0-9]{40}$ || $BASE =~ ^0+$ ]]; then
+            echo 'A nonzero base commit SHA is required.' >&2
+            exit 1
+          fi
+          git cat-file -e "$BASE^{commit}" || git fetch --no-tags origin "$BASE"
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            BASE=$(git merge-base "$BASE" HEAD)
+          fi
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          plan=$(node scripts/dev.mjs ci --base "$BASE" --plan)
+          echo "$plan"
+          node -e '
+            const { needsBrowser } = JSON.parse(process.argv[1])
+            if (typeof needsBrowser !== "boolean") throw Error("missing browser decision")
+            console.log(`browser=${needsBrowser}`)
+          ' "$plan" >> "$GITHUB_OUTPUT"
       - name: Install matching Chromium
+        if: inputs.all || steps.plan.outputs.browser == 'true'
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
-      - name: Environment evidence, type check, L1-L4, selected L5 and shared L6
-        run: node scripts/dev.mjs ci --suite notify-web --suite codex-login --suite codex-quota --integration
+      - name: Verify selected changes
+        if: inputs.all != true
+        run: node scripts/dev.mjs ci --base "$BASE"
+      - name: Verify entire repository
+        if: inputs.all
+        run: node scripts/dev.mjs test all
       # Raw logs, screenshots and traces stay on the ephemeral runner. They may
       # contain temporary launch/auth tokens and are not uploaded as artifacts.
