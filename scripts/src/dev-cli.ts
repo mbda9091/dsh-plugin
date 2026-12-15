@@ -134,22 +134,13 @@ async function dispatch(argv: string[]): Promise<number> {
         } })
         return await runTest({ kinds: values.only === undefined ? [] : [values.only], build: !values['skip-build'] }, settings(values))
       }
-      case 'l6': {
-        const { values } = parseArgs({ args: rest, options: { ...TEST_OPTIONS, keep: { type: 'boolean', default: false }, manifest: { type: 'string' } } })
-        const context = settings(values, 'test')
-        keepEnvironmentPaths(repoRoot, [values.manifest])
-        const release = values.manifest ? artifactLock(context.root) : () => {}
-        try {
-          const artifacts = values.manifest ? loadArtifacts(context.root, values.manifest, false) : undefined
-          return await runL6({ keep: values.keep, timeoutMs: context.config.test.timeoutMs, ...(artifacts ? { artifacts } : {}) }, context)
-        } finally { release() }
-      }
+      case 'l6':
       case 'ci':
       case 'l4':
       case 'l5': {
         const { values } = parseArgs({ args: rest, options: {
           ...TEST_OPTIONS, keep: { type: 'boolean', default: false },
-          ...(command !== 'l4' ? { suite: { type: 'string' as const, multiple: true as const } } : {}),
+          ...(command === 'ci' || command === 'l5' ? { suite: { type: 'string' as const, multiple: true as const } } : {}),
           ...(command === 'ci' ? { integration: { type: 'boolean' as const }, 'no-l5-reason': { type: 'string' as const } } : {}),
           ...(command === 'l5' ? { list: { type: 'boolean' as const } } : {}),
           ...(command !== 'ci' ? { manifest: { type: 'string' as const } } : {}),
@@ -161,16 +152,17 @@ async function dispatch(argv: string[]): Promise<number> {
           for (const [id, definition] of Object.entries(readL5Suites())) console.log(`${id}: ${definition.owner}`)
           return 0
         }
-        const suites = command === 'l4' ? [] : command === 'ci' ? requestedSuites : selectedSuiteIds(requestedSuites)
+        const suites = command === 'l5' ? selectedSuiteIds(requestedSuites) : requestedSuites
         const context = settings({ ...values, home: undefined }, 'test')
         keepEnvironmentPaths(repoRoot, [typeof values.home === 'string' ? values.home : undefined, typeof values.manifest === 'string' ? values.manifest : undefined])
         const options = { keep: values.keep, timeoutMs: context.config.test.timeoutMs }
         if (command === 'ci') return await runCi({ ...options, suites, integration: values.integration === true, ...(typeof values['no-l5-reason'] === 'string' ? {noL5Reason:values['no-l5-reason']} : {}) }, context)
         const release = values.manifest ? artifactLock(context.root) : () => {}
         try {
-          const artifacts = typeof values.manifest === 'string' ? loadArtifacts(context.root, values.manifest, false) : undefined
-          if (command === 'l5') return await runL5({ ...options, suites, ...(artifacts ? { artifacts } : {}) }, context)
-          return await runL4({ ...options, ...(artifacts ? { artifacts } : {}), home: typeof values.home === 'string' ? values.home : undefined, skipTarball: values['skip-tarball'] === true }, context)
+          const input = typeof values.manifest === 'string' ? { ...options, artifacts: loadArtifacts(context.root, values.manifest, false) } : options
+          if (command === 'l6') return await runL6(input, context)
+          if (command === 'l5') return await runL5({ ...input, suites }, context)
+          return await runL4({ ...input, home: typeof values.home === 'string' ? values.home : undefined, skipTarball: values['skip-tarball'] === true }, context)
         } finally { release() }
       }
       case 'check-targets': parseArgs({ args: rest, options: {} }); return runCheckTargets()

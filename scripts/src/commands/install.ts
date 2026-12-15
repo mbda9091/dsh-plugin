@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { commandEnv, configuredDsh, configuredPnpm, loadCommandContext, operationTarget } from '../core/command-context.js'
+import { configuredDsh, configuredPnpm, loadCommandContext, operationTarget } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
 import { discoverPlugins, requirePlugin } from '../core/plugins.js'
 import { runPackageTask } from '../core/package-task.js'
@@ -33,14 +33,13 @@ export async function runInstall(options: InstallOptions, context: CommandContex
   if (options.archiveRoot) throw new Error('--archive-root is only for tarball installation')
   if (options.manifest) throw new Error('--manifest is only for tarball installation')
   if (options.only) throw new Error('--only is only for tarball installation')
-  if (options.dryRun) return install(options, context)
-  const release = acquireDevelopmentLock(context)
-  try { return await install(options, context) } finally { release() }
+  if (context.purpose !== 'development') throw new Error('link installation is restricted to development context')
+  const release = options.dryRun ? undefined : acquireDevelopmentLock(context)
+  try { return await installLinks(options, context) } finally { release?.() }
 }
 
-async function install(options: InstallOptions, context: CommandContext): Promise<number> {
+async function installLinks(options: InstallOptions, context: CommandContext): Promise<number> {
   const selectedTarget = operationTarget(context)
-  if (options.mode === 'link' && context.purpose !== 'development') throw new Error('link installation is restricted to development context')
   const profile = selectedTarget.profile
   const target = resolveTarget(selectedTarget)
   const directory = join(selectedTarget.home, 'profiles', profile)
@@ -55,29 +54,26 @@ async function install(options: InstallOptions, context: CommandContext): Promis
   if (!selected.length) { console.log('no compatible plugins; nothing changed'); return 0 }
   const runner = configuredDsh(context, target.surface === 'web')
   const pnpm = configuredPnpm(context)
-  const plan = selected.map(plugin => ({ plugin, location: plugin.dir }))
   if (options.dryRun) {
-    for (const item of plan) {
-      console.log(`dsh plugin --profile ${profile} add ${JSON.stringify(item.location)}`)
-      console.log(`(${directory}) pnpm update ${item.plugin.packageName}`)
+    for (const plugin of selected) {
+      console.log(`dsh plugin --profile ${profile} add ${JSON.stringify(plugin.dir)}`)
+      console.log(`(${directory}) pnpm update ${plugin.packageName}`)
     }
     console.log('dry run: nothing changed (a link install builds first unless --skip-build)')
     return 0
   }
-  if (options.mode === 'link') {
-    if (!options.skipBuild) {
-      const code = options.developmentPlugin
-        ? runCheckTargets(selected) || await runPackageTask(selected[0]!, 'build', context)
-        : await runBuild({ check: false }, context)
-      if (code !== 0) return code
-    }
-    requireBuilt(selected)
-    initializeDevelopment(context)
-    recordDevelopmentLinks(context, selected)
+  if (!options.skipBuild) {
+    const code = options.developmentPlugin
+      ? runCheckTargets(selected) || await runPackageTask(selected[0]!, 'build', context)
+      : await runBuild({ check: false }, context)
+    if (code !== 0) return code
   }
+  requireBuilt(selected)
+  initializeDevelopment(context)
+  recordDevelopmentLinks(context, selected)
   const manifest = join(directory, 'package.json')
   const bundles = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).dsh?.profile?.bundles : undefined
-  const pending = plan.filter(({ plugin }) => {
+  const pending = selected.filter(plugin => {
     if (!Array.isArray(bundles) || !bundles.includes(plugin.packageName)) return true
     try { verifyDevelopmentLinks(context, [plugin]) }
     catch { return true } // Missing or stale link: repair through the normal add/update path.
@@ -90,22 +86,16 @@ async function install(options: InstallOptions, context: CommandContext): Promis
   const runDir = mkdtempSync(join(scratch, 'run-'))
   try {
     writePnpmShim(runDir, pnpm)
-    const env = { ...(options.mode === 'link' ? developmentEnvironment(context) : commandEnv(context)), ...runner.env }
-    // Resolve the requested profile before changing the child's session name.
-    for (const key of Object.keys(env)) {
-      if (['DSH_PROFILE', 'DSH_PROFILE_DIR', 'DSH_WEB_URL'].includes(key.toUpperCase())) delete env[key]
-    }
-    env.DSH_PROFILE = profile
-    env.DSH_PROFILE_DIR = directory
+    const env = { ...developmentEnvironment(context), ...runner.env }
     env.PATH = `${runDir}${delimiter}${env.PATH ?? ''}`
-    for (const item of pending) {
-      console.log(`· add ${item.plugin.packageName}`)
-      const installed = runInherited(runner.command, runner.build(['plugin', '--profile', profile, 'add', item.location]), context.root, env, runner.verbatim)
+    for (const plugin of pending) {
+      console.log(`· add ${plugin.packageName}`)
+      const installed = runInherited(runner.command, runner.build(['plugin', '--profile', profile, 'add', plugin.dir]), context.root, env, runner.verbatim)
       if (installed !== 0) return installed
       // A spec change alone can leave a stale junction/lock resolution.
-      const updated = runInherited(process.execPath, [pnpm, 'update', item.plugin.packageName], directory, env)
+      const updated = runInherited(process.execPath, [pnpm, 'update', plugin.packageName], directory, env)
       if (updated !== 0) return updated
-      if (options.mode === 'link') verifyDevelopmentLinks(context, [item.plugin])
+      verifyDevelopmentLinks(context, [plugin])
     }
   } finally {
     rmSync(runDir, { recursive: true, force: true })
