@@ -28,9 +28,9 @@ window.__ModuleLoader__.load({
           if (!response.ok) throw new Error(value?.error ?? `fixture request failed: ${response.status}`)
           return value
         }
-        state.create = async (preset) => {
-          const workspace = ctx.workspaces.list.getSnapshot().items[0]
-          if (workspace === undefined) throw new Error('compaction-count fixture has no workspace')
+        let workspace
+        state.create = async (preset, path) => {
+          workspace ??= ctx.workspaces.list.getSnapshot().items.find(item => item.path === path) ?? await ctx.workspaces.create({ path })
           const sessionId = await ctx.sessions.create({
             workspaceId: workspace.workspaceId,
             sessionId: crypto.randomUUID(),

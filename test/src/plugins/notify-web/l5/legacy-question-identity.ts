@@ -59,7 +59,7 @@ export interface LegacyIdentityDependencies {
   readonly page: Page
   readonly context: BrowserContext
   readonly directory: string
-  open(page: Page, baseline: boolean): Promise<void>
+  open(page: Page): Promise<void>
   prepareFixture(page: Page, name: string, alreadyOpen?: boolean): Promise<void>
   notify(page: Page, action: 'question' | 'question-release' | 'question-result'): Promise<NotifyResponse>
 }
@@ -195,7 +195,7 @@ export async function checkLegacyQuestionIdentity(deps: LegacyIdentityDependenci
       const follower = await context.newPage()
       follower.setDefaultTimeout(15_000)
       follower.setDefaultNavigationTimeout(30_000)
-      await deps.open(follower, false)
+      await deps.open(follower)
       await follower.evaluate(id => {
         const state = window.__DSH_WEB_HELLO__
         if (state?.openSession === undefined) throw new Error('web-hello openSession is unavailable')

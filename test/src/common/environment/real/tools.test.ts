@@ -7,6 +7,7 @@ import { runToFiles, runToTemporaryFiles } from "../../../../../scripts/.build/c
 import { writePnpmShim } from "../../../../../scripts/.build/core/pnpm.js"
 import { readPackage } from "../../../../../scripts/.build/core/artifact-package.js"
 import { environmentCase, sourceRoot } from '../../harness/environment.js'
+import { packageFixture } from '../../harness/artifacts.js'
 
 it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TOOL-03/05 real)', { timeout: 900_000 }, () => environmentCase('TOOL-04', async f => {
   const selected = process.env.DSH_ENV_TEST_PNPM
@@ -91,11 +92,19 @@ it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TO
   const internalRecords = readFileSync(trace, 'utf8').trim().split('\n').slice(beforeInternal).map(line => JSON.parse(line))
   assert.ok(internalRecords.some(record => record.entry === pnpm && record.node === process.execPath), 'DSH itself must invoke the selected pnpm on the current Node')
   run('build-check', process.execPath, ['scripts/dev.mjs', 'build', '--check'])
-  run('build', process.execPath, ['scripts/dev.mjs', 'build'])
+  // Exercise the clean toolchain without repacking a delivery target.
+  const fixture = join(f.root, 'tool-package')
+  const { manifest, files: inputs } = packageFixture()
+  inputs['lib/client.js'] = 'void 0'
+  inputs['package.json'] = JSON.stringify({ ...manifest, exports: { ...manifest.exports, './client': './lib/client.js' },
+    dsh: { ...manifest.dsh, client: { platform: 'web' } } })
+  for (const [name, content] of Object.entries(inputs)) {
+    const path = join(fixture, name)
+    mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content)
+  }
   const artifacts = join(f.root, 'artifacts'); mkdirSync(artifacts)
-  run('pack', process.execPath, [pnpm, 'pack', '--pack-destination', artifacts], join(clean, 'plugins', 'notify-web'))
-  const pluginVersion = JSON.parse(readFileSync(join(clean, 'plugins/notify-web/package.json'), 'utf8')).version
-  const tgz = join(artifacts, `mbda9091-notify-web-${pluginVersion}.tgz`)
+  run('pack', process.execPath, [pnpm, 'pack', '--pack-destination', artifacts], fixture)
+  const tgz = join(artifacts, `${manifest.name.slice(1).replace('/', '-')}-${manifest.version}.tgz`)
   // Windows' system tar can corrupt Unicode paths through its locale encoding.
   const files = [...readPackage(readFileSync(tgz)).files.keys()].map(file => `package/${file}`)
   evidence.push({ label: 'tar-content', status: 0 })

@@ -66,11 +66,11 @@ interface FixtureBridge {
   readonly error: string | null
   readonly sessionId: string | null
   call(action: string, body?: Record<string, unknown>): Promise<unknown>
-  create(preset: 'manual' | 'auto'): Promise<string>
+  create(preset: 'manual' | 'auto', path: string): Promise<string>
   openSession(sessionId: string): void
   sessionIds(): readonly string[]
   setLocale(locale: 'en' | 'zh'): void
-  setTheme(theme: 'light' | 'dark'): void
+  setTheme(theme: 'light' | 'dark' | 'system'): void
 }
 
 declare global {
@@ -131,11 +131,11 @@ export async function fixtureCall<T = FixtureEvidence>(
 }
 
 export async function createFixtureSession(page: Page, preset: 'manual' | 'auto'): Promise<string> {
-  return page.evaluate(async value => {
+  return page.evaluate(async ({ preset, path }) => {
     const bridge = window.__COMPACTION_COUNT_FIXTURE__
     if (bridge === undefined) throw new Error('compaction-count fixture bridge is unavailable')
-    return bridge.create(value)
-  }, preset)
+    return bridge.create(preset, path)
+  }, { preset, path: process.env.DSH_E2E_WORKSPACE! })
 }
 
 export async function openSession(page: Page, sessionId: string): Promise<void> {
@@ -169,7 +169,7 @@ export async function setLocale(page: Page, locale: 'en' | 'zh'): Promise<void> 
   await response.finished()
 }
 
-export async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+export async function setTheme(page: Page, theme: 'light' | 'dark' | 'system'): Promise<void> {
   await page.evaluate(value => {
     const bridge = window.__COMPACTION_COUNT_FIXTURE__
     if (bridge === undefined) throw new Error('compaction-count fixture bridge is unavailable')

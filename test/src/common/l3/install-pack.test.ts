@@ -81,7 +81,7 @@ it('L3 install/pack: preflight checks all artifacts before invoking tools', asyn
     mkdirSync(join(f.root, 'dist'), { recursive: true })
     writeFileSync(join(f.root, 'dist/local-alpha-1.0.0.tgz'), '')
     const targetContext = loadCommandContext({ dshCli: f.cli, home: 'chosen-home', profile: 'web', surface: 'web' }, f.root, f.context.env, 'target')
-    await assert.rejects(runInstall({ ...f.options, mode: 'tarball' }, targetContext), /requires.*manifest/)
+    await assert.rejects(runInstall(f.options, targetContext), /restricted to development/)
     rmSync(join(f.root, 'plugins/beta/lib'), { recursive: true })
     await assert.rejects(runInstall(f.options, f.context), /no build output.*beta/)
     await assert.rejects(runPack({ skipBuild: true }, f.context), /no build output.*beta/)

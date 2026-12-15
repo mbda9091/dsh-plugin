@@ -13,7 +13,7 @@ export function assertInstallHostVersion(root: string, host: string): void {
 }
 
 /** Probe in disposable data, including for previews; never use the target home. */
-export async function checkInstallHost(context: CommandContext): Promise<void> {
+export async function checkInstallHost(context: CommandContext): Promise<string> {
   const { runner, target } = inspectTarget(context)
   using probe = commandScratch(context, 'install-host')
   const scratch = probe.path
@@ -29,4 +29,5 @@ export async function checkInstallHost(context: CommandContext): Promise<void> {
   const host = /\b\d+\.\d+\.\d+(?:-[\w.-]+)?\b/.exec(result.stdout.trim())?.[0]
   if (result.status !== 0 || result.timedOut || !host) throw new Error('cannot determine selected target DSH version')
   assertInstallHostVersion(context.root, host)
+  return host
 }

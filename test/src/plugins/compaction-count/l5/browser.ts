@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Browser, BrowserContext, Page } from 'playwright-core'
+import type { Page } from 'playwright-core'
+import { runBrowser, url, directory as artifacts } from '../../../common/harness/browser-results.js'
 import {
   assertCompactionEvidence,
   assertCountMatches,
@@ -12,7 +12,6 @@ import {
   evidenceDirectory,
   expectHidden,
   fixtureCall,
-  launchBrowser,
   openPage,
   openSession,
   savePageEvidence,
@@ -24,22 +23,7 @@ import {
 } from './support.js'
 import type { FixtureEvidence } from './support.js'
 
-const url = process.env['DSH_E2E_URL']
-const artifacts = process.env['DSH_E2E_ARTIFACTS']
-const mode = process.env['DSH_E2E_MODE']
-assert.ok(url && artifacts && (mode === 'baseline' || mode === 'fixture'), 'run through the compaction-count L5 suite')
-mkdirSync(artifacts, { recursive: true })
-
-const results: Array<{ name: string; ok: boolean }> = []
-const errors: string[] = []
-let browser: Browser | undefined
-let context: BrowserContext | undefined
 let page: Page | undefined
-
-function pass(name: string): void {
-  results.push({ name, ok: true })
-  console.log(`PASS ${name}`)
-}
 
 async function labelledCount(): Promise<{ count: number; text: string; sessionId: string | null }> {
   assert.ok(page)
@@ -234,7 +218,7 @@ async function narrowLayout(): Promise<void> {
   writeJson(join(evidenceDirectory(artifacts!, '12-narrow-390'), 'geometry.json'), geometry)
 }
 
-async function runFixture(): Promise<void> {
+async function runFixture(pass: (id: string) => void): Promise<void> {
   assert.ok(page)
   await savePageEvidence(page, artifacts!, '00-initial')
   await expectHidden(page)
@@ -415,7 +399,8 @@ async function runFixture(): Promise<void> {
   assert.equal(dark.count, 2)
   pass('status-bar-light-dark')
 
-  await setTheme(page, 'light')
+  // The host persists this preference across browser contexts.
+  await setTheme(page, 'system')
   await narrowLayout()
   await savePageEvidence(page, artifacts!, '12-narrow-390')
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -437,50 +422,24 @@ async function runFixture(): Promise<void> {
   })
 }
 
-async function run(): Promise<void> {
-  browser = await launchBrowser()
-  if (mode === 'baseline') {
-    context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
-    page = await context.newPage()
-    page.setDefaultTimeout(15_000)
-    collectBrowserErrors(page, errors)
-    await openPage(page, url!, false)
-    await expectHidden(page)
-    await savePageEvidence(page, artifacts!, '00-baseline')
-    assert.deepEqual(errors, [], 'unexpected console/page errors in the independent baseline')
-    writeJson(join(artifacts!, 'results.json'), [{ name: 'independent-baseline-no-compaction-count', ok: true }])
-    console.log('PASS independent-baseline-no-compaction-count')
-    return
-  }
-
-  context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
+await runBrowser('compaction-count', async (browser, checks) => {
+  const errors: string[] = []
+  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
   page = await context.newPage()
   page.setDefaultTimeout(15_000)
   page.setDefaultNavigationTimeout(30_000)
   collectBrowserErrors(page, errors)
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
-  await openPage(page, url!, true)
   try {
-    await runFixture()
-    assert.deepEqual(errors, [], 'unexpected console/page errors (including slot crashes)')
-    writeJson(join(artifacts!, 'results.json'), results)
+    await openPage(page, url, true)
+    await runFixture(id => checks.push(id))
   } catch (error) {
-    await savePageEvidence(page, artifacts!, 'failure').catch(() => {})
-    writeJson(join(artifacts!, 'results.json'), results)
-    writeJson(join(artifacts!, 'errors.json'), errors)
+    await savePageEvidence(page, artifacts, 'failure').catch(() => {})
+    writeJson(join(artifacts, 'failure.json'), { error: String(error), errors })
     throw error
   } finally {
-    await context.tracing.stop({ path: join(artifacts!, 'trace.zip') }).catch(() => {})
+    await context.tracing.stop({ path: join(artifacts, 'trace.zip') })
+    await context.close()
   }
-}
-
-try {
-  await run()
-} catch (error) {
-  await page?.screenshot({ path: join(artifacts!, 'failure.png') }).catch(() => {})
-  writeFileSync(join(artifacts!, 'failure.json'), JSON.stringify({ error: String(error), errors }, null, 2))
-  throw error
-} finally {
-  await context?.close().catch(() => {})
-  await browser?.close().catch(() => {})
-}
+  assert.deepEqual(errors, [], 'unexpected console/page errors (including slot crashes)')
+})

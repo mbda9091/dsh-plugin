@@ -1,4 +1,5 @@
 import { chooseModel } from './helpers.mjs'
+import { workspace } from '../../../common/harness/browser-results.ts'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -14,7 +15,6 @@ export async function checkComposerQuota(page, directory, language, models, chec
   assert.equal(native.value.state, 'signed-out')
   const deniedUrl = new URL('api/codex-login/usage', page.url())
   assert.ok([401, 403].includes((await fetch(deniedUrl, { headers: { origin: deniedUrl.origin } })).status))
-  const workspace = join(directory, 'quota-workspace')
   mkdirSync(workspace, { recursive: true })
   await page.keyboard.press('Escape')
   await page.getByRole('dialog', { name: /^(Settings|设置)$/ }).waitFor({ state: 'hidden' })
@@ -40,6 +40,15 @@ export async function checkComposerQuota(page, directory, language, models, chec
     if (holdUsage) await held
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(usage), headers: { 'cache-control': 'no-store' } })
   })
+  // Each visible subscription receives the Host's initial SSE state, triggering
+  // a second read. Focus during that read is coalesced, not a third refresh.
+  async function subscriptionReady() {
+    let samples = 0
+    const response = await page.waitForResponse(r => r.url().endsWith('/api/codex-login/usage') && ++samples === 2)
+    await response.finished()
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+  }
+  const initial = subscriptionReady()
   await choose('openai-codex')
   const quota = page.getByTestId('codex-quota')
   await firstRequest
@@ -48,6 +57,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
   assert.ok(await trigger().locator('.codex-catalog-label').isVisible(), 'pending quota must preserve the model entry')
   holdUsage = false
   releaseUsage()
+  await initial
   await quota.filter({ hasText: 'Quota unavailable' }).waitFor()
   usage = ready
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -64,6 +74,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
     document.dispatchEvent(new Event('visibilitychange'))
   })
   const suspendedRequests = requests
+  const resumed = subscriptionReady()
   try {
     await page.evaluate(async () => {
       window.dispatchEvent(new Event('focus'))
@@ -77,6 +88,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
       document.dispatchEvent(new Event('visibilitychange'))
     })
   }
+  await resumed
   await quota.filter({ hasText: 'Weekly 63% left' }).waitFor()
   usage = ready
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -86,6 +98,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
   holdUsage = true
   held = new Promise(resolve => { releaseUsage = resolve })
   const returningRequest = new Promise(resolve => { onRequest = resolve })
+  const returning = subscriptionReady()
   await choose('openai-codex')
   await returningRequest
   assert.equal(await quota.count(), 1, 'returning to Codex must retain the previous quota while loading')
@@ -93,6 +106,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
   usage = { ...ready, weekly: { ...ready.weekly, usedPercent: 39, remainingPercent: 61 } }
   holdUsage = false
   releaseUsage()
+  await returning
   await quota.filter({ hasText: 'Weekly 61% left' }).waitFor()
   usage = ready
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -177,5 +191,8 @@ export async function checkComposerQuota(page, directory, language, models, chec
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
   }
+  // Locale is persisted on the shared host, not just in this browser context.
+  await models(); await language('en')
+  await page.keyboard.press('Escape')
   checks.push('composer-model-badge-tones-light-dark')
 }

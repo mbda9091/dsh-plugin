@@ -1,53 +1,70 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { dirname, join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
-import { runtimeFixture } from '../harness/runtime-fixture.js'
-import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
-import { artifactFixture, verificationFixture } from '../harness/artifacts.js'
-import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
-import { verificationPath } from "../../../../scripts/.build/core/verification-contract.js"
-import { runInstall } from "../../../../scripts/.build/commands/install.js"
-import { resolveTarget } from "../../../../scripts/.build/core/targets.js"
+import { dirname, join, resolve } from 'node:path'
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { makeTempDir, removeDir } from '../harness/tmp.js'
+import { fixture, snapshot } from '../harness/environment.js'
+import { fakeAcceptance, installOptions, prepareDelivery, targetPackages } from '../harness/targets.js'
+import { checkDeliveryLock, runProfileInstall } from '../../../../scripts/.build/commands/profile-install.js'
+import { runStatus } from '../../../../scripts/.build/commands/status.js'
+import { digest } from '../../../../scripts/.build/core/fs-safety.js'
+import { writeReport } from '../../../../scripts/.build/core/verification-store.js'
+import { plannedChecks } from '../../../../scripts/.build/core/verification.js'
 
-it('L3 artifact delivery validates evidence before target writes and installs the same bytes through add/update', async () => {
-  const f = runtimeFixture(), home = makeTempDir('artifact-target')
-  const directory = join(home, 'profiles/web'), trace = join(f.root, '.trace')
+it('V14: latest acceptance, not publication date, authorizes the exact external archive', async () => {
+  const base = makeTempDir('install-delivery'), t = prepareDelivery(fixture(base)), context = t.context()
+  const name = '@mbda9091/role-agent', options = { ...installOptions(t.root), only: name }
+  const install = (dryRun = false) => runProfileInstall({ ...options, dryRun }, context)
+  const before = snapshot(t.home)
+  const reject = async () => {
+    for (const dry of [true, false]) await assert.rejects(install(dry), /test real role-agent/)
+    assert.deepEqual(snapshot(t.home), before)
+    assert.equal(existsSync(options.archiveRoot), false)
+    assert.equal(existsSync(t.trace), false)
+  }
   try {
-    const parser = pathToFileURL(join(repoRoot, 'scripts/.build/core/artifact-package.js')).href
-    writeFileSync(f.entry, `const fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(2);
-      if(args[0]==='--version'){
-        require('node:assert/strict').ok(process.cwd().startsWith(${JSON.stringify(join(f.root, '.tmp/'))}));
-        require('node:assert/strict').equal(require('node:os').tmpdir(), process.cwd());
-        console.log('0.2.1-rc.2');process.exit(0)}
-      if(args.includes('--dump-config')){console.log("- id: alpha\\n  name: '@mbda9091/alpha'");process.exit(0)}
-      fs.appendFileSync(${JSON.stringify(trace)},'add\\n');
-      import(${JSON.stringify(parser)}).then(({readPackage})=>{const p=readPackage(fs.readFileSync(args[4])),profile=process.env.DSH_PROFILE_DIR;
-        for(const [file,bytes] of p.files){const dest=path.join(profile,'node_modules',p.name,file);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes)}
-        fs.writeFileSync(path.join(profile,'package.json'),JSON.stringify({dependencies:{[p.name]:'file:'+args[4]},dsh:{profile:{bundles:[p.name]}}}));
-      }).catch(e=>{console.error(e);process.exitCode=1});`)
-    writeFileSync(f.options.pnpmScript, `require('node:fs').appendFileSync(${JSON.stringify(trace)},'update\\n')`)
-    const set = artifactFixture(f.root), target = resolveTarget({ surface: 'web' })
-    const context = loadCommandContext({ dshCli: f.cli, home, profile: 'web', surface: 'web', platform: target.platform }, f.root, f.env, 'target')
-    const options = { mode: 'tarball' as const, manifest: set.path, all: false, skipBuild: false, dryRun: false }
-    await assert.rejects(runInstall(options, context), /ENOENT/)
-    assert.equal(existsSync(directory), false); assert.equal(existsSync(trace), false)
-    const path = verificationPath(set, target.platform); mkdirSync(dirname(path), { recursive: true })
-    const record = verificationFixture(set)
-    writeFileSync(path, JSON.stringify({ ...record, contracts: [] }))
-    await assert.rejects(runInstall(options, context), /contract/)
-    assert.equal(existsSync(directory), false)
-    writeFileSync(path, JSON.stringify(record))
-    assert.equal(await runInstall({ ...options, dryRun: true }, context), 0)
-    assert.equal(existsSync(directory), false)
-    assert.equal(existsSync(join(f.root, 'dist/consumption')), false)
-    assert.deepEqual(readdirSync(join(f.root, '.tmp/install')), [])
-    assert.equal(await runInstall(options, context), 0)
-    assert.deepEqual(readdirSync(join(f.root, '.tmp/install')), [])
-    assert.equal(readFileSync(trace, 'utf8'), 'add\nupdate\n')
-    const spec = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).dependencies['@mbda9091/alpha'] as string
-    assert.ok(existsSync(spec.slice(5)), 'stable spec references a persistent snapshot outside .tmp')
-    assert.ok(spec.includes('dist') && spec.includes('consumption'))
-  } finally { removeDir(home); removeDir(f.root) }
+    const a = targetPackages(t.root, ['role-agent'])
+    await reject()
+    const now = new Date().toISOString(), scope = { all: false, repo: [], unit: ['role-agent'], real: [] }
+    writeReport(t.root, 'unit', { version: 3, platform: process.platform === 'darwin' ? 'mac' : 'linux', scope, node: process.version,
+      startedAt: now, finishedAt: now, status: 'passed', checks: plannedChecks(scope).map(c => ({ ...c, status: 'passed' })) })
+    await reject()
+    const old = fakeAcceptance(a); writeFileSync(old, '{"version":2,"status":"passed"}')
+    await reject()
+    fakeAcceptance(a)
+    assert.equal(await install(true), 0)
+    const b = targetPackages(t.root)
+    fakeAcceptance(b, 'failed')
+    await reject()
+    fakeAcceptance(a)
+    await assert.rejects(runProfileInstall(installOptions(t.root), context), /test real/)
+    assert.deepEqual(snapshot(t.home), before); assert.equal(existsSync(options.archiveRoot), false)
+    assert.equal(await install(), 0)
+    const spec = () => JSON.parse(readFileSync(join(t.directory, 'package.json'), 'utf8')).dependencies[name] as string
+    const archive = resolve(t.directory, spec().slice(5)), stats = statSync(archive)
+    assert.equal(dirname(archive), join(options.archiveRoot, a.manifest.batch))
+    assert.equal(digest(readFileSync(archive)), a.manifest.packages[0]!.sha256)
+    const patch = join(t.directory, 'mbda9091/cordis.patch.yml')
+    const user = '- id: role-agent\n  disabled: true\n  config: { custom: 7 }\n'
+    writeFileSync(patch, user)
+    assert.equal(await install(), 0)
+    assert.equal(stats.mtimeMs, statSync(archive).mtimeMs)
+    assert.equal(readFileSync(patch, 'utf8'), user)
+    const contents = readFileSync(archive); writeFileSync(archive, 'tampered')
+    const installed = snapshot(t.home)
+    for (const dry of [true, false]) await assert.rejects(install(dry), /archive collision/)
+    assert.equal(readFileSync(archive, 'utf8'), 'tampered'); assert.deepEqual(snapshot(t.home), installed)
+    writeFileSync(archive, contents)
+    const updated = targetPackages(t.root, ['role-agent'], '1.0.1'); fakeAcceptance(updated)
+    assert.equal(await install(), 0)
+    assert.equal(readFileSync(patch, 'utf8'), user)
+    const path = resolve(t.directory, spec().slice(5))
+    const stable = snapshot(t.home), stableArchive = snapshot(options.archiveRoot)
+    assert.equal(runStatus({ manifest: updated.path }, context), 0)
+    assert.deepEqual(snapshot(t.home), stable); assert.deepEqual(snapshot(options.archiveRoot), stableArchive)
+    assert.deepEqual(readFileSync(t.trace, 'utf8').trim().split('\n').map(line => JSON.parse(line)[0]), ['plugin', 'update', 'plugin', 'update', 'plugin', 'update'])
+    assert.equal(dirname(t.root), dirname(t.home)); renameSync(t.root, join(dirname(t.root), 'moved-repo'))
+    checkDeliveryLock(t.directory, name, path)
+    assert.equal(digest(readFileSync(path)), updated.manifest.packages[0]!.sha256)
+  } finally { removeDir(base) }
 })

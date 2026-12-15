@@ -11,17 +11,13 @@ import type { TargetOptions } from '../core/targets.js'
 import { requireBuilt, runInherited } from './pack.js'
 import { runBuild } from './build.js'
 import { acquireDevelopmentLock, initializeDevelopment, recordDevelopmentLinks, verifyDevelopmentLinks, validateDevelopmentPaths, developmentEnvironment } from '../core/development.js'
-import { runArtifactInstall } from './install-artifacts.js'
 
 export interface InstallOptions extends TargetOptions {
   readonly developmentPlugin?: string
-  readonly mode: 'link' | 'tarball'
+  readonly mode: 'link'
   readonly dryRun: boolean
   readonly skipBuild: boolean
   readonly all: boolean
-  readonly manifest?: string | undefined
-  readonly only?: string | undefined
-  readonly archiveRoot?: string | undefined
 }
 
 /** Plan before side effects: a missing later archive must not leave a partially
@@ -29,11 +25,7 @@ export interface InstallOptions extends TargetOptions {
  */
 export async function runInstall(options: InstallOptions, context: CommandContext = loadCommandContext()): Promise<number> {
   validateDevelopmentPaths(context)
-  if (options.mode === 'tarball') return runArtifactInstall(options, context)
-  if (options.archiveRoot) throw new Error('--archive-root is only for tarball installation')
-  if (options.manifest) throw new Error('--manifest is only for tarball installation')
-  if (options.only) throw new Error('--only is only for tarball installation')
-  if (context.purpose !== 'development') throw new Error('link installation is restricted to development context')
+  if (options.mode !== 'link' || context.purpose !== 'development') throw new Error('link installation is restricted to development context')
   const release = options.dryRun ? undefined : acquireDevelopmentLock(context)
   try { return await installLinks(options, context) } finally { release?.() }
 }

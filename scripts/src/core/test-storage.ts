@@ -1,98 +1,84 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { safeConfigPath } from './fs-safety.js'
 import { isRecord } from './json.js'
 import { hasUnstoppedOwnedProcesses, sleep } from './exec.js'
 
 const stateFile = 'cleanup-state.json'
-const fixtureName = /^repo 中文 space-[\w-]+$/
-const fixtureData = ['node_modules', 'checkout/node_modules', 'store', 'cache', 'home', '.formal-home', '.formal-host', '.local/dsh-dev/home',
-  '.shared-package/pnpm-store', '.shared-package/cache', '.shared-package/state', '.shared-package/data', '.shared-package/pnpm-home']
 let handledInterruptions = 0
 export const handledTestInterruptionCount = () => handledInterruptions
 export const noteTestInterruption = () => { handledInterruptions++ }
 
 export interface CleanupState {
-  version: 1; root: string; run: string; started: string; ended: string | null
-  status: 'passed' | 'failed'; complete: boolean; keep: boolean; paths: string[]
+  version: 2; root: string; run: string; started: string; ended: string | null
+  status: 'running' | 'failed' | 'interrupted'; keep: boolean; identity: string
 }
 export interface CleanupItem { path: string; action: 'remove' | 'retain' | 'skip'; reason: string; removed?: boolean }
 export interface CleanupResult { status: 'preview' | 'passed' | 'failed' | 'skipped'; items: CleanupItem[]; error?: string }
 
-function writeState(root: string, run: string, state: CleanupState): void {
+function writeState(root: string, run: string, state: object): void {
   const path = join(run, stateFile), temporary = join(run, `.cleanup-${randomUUID()}.json`)
   safeConfigPath(root, path); safeConfigPath(root, temporary)
   try { writeFileSync(temporary, JSON.stringify(state, null, 2), { flag: 'wx' }); renameSync(temporary, path) }
   finally { rmSync(temporary, { force: true }) }
 }
 
-export function readState(root: string, run: string): CleanupState {
-  safeConfigPath(root, join(run, stateFile))
-  const value: unknown = JSON.parse(readFileSync(join(run, stateFile), 'utf8'))
-  if (!isRecord(value) || value.version !== 1 || value.root !== root || value.run !== basename(run)
-    || typeof value.started !== 'string' || !Number.isFinite(Date.parse(value.started))
-    || (value.ended !== null && (typeof value.ended !== 'string' || !Number.isFinite(Date.parse(value.ended))))
-    || !['passed', 'failed'].includes(String(value.status)) || typeof value.complete !== 'boolean' || typeof value.keep !== 'boolean'
-    || !Array.isArray(value.paths) || value.paths.some(path => typeof path !== 'string' || !allowedData(path))
-    || new Set(value.paths).size !== value.paths.length) throw new Error('missing or invalid cleanup record')
+function workPath(root: string, run: string): string {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(run)) throw new Error('invalid work ID')
+  const work = join(root, '.tmp/tests', run, 'work')
+  safeConfigPath(root, work)
+  return work
+}
+
+function identity(work: string): string {
+  const stat = lstatSync(work, { bigint: true })
+  if (!stat.isDirectory()) throw new Error('not a work directory')
+  return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
+}
+
+export function startWork(root: string, run: string): string {
+  root = realpathSync(root)
+  const work = workPath(root, run), dir = dirname(work)
+  mkdirSync(dirname(dir), { recursive: true }); mkdirSync(dir); mkdirSync(work)
+  writeState(root, dir, { version: 2, root, run, started: new Date().toISOString(), ended: null,
+    status: 'running', keep: false, identity: identity(work) })
+  return work
+}
+
+export function readState(root: string, dir: string): CleanupState {
+  const path = join(dir, stateFile), work = workPath(root, basename(dir))
+  safeConfigPath(root, path)
+  const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
+  if (!isRecord(value) || dirname(work) !== dir || value.version !== 2 || value.root !== root || value.run !== basename(dir)
+    || (value.ended === null ? value.status !== 'running' : value.status !== 'failed' && value.status !== 'interrupted')
+    || typeof value.started !== 'string' || new Date(value.started).toISOString() !== value.started
+    || (value.ended !== null && (typeof value.ended !== 'string' || new Date(value.ended).toISOString() !== value.ended || value.ended < value.started))
+    || typeof value.keep !== 'boolean' || value.identity !== identity(work)) throw new Error('invalid cleanup record or replaced work directory')
   return value as unknown as CleanupState
 }
 
-function allowedData(path: string): boolean {
-  if (isAbsolute(path) || path.includes('\\') || path.split('/').some(part => part === '..' || part === '.')) return false
-  if (/^shared-host-install-[\w-]+$/.test(path)) return true
-  const [fixture, ...parts] = path.split('/'), rest = parts.join('/')
-  return !!fixture && fixtureName.test(fixture) && (fixtureData.includes(rest)
-    || /^\.tmp\/(l4|l5|l6|iso)\/run-[\w-]+\/(dsh-home|dsh-home-tarball|bin|workspace)$/.test(rest)
-    || /^\.tmp\/l5\/run-[\w-]+\/suites\/[a-z][a-z0-9-]*\/run-[\w-]+\/(dsh-home|bin|workspace)$/.test(rest))
-}
-
-function dataPaths(run: string): string[] {
-  const paths: string[] = []
-  for (const name of readdirSync(run)) {
-    if (/^shared-host-install-[\w-]+$/.test(name)) paths.push(name)
-    if (!fixtureName.test(name) || !lstatSync(join(run, name)).isDirectory() || lstatSync(join(run, name)).isSymbolicLink()) continue
-    paths.push(...fixtureData.map(path => `${name}/${path}`))
-    for (const kind of ['l4', 'l5', 'l6', 'iso']) {
-      const base = join(run, name, '.tmp', kind)
-      try {
-        safeConfigPath(run, base)
-        if (lstatSync(base).isSymbolicLink()) continue
-        for (const nested of readdirSync(base).filter(value => /^run-[\w-]+$/.test(value))) {
-          paths.push(...['dsh-home', 'dsh-home-tarball', 'bin', 'workspace'].map(path => `${name}/.tmp/${kind}/${nested}/${path}`))
-          if (kind === 'l5') {
-            const suites = join(base, nested, 'suites')
-            if (!existsSync(suites)) continue
-            safeConfigPath(run, suites)
-            for (const id of readdirSync(suites).filter(id => /^[a-z][a-z0-9-]*$/.test(id))) {
-              const directory = join(suites, id); safeConfigPath(run, directory)
-              if (!lstatSync(directory).isDirectory()) continue
-              for (const suiteRun of readdirSync(directory).filter(value => /^run-[\w-]+$/.test(value))) {
-                paths.push(...['dsh-home', 'bin', 'workspace'].map(path => `${name}/.tmp/l5/${nested}/suites/${id}/${suiteRun}/${path}`))
-              }
-            }
-          }
-        }
-      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-    }
-  }
-  return paths.filter(path => {
-    safeConfigPath(run, dirname(join(run, path)))
-    try { lstatSync(join(run, path)); return true } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error }
-  })
-}
-
-export function startEnvironmentCleanup(root: string, run: string, keep: boolean): void {
-  root = realpathSync(root); safeConfigPath(join(root, '.tmp/environment-tests'), run)
-  writeState(root, run, { version: 1, root, run: basename(run), started: new Date().toISOString(), ended: null, status: 'failed', complete: false, keep, paths: [] })
-}
-
-export function finishEnvironmentCleanup(root: string, run: string, status: 'passed' | 'failed', complete: boolean): void {
+export function finishWork(root: string, run: string, status: 'passed' | 'failed' | 'interrupted'): void {
   root = realpathSync(root)
-  const state = readState(root, run)
-  writeState(root, run, { ...state, ended: new Date().toISOString(), status, complete: complete && !hasUnstoppedOwnedProcesses(), paths: dataPaths(run) })
+  const work = workPath(root, run), dir = dirname(work), state = readState(root, dir)
+  if (state.ended !== null || state.status !== 'running') throw new Error('work already finished')
+  if (hasUnstoppedOwnedProcesses()) throw new Error('owned process exit unconfirmed; work retained')
+  if (status === 'passed') {
+    rmSync(work, { recursive: true }) // nested links are unlinked without traversing them
+    unlinkSync(join(dir, stateFile))
+  } else writeState(root, dir, { ...state, ended: new Date().toISOString(), status })
+}
+
+// Until the legacy command is removed, keep its exit diagnostic but never reclaim its data.
+export function startEnvironmentCleanup(root: string, dir: string, keep: boolean): void {
+  safeConfigPath(join(realpathSync(root), '.tmp/environment-tests'), dir)
+  writeState(root, dir, { version: 1, root, run: basename(dir), keep, complete: false })
+}
+
+export function finishEnvironmentCleanup(root: string, dir: string, status: 'passed' | 'failed', complete: boolean): void {
+  safeConfigPath(join(realpathSync(root), '.tmp/environment-tests'), dir)
+  writeState(root, dir, { version: 1, root, run: basename(dir), status, complete: complete && !hasUnstoppedOwnedProcesses() })
 }
 
 /** Rare explicit consumers keep their containing historical run, without a reference graph. */
@@ -116,10 +102,10 @@ function consumerPaths(root: string, paths: readonly (string | undefined)[]): st
 
 export function keepEnvironmentPaths(root: string, paths: readonly (string | undefined)[]): void {
   root = realpathSync(root)
-  const base = join(root, '.tmp/environment-tests')
+  const base = join(root, '.tmp/tests')
   for (const path of consumerPaths(root, paths)) {
     const rel = relative(base, path), name = rel.split(sep)[0]
-    if (!name || !/^run-[\w-]+$/.test(name) || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
+    if (!name || !/^[a-zA-Z0-9][\w-]*$/.test(name) || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
     const run = join(base, name)
     let state: CleanupState
     try { state = readState(root, run) }
@@ -129,8 +115,8 @@ export function keepEnvironmentPaths(root: string, paths: readonly (string | und
 }
 
 export function usesEnvironmentPaths(root: string, paths: readonly (string | undefined)[]): boolean {
-  const base = join(realpathSync(root), '.tmp/environment-tests')
-  return consumerPaths(root, paths).some(path => /^run-[\w-]+(?:[\\/]|$)/.test(relative(base, path)))
+  const base = join(realpathSync(root), '.tmp/tests')
+  return consumerPaths(root, paths).some(path => /^[a-zA-Z0-9][\w-]*(?:[\\/]|$)/.test(relative(base, path)))
 }
 
 // Nested adapters in one request share ownership. A concurrent top-level call

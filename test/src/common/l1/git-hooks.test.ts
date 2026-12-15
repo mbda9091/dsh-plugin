@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, s
 import { join } from 'node:path'
 import { setupGitHooks } from "../../../../scripts/.build/git-hooks.js"
 import { runToFiles } from "../../../../scripts/.build/core/exec.js"
-import { startEnvironmentCleanup, finishEnvironmentCleanup, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
+import { startWork, finishWork, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 function fixture() {
@@ -29,11 +29,11 @@ function fixture() {
   // entire project inside every tiny Git fixture. Fresh-install QA uses real tsc.
   const compiler = join(root, 'node_modules/typescript/bin/tsc')
   mkdirSync(join(root, 'node_modules/typescript/bin'), { recursive: true }); writeFileSync(compiler, '')
-  const data = (name = 'one', status: 'passed' | 'failed' = 'passed', days = 0, keep = false) => {
-    const run = join(root, '.tmp/environment-tests', `run-${name}`), home = join(run, 'repo 中文 space-one/.formal-home')
-    mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'temporary-data'), 'disposable')
+  const data = (name = 'one', days = 8, interrupted = false, checkout = root) => {
+    const run = join(checkout, '.tmp/tests', name), home = startWork(checkout, name)
+    writeFileSync(join(home, 'temporary-data'), 'disposable')
     writeFileSync(join(run, 'report.json'), '{"evidence":"unchanged"}')
-    startEnvironmentCleanup(root, run, keep); finishEnvironmentCleanup(root, run, status, true)
+    finishWork(checkout, name, interrupted ? 'interrupted' : 'failed')
     if (days) {
       const file = join(run, 'cleanup-state.json'), state = JSON.parse(readFileSync(file, 'utf8'))
       state.started = state.ended = new Date(Date.now() - days * 86400000).toISOString()
@@ -77,7 +77,7 @@ it('Git hooks: dry-run, rejected and up-to-date pushes use the same pre-push cle
   const f = fixture()
   try {
     setupGitHooks(f.root)
-    const dry = f.data('dry', 'failed', 8), fresh = f.data('fresh', 'failed'), kept = f.data('keep', 'failed', 8, true)
+    const dry = f.data('dry'), fresh = f.data('fresh', 0), kept = f.data('interrupted', 8, true)
     f.git(['push', '--dry-run', 'fixture', 'main'])
     assert.equal(existsSync(dry.home), false); assert.ok(existsSync(fresh.home)); assert.ok(existsSync(kept.home))
     assert.equal(existsSync(join(f.remote, 'refs/heads/main')), false)
@@ -110,7 +110,7 @@ it('Git hooks: cleanup errors and missing prepared output or Node never block pu
   try {
     setupGitHooks(f.root); const sample = f.data()
     // Writing the cleanup summary fails even on privileged test machines.
-    mkdirSync(join(f.root, '.tmp/environment-tests/last-cleanup.json'))
+    mkdirSync(join(f.root, '.tmp/tests/last-cleanup.json'))
     assert.match(f.git(['push', 'fixture', 'main']).stderr, /cleanup failed; push may continue/)
     renameSync(join(f.root, 'node_modules'), join(f.root, 'missing-dependencies'))
     renameSync(join(f.root, 'scripts/.build'), join(f.root, 'scripts/missing-build'))
@@ -238,9 +238,7 @@ it('Git hooks: a linked worktree push only cleans the initiating worktree', () =
     cpSync(join(f.root, 'test'), join(other, 'test'), { recursive: true })
     setupGitHooks(f.root)
     const original = f.data()
-    const run = join(other, '.tmp/environment-tests/run-linked'), home = join(run, 'repo 中文 space-one/.formal-home')
-    mkdirSync(home, { recursive: true }); writeFileSync(join(home, 'temporary-data'), 'disposable')
-    startEnvironmentCleanup(other, run, false); finishEnvironmentCleanup(other, run, 'passed', true)
+    const { home } = f.data('linked', 8, false, other)
     const result = runToFiles('git', ['push', 'fixture', 'linked'], { cwd: other, timeoutMs: 15000,
       stdoutPath: join(f.root, '.tmp/worktree.out'), stderrPath: join(f.root, '.tmp/worktree.err') })
     assert.equal(result.status, 0, result.stderr); assert.equal(existsSync(home), false); assert.ok(existsSync(original.home))

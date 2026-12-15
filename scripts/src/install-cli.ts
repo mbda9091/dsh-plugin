@@ -4,7 +4,7 @@ import { errorMessage } from './core/json.js'
 import { envValue } from './core/config.js'
 import { runProfileInstall } from './commands/profile-install.js'
 import { runStatus } from './commands/status.js'
-import { keepEnvironmentPaths, usesEnvironmentPaths, withTestWorkLock } from './core/test-storage.js'
+import { keepEnvironmentPaths, usesEnvironmentPaths, withTestSession } from './core/test-storage.js'
 import { repoRoot } from './core/repo.js'
 import { requirePlugin } from './core/plugins.js'
 import { webDsh } from './core/config-tools.js'
@@ -13,9 +13,9 @@ import { isAbsolute } from 'node:path'
 const usage = `Usage: node scripts/install.mjs ID --profile NAME [--dry-run]
        node scripts/install.mjs install|status --profile NAME [options]
 Target: --dsh-cli PATH, --home PATH, --platform mac|windows|linux (defaults to current Node/DSH environment; Web only).
-Install: --only PACKAGE,... --dry-run --rebuild --archive-root PATH --pnpm-script PATH
+Install: --only PACKAGE,... --dry-run --archive-root PATH --pnpm-script PATH
 Status: --manifest PATH (optional installed-file comparison)
-No local configuration or named targets. install reuses cached packages or builds/packs as needed.
+Install requires a passing verification for the published package. Never builds, packs or runs tests.
 Development/testing: node scripts/dev.mjs <command>.`
 
 export async function main(argv: string[]): Promise<number> {
@@ -32,9 +32,9 @@ export async function main(argv: string[]): Promise<number> {
     const { values } = parseArgs({ args, options: {
       profile: { type: 'string' }, 'dsh-cli': { type: 'string' }, home: { type: 'string' }, platform: { type: 'string' },
       'pnpm-script': { type: 'string' }, only: { type: 'string' },
-      'dry-run': { type: 'boolean' }, rebuild: { type: 'boolean' }, 'archive-root': { type: 'string' }, manifest: { type: 'string' },
+      'dry-run': { type: 'boolean' }, 'archive-root': { type: 'string' }, manifest: { type: 'string' },
     } })
-    const invalid = command === 'install' ? ['manifest'] : ['pnpm-script', 'only', 'dry-run', 'rebuild', 'archive-root']
+    const invalid = command === 'install' ? ['manifest'] : ['pnpm-script', 'only', 'dry-run', 'archive-root']
     if (selected && values.only !== undefined) throw new Error('a plugin ID cannot be combined with --only')
     for (const key of invalid) if (Object.hasOwn(values, key)) throw new Error(`--${key} is not supported by ${command}`)
     const context = loadCommandContext({
@@ -51,10 +51,9 @@ export async function main(argv: string[]): Promise<number> {
         profile: 'command line', platform: values.platform ? 'command line' : 'current system',
       } }))
       return command === 'install'
-        ? await runProfileInstall({ only: selected ?? values.only, rebuild: values.rebuild ?? false, dryRun: values['dry-run'] ?? false, archiveRoot: values['archive-root'] }, context)
+        ? await runProfileInstall({ only: selected ?? values.only, dryRun: values['dry-run'] ?? false, archiveRoot: values['archive-root'] }, context)
         : runStatus({ manifest: values.manifest }, context)
     }
-    return (command === 'install' && !values['dry-run']) || usesEnvironmentPaths(repoRoot, paths)
-      ? (await withTestWorkLock(repoRoot, 'test', action))! : await action()
+    return usesEnvironmentPaths(repoRoot, paths) ? await withTestSession(repoRoot, action) : await action()
   } catch (error) { console.error(`error: ${errorMessage(error)}`); return 1 }
 }

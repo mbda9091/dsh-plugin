@@ -259,6 +259,14 @@ export async function apply(ctx) {
       try {
         const body = await request.json()
         const action = body.action
+        if (action === 'host-projection') {
+          // No browser has opened a workspace yet. Do not select a UI session.
+          const sessionId = randomUUID()
+          const handle = await ctx.agents.create({ sessionId, meta: { cwd: process.cwd(), agentPreset: MANUAL_PRESET },
+            agentOptions: ROUTE, setup: presetSetup(ctx, MANUAL_PRESET), signal: request.signal })
+          try { return Response.json(await inspect(ctx, sessionId)) }
+          finally { await handle.dispose() }
+        }
         if (action === 'create') {
           const preset = body.preset === 'auto' ? AUTO_PRESET : MANUAL_PRESET
           const workspace = ctx.workspaceRegistry.list()[0]

@@ -23,11 +23,8 @@ export async function openPage(page, url) {
   if (await onboarding.isVisible()) await onboarding.getByRole('button', { name: /^(Close|关闭)$/ }).click()
   return response
 }
-export async function enableCodexRoute(page) {
+export async function expectCodexRoute(page) {
   await openModels(page)
-  await page.getByRole('button', { name: /^(Add model provider|添加模型提供商)$/ }).click()
-  await page.getByRole('combobox', { name: /^(Provider|提供商)$/ }).selectOption('openai-codex')
-  await page.getByRole('tabpanel').getByRole('button', { name: /^(Apply|保存)$/ , exact: true }).click()
   await page.getByTestId('codex-login-environment').filter({ hasText: /Native subscription route enabled|原生订阅路由已启用/ }).waitFor()
 }
 export async function chooseModel(page, provider, modelId) {

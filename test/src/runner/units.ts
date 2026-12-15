@@ -6,7 +6,7 @@ import { discoverPlugins, requirePlugin } from '../../../scripts/.build/core/plu
 import { runPackageTask } from '../../../scripts/.build/core/package-task.js'
 import { compileTestProject } from '../../../scripts/.build/core/test-entry.js'
 import { redactLaunchTokens } from '../../../scripts/.build/core/redaction.js'
-import type { Check, Scope } from '../../../scripts/.build/core/verification.js'
+import { browserSuites, publicRealGroups, type Check, type Scope } from '../../../scripts/.build/core/verification.js'
 import { runCatalog } from '../../../scripts/.build/commands/catalog.js'
 import { runCheckTargets } from '../../../scripts/.build/commands/check-targets.js'
 import { runNodeTests } from './node-tests.js'
@@ -25,7 +25,7 @@ export function publicFiles(root: string, group: string, builtAll: boolean): str
 
 export async function runBeforeReal(checks: Check[], run: (owner: string, id: string) => Promise<void>) {
   for (const check of checks) {
-    if (check.id === 'cleanup' || check.id.startsWith('real-')) break
+    if (check.id === 'cleanup' || /^(real|environment)-/.test(check.id)) break
     try {
       await run(check.owner, check.id)
       check.status = 'passed'
@@ -49,7 +49,7 @@ function compileSelected(context: CommandContext, files: string[], env: NodeJS.P
   }
   const project = join(mirror, 'tsconfig.json')
   writeFileSync(project, JSON.stringify({ extends: join(root, 'test/tsconfig.json'), include: [], exclude: [],
-    files: files.map(f => join(root, f)), compilerOptions: { outDir: out, noEmitOnError: true } }))
+    files: files.map(f => join(root, f)), compilerOptions: { outDir: out, lib: ['ES2023', 'DOM'], noEmitOnError: true } }))
   if (compileTestProject(project, env)) throw new Error('test type-check failed')
   return (file: string) => {
     const js = join(mirror, file.replace(/\.ts$/, '.js'))
@@ -58,13 +58,13 @@ function compileSelected(context: CommandContext, files: string[], env: NodeJS.P
   }
 }
 
-export async function runUnits(scope: Scope, checks: Check[], context: CommandContext): Promise<void> {
+export async function runUnits(scope: Scope, checks: Check[], context: CommandContext) {
   const { root, workDir } = context
   if (!workDir) throw new Error('missing verification work directory')
   const env = commandEnv(context)
   env.DSH_TEST_WORK = workDir
   const files = new Map<string, string[]>()
-  let emitted: (file: string) => string
+  let emitted!: (file: string) => string
   await runBeforeReal(checks, async (owner, id) => {
     if (owner !== 'repo' && id !== 'unit') {
       const task = id === 'type-check' ? 'check' : 'build'
@@ -78,10 +78,9 @@ export async function runUnits(scope: Scope, checks: Check[], context: CommandCo
       for (const group of scope.repo) files.set(`repo/${group}`, publicFiles(root, group, builtAll))
       const selected = [...files.values()].flat()
       if (selected.some(f => f.includes('/l2/contracts.'))) env.DSH_PNPM = configuredPnpm(context)
-      if (scope.all) {
-        selected.push(...globSync('test/src/common/environment/real/**/*.test.ts', { cwd: root }))
-        if (compileTestProject(join(root, 'test/tsconfig.browser.json'), env)) throw new Error('browser type-check failed')
-      }
+      const groups = publicRealGroups(scope)
+      selected.push(...globSync('test/src/common/environment/real/**/*.test.ts', { cwd: root }).filter(f => groups.includes(commonGroup(f))))
+      for (const suite of scope.real.flatMap(browserSuites)) if (suite.compileBrowser) selected.push(browserSource(suite.entry))
       emitted = compileSelected(context, selected, env)
       return
     }
@@ -95,4 +94,7 @@ export async function runUnits(scope: Scope, checks: Check[], context: CommandCo
       throw new Error(`${key}: no complete unit test results`)
     }
   })
+  return emitted
 }
+
+export const browserSource = (entry: string) => entry.replace('test/.runtime/', 'test/src/').replace(/\.js$/, '.ts')

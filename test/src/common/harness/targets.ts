@@ -3,26 +3,45 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fixture, sourceRoot } from './environment.js'
 import { prepareDevelopment } from './development.js'
-import { packageFixture, tarball, verificationFixture } from './artifacts.js'
+import { packageFixture, tarball } from './artifacts.js'
+import { workspaceDshVersion as dsh } from './dsh-version.js'
 import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
-import { verificationPath } from "../../../../scripts/.build/core/verification-contract.js"
+import { registerVerification, writeReport } from '../../../../scripts/.build/core/verification-store.js'
+import { plannedChecks, type Report } from '../../../../scripts/.build/core/verification.js'
 import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
-import type { DeliveryReport } from "../../../../scripts/.build/commands/install-artifacts.js"
+import type { DeliveryReport } from "../../../../scripts/.build/commands/profile-install.js"
 
-export function targetPackages(root: string, names = ['alpha', 'beta', 'gamma']) {
+// Minimal synthetic bundles, not the project's actual plugins. Exercise the
+// same evidence contract and archive path as production without starting a test run.
+export function targetPackages(root: string, names = ['role-agent', 'codex-login', 'compaction-count'], version = '1.0.0') {
   const { batch, directory } = newBatch(root)
   const packages = names.map(name => {
     const f = packageFixture()
+    Object.assign(f.manifest, { version, dshPlugin: { profileDefaults: './profile.defaults.patch.yml' } })
+    if (name !== 'role-agent') {
+      Object.assign(f.manifest.dsh, { client: { platform: 'web' } })
+      Object.assign(f.manifest.exports, { './client': './lib/client.js' })
+      f.files['lib/client.js'] = 'void 0'
+    }
+    f.files['package.json'] = JSON.stringify(f.manifest)
+    f.files['profile.defaults.patch.yml'] = "- id: alpha\n  name: '@mbda9091/alpha'\n  config: {}\n"
     for (const key of Object.keys(f.files)) f.files[key] = f.files[key]!.replaceAll('alpha', name)
-    const path = `local-${name}-1.0.0.tgz`; writeFileSync(join(directory, path), tarball(f.files))
+    const plugin = join(root, 'plugins', name); mkdirSync(plugin, { recursive: true })
+    writeFileSync(join(plugin, 'package.json'), f.files['package.json'])
+    const path = `local-${name}-${version}.tgz`; writeFileSync(join(directory, path), tarball(f.files))
     return describeArtifact(join(directory, path), path)
   })
-  const path = publishManifest(root, { version: 1, batch, createdAt: new Date().toISOString(), source: sourceState(root), tools: { node: process.version, pnpm: '11.28.5' }, packages })
+  const scope = [...names].sort().join('+')
+  const path = publishManifest(root, { version: 2, scope, fingerprint: {}, batch, createdAt: new Date().toISOString(), source: sourceState(root, scope), tools: { node: process.version, pnpm: '11.28.5', dsh }, packages })
   return loadArtifacts(root, path)
 }
-export function fakeAcceptance(set: ReturnType<typeof targetPackages>) {
-  const path = verificationPath(set, process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux')
-  mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify(verificationFixture(set)))
+export function fakeAcceptance(set: ReturnType<typeof targetPackages>, status: Report['status'] = 'passed') {
+  const platform = process.platform === 'darwin' ? 'mac' : 'linux', run = crypto.randomUUID()
+  const real = set.manifest.packages.map(p => p.name.split('/')[1]!)
+  const scope = { all: false, unit: real, real, repo: [] }, now = new Date().toISOString()
+  const artifact = registerVerification(set, scope, platform, dsh, run)
+  return writeReport(set.root, run, { version: 3, startedAt: now, finishedAt: now, status, dsh, platform, node: process.version, scope, artifact,
+    checks: plannedChecks(scope).map(c => ({ ...c, status: status === 'passed' ? 'passed' : 'failed' })) })
 }
 export function prepareTarget(f: ReturnType<typeof fixture>) {
   const dev = prepareDevelopment(f), host = join(f.root, '.formal-host'), home = join(f.root, '.formal-home')
@@ -34,11 +53,14 @@ export function prepareTarget(f: ReturnType<typeof fixture>) {
   writeFileSync(cli, `const fs=require('node:fs'),path=require('node:path'),args=process.argv.slice(2);
     ${recordStores}
     const mode=fs.existsSync(${JSON.stringify(mode)})?fs.readFileSync(${JSON.stringify(mode)},'utf8'):'';
-    if(args[0]==='--version'){console.log(mode==='version'?'0.9.0':'0.2.1-rc.2');process.exit(0)}
+    if(args[0]==='--version'){
+      require('node:assert/strict').ok(process.cwd().startsWith(${JSON.stringify(join(f.root, '.tmp/'))}));
+      require('node:assert/strict').equal(require('node:os').tmpdir(),process.cwd());
+      console.log(mode==='version'?'0.9.0':'${dsh}');process.exit(0)}
     if(args.includes('--dump-config')){const m=JSON.parse(fs.readFileSync(path.join(process.env.DSH_PROFILE_DIR,'package.json')));for(const name of m.dsh.profile.bundles)console.log('- id: '+name.split('/').at(-1)+'\\n  name: '+JSON.stringify(name));process.exit(0)}
     fs.appendFileSync(${JSON.stringify(trace)},JSON.stringify(args)+'\\n');
     import(${parser}).then(({readPackage})=>{const p=readPackage(fs.readFileSync(args[4])),profile=process.env.DSH_PROFILE_DIR;
-      if(mode==='second-fails'&&p.name==='@mbda9091/beta')process.exit(2);
+      if(mode==='second-fails'&&p.name==='@mbda9091/codex-login')process.exit(2);
       fs.mkdirSync(profile,{recursive:true});const file=path.join(profile,'package.json');
       const manifest=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{};
       manifest.dependencies??={};manifest.dependencies[p.name]='file:'+args[4];
@@ -53,6 +75,9 @@ export function prepareTarget(f: ReturnType<typeof fixture>) {
     fs.appendFileSync(${JSON.stringify(trace)},JSON.stringify(process.argv.slice(2))+'\\n');
     import(${parser}).then(({readPackage})=>{const name=process.argv[3],spec=JSON.parse(fs.readFileSync('package.json')).dependencies[name];
       const p=readPackage(fs.readFileSync(path.resolve(spec.slice(5)))),dir=path.join('node_modules',name);
+      const integrity='sha512-'+require('node:crypto').createHash('sha512').update(fs.readFileSync(spec.slice(5))).digest('base64');
+      const key=name+'@'+spec;
+      fs.writeFileSync('pnpm-lock.yaml',JSON.stringify({importers:{'.':{dependencies:{[name]:{specifier:spec,version:spec}}}},packages:{[key]:{resolution:{tarball:spec,integrity}}},snapshots:{[key]:{}}}));
       if(fs.existsSync(dir)&&fs.lstatSync(dir).isSymbolicLink())fs.unlinkSync(dir);
       for(const [file,bytes]of p.files){const dest=path.join(dir,file);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes)}
     }).catch(e=>{console.error(e);process.exitCode=1});`)
@@ -60,5 +85,12 @@ export function prepareTarget(f: ReturnType<typeof fixture>) {
   const context = () => loadCommandContext(fields, f.root, dev.env, 'target')
   return { ...dev, cli, host, home, trace, storeTrace, mode, fields, context }
 }
-export const installOptions = (manifest: string) => ({ mode: 'tarball' as const, manifest, all: false, skipBuild: false, dryRun: false })
+export function prepareDelivery(parent: ReturnType<typeof fixture>) {
+  const f = fixture(parent.root), t = prepareTarget(f), home = join(parent.root, 'home')
+  t.fields.home = home
+  const directory = join(home, 'profiles/web'); mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, 'package.json'), '{}')
+  return { ...t, home, root: f.root, directory }
+}
+export const installOptions = (root: string) => ({ archiveRoot: join(dirname(root), 'delivery/releases'), dryRun: false })
 export const deliveryReport = (path: string) => JSON.parse(readFileSync(path, 'utf8')) as DeliveryReport

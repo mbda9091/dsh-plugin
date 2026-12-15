@@ -3,7 +3,7 @@ import { it, mock } from 'node:test'
 import fs, { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { syncBuiltinESMExports } from 'node:module'
-import { finishEnvironmentCleanup, keepEnvironmentPaths, startEnvironmentCleanup, usesEnvironmentPaths, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
+import { finishWork, keepEnvironmentPaths, startWork, usesEnvironmentPaths, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
 import { cleanupEnvironmentTests } from '../../../../scripts/.build/commands/test-env-clean.js'
 import { FAILURE_RETENTION_MS } from '../../../../test/.runtime/runner/cleanup.js'
 import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
@@ -11,103 +11,79 @@ import { runToFilesAsync, sleep } from "../../../../scripts/.build/core/exec.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 function fixture() {
-  const root = makeTempDir('test-storage'), run = join(root, '.tmp/environment-tests/run-one')
-  const home = join(run, 'repo 中文 space-one/.formal-home'), dependencies = join(run, 'repo 中文 space-one/node_modules')
-  mkdirSync(home, { recursive: true }); mkdirSync(dependencies)
-  writeFileSync(join(home, 'temporary-data'), 'disposable')
+  const root = makeTempDir('test-storage'), run = join(root, '.tmp/tests/one')
+  const home = startWork(root, 'one'), state = join(run, 'cleanup-state.json')
+  assert.equal(home, join(run, 'work'))
+  writeFileSync(join(home, 'trace.zip'), 'disposable')
   writeFileSync(join(run, 'report.json'), '{"historical":"unchanged"}')
-  startEnvironmentCleanup(root, run, false)
-  const finish = (status: 'passed' | 'failed' = 'failed', complete = true) => finishEnvironmentCleanup(root, run, status, complete)
-  const ended = () => Date.parse(JSON.parse(readFileSync(join(run, 'cleanup-state.json'), 'utf8')).ended)
-  return { root, run, home, dependencies, finish, ended }
+  const finish = (status: 'passed' | 'failed' | 'interrupted' = 'failed') => finishWork(root, 'one', status)
+  const ended = () => Date.parse(JSON.parse(readFileSync(state, 'utf8')).ended)
+  return { root, run, home, state, finish, ended }
 }
 
-it('test cleanup: seven-day boundary deletes data but preserves the run and report bytes', async () => {
+it('V3: successful cleanup is immediate and removes only this work, not linked targets or reports', () => {
   const f = fixture()
   try {
-    f.finish()
-    const report = readFileSync(join(f.run, 'report.json'))
-    assert.equal((await cleanupEnvironmentTests(f.root, true, f.ended() + FAILURE_RETENTION_MS - 1)).items[0]!.action, 'retain')
-    assert.ok(existsSync(f.home))
-    const result = await cleanupEnvironmentTests(f.root, true, f.ended() + FAILURE_RETENTION_MS)
-    assert.equal(result.status, 'passed'); assert.equal(result.items.filter(item => item.removed).length, 2)
-    assert.equal(existsSync(f.home), false); assert.equal(existsSync(f.dependencies), false)
-    assert.deepEqual(readFileSync(join(f.run, 'report.json')), report)
-    assert.ok(existsSync(join(f.run, 'cleanup-state.json')))
-    assert.ok((await cleanupEnvironmentTests(f.root, true)).items.every(item => !item.removed))
-  } finally { removeDir(f.root) }
-})
-
-it('test cleanup: preview is read-only and success leftovers are immediately eligible', async () => {
-  const f = fixture()
-  try {
+    const neighbor = startWork(f.root, 'other')
+    symlinkSync(neighbor, join(f.home, 'linked'), 'dir')
+    assert.throws(() => startWork(f.root, 'one'))
+    for (const name of ['.', '../escape', '', 'x/y']) assert.throws(() => startWork(f.root, name))
     f.finish('passed')
-    const before = readFileSync(join(f.run, 'cleanup-state.json'))
-    const preview = await cleanupEnvironmentTests(f.root, false)
-    assert.equal(preview.status, 'preview'); assert.ok(preview.items.every(item => item.action === 'remove' && !item.removed))
-    assert.ok(existsSync(f.home)); assert.deepEqual(readFileSync(join(f.run, 'cleanup-state.json')), before)
-    assert.equal(existsSync(join(f.root, '.tmp/environment-tests/last-cleanup.json')), false)
-    assert.equal(existsSync(join(f.root, '.tmp/test-work.lock')), false)
-    assert.equal((await cleanupEnvironmentTests(f.root, true)).status, 'passed')
     assert.equal(existsSync(f.home), false)
+    assert.ok(existsSync(neighbor))
+    assert.equal(readFileSync(join(f.run, 'report.json'), 'utf8'), '{"historical":"unchanged"}')
   } finally { removeDir(f.root) }
 })
 
-for (const state of ['keep', 'unfinished', 'legacy', 'invalid-owner', 'escape', 'future'] as const) {
-  it(`test cleanup: ${state} is retained without touching data`, async () => {
-    const f = fixture()
-    try {
-      f.finish('passed', state !== 'unfinished')
-      const path = join(f.run, 'cleanup-state.json'), record = JSON.parse(readFileSync(path, 'utf8'))
-      if (state === 'keep') record.keep = true
-      if (state === 'invalid-owner') record.root = f.run
-      if (state === 'escape') record.paths.push('../../must-not-delete')
-      if (state === 'future') record.ended = new Date(Date.now() + 100000).toISOString()
-      if (state === 'legacy') rmSync(path); else writeFileSync(path, JSON.stringify(record))
-      const result = await cleanupEnvironmentTests(f.root, true)
-      assert.equal(result.status, 'passed'); assert.equal(result.items[0]!.action === 'remove', false)
-      assert.ok(existsSync(f.home)); assert.ok(existsSync(f.dependencies))
-    } finally { removeDir(f.root) }
-  })
-}
-
-it('test cleanup: evidence mixed with data is retained; no package cache or linked target is followed', async () => {
-  const f = fixture(), external = makeTempDir('test-storage-external')
+it('V3: only an ordinary failure older than seven days can be reclaimed; preview keeps all bytes', async () => {
+  const f = fixture()
   try {
-    writeFileSync(join(f.home, 'report.json'), '{"proof":true}')
-    rmSync(f.dependencies, { recursive: true }); symlinkSync(external, f.dependencies, process.platform === 'win32' ? 'junction' : 'dir')
-    writeFileSync(join(external, 'sentinel'), 'external package data')
-    mkdirSync(join(f.root, '.local/environment-tests/host'), { recursive: true })
-    writeFileSync(join(f.root, '.local/environment-tests/host/sentinel'), 'reusable host')
-    f.finish('passed')
-    const result = await cleanupEnvironmentTests(f.root, true)
-    assert.equal(result.status, 'passed'); assert.ok(existsSync(join(f.home, 'report.json')))
-    assert.equal(existsSync(f.dependencies), false)
-    assert.equal(readFileSync(join(external, 'sentinel'), 'utf8'), 'external package data')
-    assert.equal(readFileSync(join(f.root, '.local/environment-tests/host/sentinel'), 'utf8'), 'reusable host')
-  } finally { removeDir(f.root); removeDir(external) }
+    const shared = join(f.root, '.local/environment-tests/host')
+    mkdirSync(shared, { recursive: true })
+    symlinkSync(shared, join(f.home, 'cache'), 'dir')
+    f.finish()
+    const expiry = f.ended() + FAILURE_RETENTION_MS
+    assert.equal((await cleanupEnvironmentTests(f.root, true, expiry - 1)).items[0]!.action, 'retain')
+    const preview = await cleanupEnvironmentTests(f.root, false, expiry)
+    assert.equal(preview.status, 'preview'); assert.equal(preview.items[0]!.action, 'remove')
+    assert.ok(existsSync(join(f.home, 'trace.zip')))
+    const result = await cleanupEnvironmentTests(f.root, true, expiry)
+    assert.equal(result.status, 'passed'); assert.equal(result.items.filter(item => item.removed).length, 1)
+    assert.equal(existsSync(f.home), false); assert.ok(existsSync(shared))
+    assert.equal(readFileSync(join(f.run, 'report.json'), 'utf8'), '{"historical":"unchanged"}')
+    assert.ok((await cleanupEnvironmentTests(f.root, true, expiry)).items.every(item => !item.removed))
+  } finally { removeDir(f.root) }
 })
 
-for (const name of ['manifest.json', 'acceptance.report.json', 'node-trace.jsonl']) {
-  it(`test cleanup: ${name} keeps its containing temporary data`, async () => {
+for (const state of ['unfinished', 'interrupted', 'invalid-owner', 'unregistered', 'future', 'replaced', 'linked'] as const) {
+  it(`V3: ${state} stays protected after the deadline`, async () => {
     const f = fixture()
     try {
-      writeFileSync(join(f.home, name), '{"diagnostic":true}')
-      f.finish('passed')
-      const result = await cleanupEnvironmentTests(f.root, true)
-      assert.equal(result.status, 'passed'); assert.ok(existsSync(join(f.home, name)))
-      assert.ok(result.items.some(item => item.path === f.home && item.action === 'retain'))
+      if (state !== 'unfinished') f.finish(state === 'interrupted' ? state : 'failed')
+      const record = JSON.parse(readFileSync(f.state, 'utf8'))
+      if (state === 'invalid-owner') record.root = f.run
+      if (state === 'future') record.ended = new Date(Date.now() + 200 * FAILURE_RETENTION_MS).toISOString()
+      if (state === 'unregistered') rmSync(f.state); else writeFileSync(f.state, JSON.stringify(record))
+      if (state === 'replaced' || state === 'linked') {
+        fs.renameSync(f.home, join(f.run, 'old'))
+        if (state === 'linked') symlinkSync(join(f.run, 'old'), f.home, 'dir'); else mkdirSync(f.home)
+      }
+      if (state !== 'unfinished') assert.throws(() => f.finish('passed'))
+      const result = await cleanupEnvironmentTests(f.root, true, Date.now() + 100 * FAILURE_RETENTION_MS)
+      assert.ok(!result.items.some(item => item.removed)); assert.ok(existsSync(f.home))
     } finally { removeDir(f.root) }
   })
 }
 
-it('test cleanup: the actual private fixture pnpm-store is collected', async () => {
-  const f = fixture(), store = join(f.run, 'repo 中文 space-one/.shared-package/pnpm-store')
+it('V3: refusing linked roots and swapped work directories also applies during finalization', () => {
+  const f = fixture()
   try {
-    mkdirSync(store, { recursive: true }); writeFileSync(join(store, 'package-bytes'), 'private cold data')
-    f.finish('passed')
-    const result = await cleanupEnvironmentTests(f.root, true)
-    assert.ok(result.items.some(item => item.path === store && item.removed)); assert.equal(existsSync(store), false)
+    fs.renameSync(f.home, join(f.run, 'old')); symlinkSync(join(f.run, 'old'), f.home, 'dir')
+    assert.throws(() => f.finish('passed'))
+    assert.ok(existsSync(join(f.home, 'trace.zip')))
+    const other = join(f.root, 'other'); mkdirSync(other); symlinkSync(f.run, join(other, '.tmp'), 'dir')
+    assert.throws(() => startWork(other, 'bad'))
+    assert.equal(existsSync(join(f.run, 'tests')), false)
   } finally { removeDir(f.root) }
 })
 
@@ -166,7 +142,7 @@ it('test cleanup: a handled in-process L4 interruption cannot publish a normal e
     const record = JSON.parse(readFileSync(join(base, name, 'cleanup-state.json'), 'utf8'))
     assert.equal(record.complete, false); assert.equal(record.status, 'failed')
     const retained = await cleanupEnvironmentTests(f.root, true, Date.now() + 100 * FAILURE_RETENTION_MS)
-    assert.ok(retained.items.some(item => item.path === join(base, name) && item.reason === 'unfinished or exit unconfirmed'))
+    assert.ok(!retained.items.some(item => item.path.startsWith(base)))
     assert.ok(existsSync(join(base, name, 'repo 中文 space-signal/.formal-home')))
 
     // Unlike a handled cancellation, a worker disappearing before its exit proof
@@ -178,18 +154,6 @@ it('test cleanup: a handled in-process L4 interruption cannot publish a normal e
     assert.match(crashed.stderr, /exit unconfirmed; lock retained/)
     assert.equal((await cleanupEnvironmentTests(f.root, true)).status, 'skipped')
   } finally { removeDir(f.root) }
-})
-
-it('test cleanup: replaced ancestors fail closed and do not delete external data', async () => {
-  const f = fixture(), external = makeTempDir('test-storage-ancestor')
-  try {
-    f.finish('passed')
-    const directory = join(f.run, 'repo 中文 space-one')
-    rmSync(directory, { recursive: true }); mkdirSync(join(external, '.formal-home'))
-    symlinkSync(external, directory, process.platform === 'win32' ? 'junction' : 'dir')
-    assert.equal((await cleanupEnvironmentTests(f.root, true)).status, 'failed')
-    assert.ok(existsSync(join(external, '.formal-home')))
-  } finally { removeDir(f.root); removeDir(external) }
 })
 
 it('test cleanup: one work lock skips cleanup during tests and lets tests wait for cleanup', async () => {
@@ -225,10 +189,9 @@ it('test cleanup: cancelled waiting does not remove another command lock', async
 it('test cleanup: explicit historical home is kept before it is created', async () => {
   const f = fixture()
   try {
-    f.finish('passed')
+    f.finish()
     keepEnvironmentPaths(f.root, [join(f.run, 'new-explicit-home')])
     assert.equal(JSON.parse(readFileSync(join(f.run, 'cleanup-state.json'), 'utf8')).keep, true)
-    f.finish('failed') // A later report must not erase the user's/pinner's keep.
     assert.equal((await cleanupEnvironmentTests(f.root, true, Date.now() + 100 * FAILURE_RETENTION_MS)).items[0]!.reason, 'keep')
     assert.ok(existsSync(f.home)); assert.equal(existsSync(join(f.run, 'new-explicit-home')), false)
   } finally { removeDir(f.root) }
@@ -237,12 +200,12 @@ it('test cleanup: explicit historical home is kept before it is created', async 
 it('test cleanup: symlink consumer aliases and new children of aliases select the same protected run', () => {
   const f = fixture()
   try {
-    f.finish('passed')
+    f.finish()
     const cli = join(f.home, 'dsh.cjs'), alias = join(f.root, 'outside-dsh.cjs'), directory = join(f.root, 'outside-home')
     writeFileSync(cli, 'console.log("fixture")'); symlinkSync(cli, alias)
     symlinkSync(f.run, directory, process.platform === 'win32' ? 'junction' : 'dir')
     assert.equal(usesEnvironmentPaths(f.root, [alias]), true)
-    assert.equal(usesEnvironmentPaths(f.root, [join(directory, 'not-created-yet')]), true)
+    assert.equal(usesEnvironmentPaths(f.root, [join(directory, 'work/not-created-yet')]), true)
     assert.equal(usesEnvironmentPaths(f.root, [join(f.root, 'ordinary-user-home')]), false)
     keepEnvironmentPaths(f.root, [alias])
     assert.equal(JSON.parse(readFileSync(join(f.run, 'cleanup-state.json'), 'utf8')).keep, true)
@@ -252,7 +215,7 @@ it('test cleanup: symlink consumer aliases and new children of aliases select th
 it('test cleanup: a recognized Windows shim protects its resolved Node entry, not just the wrapper', () => {
   const f = fixture()
   try {
-    f.finish('passed')
+    f.finish()
     const entry = join(f.home, 'dsh.cjs'), shim = join(f.root, 'external-dsh.cmd')
     writeFileSync(entry, 'console.log("fixture")')
     writeFileSync(shim, `@echo off\n"%_prog%" "${entry}" %*\n`)
@@ -279,56 +242,25 @@ it('test cleanup: the common lock is atomically published with a complete owners
   } finally { mocked.mock.restore(); syncBuiltinESMExports(); removeDir(f.root) }
 })
 
-it('test cleanup: a failed removal stops the pass, reports failure and can be retried', async () => {
+it('V3: a failed success cleanup cannot pass; failed historical removals can be retried', async () => {
   const f = fixture(), original = fs.rmSync
   try {
-    f.finish('passed')
+    const expiry = Date.now() + 2 * FAILURE_RETENTION_MS
     const mocked = mock.method(fs, 'rmSync', (...args: Parameters<typeof fs.rmSync>) => {
       if (args[0] === f.home) throw new Error('fixture permission denied')
       return original(...args)
     })
     syncBuiltinESMExports()
     try {
-      const result = await cleanupEnvironmentTests(f.root, true)
+      assert.throws(() => f.finish('passed'), /permission denied/)
+      assert.ok(existsSync(f.home))
+      f.finish('failed')
+      const result = await cleanupEnvironmentTests(f.root, true, expiry)
       assert.equal(result.status, 'failed'); assert.match(result.error!, /permission denied/)
       assert.ok(existsSync(f.home))
-      assert.equal(JSON.parse(readFileSync(join(f.root, '.tmp/environment-tests/last-cleanup.json'), 'utf8')).status, 'failed')
+      assert.equal(JSON.parse(readFileSync(join(f.root, '.tmp/tests/last-cleanup.json'), 'utf8')).status, 'failed')
     } finally { mocked.mock.restore(); syncBuiltinESMExports() }
-    assert.equal((await cleanupEnvironmentTests(f.root, true)).status, 'passed')
+    assert.equal((await cleanupEnvironmentTests(f.root, true, expiry)).status, 'passed')
     assert.equal(existsSync(f.home), false)
-  } finally { removeDir(f.root) }
-})
-
-it('test cleanup: nested L5 suite data respects retention and preserves evidence', async () => {
-  const f = fixture()
-  try {
-    const suite = join(f.run, 'repo 中文 space-one/.tmp/l5/run-aggregate/suites/codex-quota/run-owned')
-    for (const path of ['dsh-home', 'bin', 'workspace', 'logs']) mkdirSync(join(suite, path), { recursive: true })
-    writeFileSync(join(suite, 'report.json'), '{"proof":"retained"}')
-    f.finish()
-    const before = f.ended() + FAILURE_RETENTION_MS - 1
-    assert.ok((await cleanupEnvironmentTests(f.root, false, before)).items.every(i => i.action === 'retain'))
-    const preview = await cleanupEnvironmentTests(f.root, false, before + 1)
-    assert.equal(preview.items.filter(i => i.path.startsWith(suite)).length, 3)
-    assert.ok(existsSync(join(suite,'dsh-home')))
-    assert.equal((await cleanupEnvironmentTests(f.root, true, before + 1)).status, 'passed')
-    assert.equal(existsSync(join(suite,'dsh-home')), false)
-    assert.equal(existsSync(join(suite,'logs')), true)
-    assert.equal(readFileSync(join(suite,'report.json'),'utf8'), '{"proof":"retained"}')
-  } finally { removeDir(f.root) }
-})
-
-
-it('test cleanup: L6 environment leftovers are collected while combination evidence stays', async () => {
-  const f = fixture(), base = join(f.run, 'repo 中文 space-one/.tmp/l6/run-combination')
-  try {
-    mkdirSync(join(base, 'dsh-home'), { recursive: true })
-    mkdirSync(join(base, 'workspace'))
-    writeFileSync(join(base, 'report.json'), '{"combination":"proof"}')
-    f.finish('passed')
-    const result = await cleanupEnvironmentTests(f.root, true)
-    assert.ok(result.items.some(item => item.path === join(base, 'dsh-home') && item.removed))
-    assert.equal(existsSync(join(base, 'workspace')), false)
-    assert.equal(readFileSync(join(base, 'report.json'), 'utf8'), '{"combination":"proof"}')
   } finally { removeDir(f.root) }
 })

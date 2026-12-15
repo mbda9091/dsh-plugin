@@ -154,6 +154,9 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', onClick: () => locale.setLocale('en') }, 'English'),
             h('button', { type: 'button', onClick: () => locale.setLocale('zh') }, '中文'))
           }
+          // Only the notification suite exercises this synthetic echo panel.
+          // Do not crowd the real plugins' dock in unrelated browser contexts.
+          if (!window.__DSH_TEST_ECHO_PANEL__) return
           uiCtx.slots.inject('conversation.composer.dock', () => {
             const dispose = uiCtx.slots.register({ name: 'conversation.composer.dock', id: 'web-hello', order: 5 }, WebHello)
             state.registered = true

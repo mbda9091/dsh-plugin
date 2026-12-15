@@ -7,14 +7,15 @@
  * @param cookie - cookie header from {@link fetchAuthorizedPage}.
  * @returns a short assertion detail.
  */
-export async function checkSse(pageUrl: string, cookie: string): Promise<string> {
+export async function checkSse(pageUrl: string, cookie: string, parent?: AbortSignal): Promise<string> {
   const endpoint = new URL('api/notify-web/events', pageUrl)
   endpoint.searchParams.set('protocol', '4')
   const controller = new AbortController()
+  const signal = parent ? AbortSignal.any([controller.signal, parent]) : controller.signal
   const timer = setTimeout(() => controller.abort(), 5000)
   try {
     const anonymous = await fetch(endpoint, {
-      signal: controller.signal,
+      signal,
       headers: { accept: 'text/event-stream' },
     })
     await anonymous.text()
@@ -22,7 +23,7 @@ export async function checkSse(pageUrl: string, cookie: string): Promise<string>
       throw new Error(`unauthenticated GET ${endpoint.pathname} returned ${anonymous.status}, expected 401/403`)
     }
     const response = await fetch(endpoint, {
-      signal: controller.signal,
+      signal,
       headers: {
         accept: 'text/event-stream',
         ...cookie === '' ? {} : { cookie },
@@ -49,4 +50,3 @@ export async function checkSse(pageUrl: string, cookie: string): Promise<string>
     controller.abort()
   }
 }
-

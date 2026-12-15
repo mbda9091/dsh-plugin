@@ -41,11 +41,17 @@ export function plannedChecks(scope: Scope): Check[] {
       if (!suite.fixture.length) throw new Error(`empty browser checks for ${owner}`)
       for (const id of suite.fixture) add(owner, id)
     }
-    if (all) add('repo', 'integration')
+    if (all) for (const id of integrationChecks) add('repo', id)
     add('repo', 'verify-artifacts')
   }
+  for (const group of publicRealGroups(scope)) add('repo', `environment-${group}`)
   add('repo', 'cleanup')
   return checks
+}
+
+export const integrationChecks = ['I1', 'I2', 'I3', 'I4']
+export function publicRealGroups(scope: Scope) {
+  return scope.repo.filter(group => group !== 'shared' && (group !== 'build' || scope.real.length))
 }
 
 export function assertChecks(expected: Check[], actual: Check[]): void {
