@@ -8,5 +8,5 @@ if (task === 'pack:stage') {
   const { packCandidate } = await import('./core/pack-stage.js')
   packCandidate(process.cwd(), env)
 } else if (task === 'build' || task === 'check') {
-  process.exitCode = await buildPackage(process.cwd(), task === 'check', env)
+  process.exitCode = buildPackage(process.cwd(), task === 'check', env)
 } else throw new Error(`unknown package task: ${task}`)

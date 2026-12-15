@@ -7,7 +7,7 @@ import type { fixture } from '../../harness/environment.js'
 import { prepareIsolation } from '../../harness/isolation.js'
 import { runPackageTask } from '../../../../../scripts/.build/core/package-task.js'
 import { requirePlugin } from '../../../../../scripts/.build/core/plugins.js'
-import { runPack } from "../../../../../scripts/.build/commands/pack.js"
+import { prepareArtifacts } from "../../../../../scripts/.build/commands/pack.js"
 import { runL4 } from "../../../../../scripts/.build/commands/l4.js"
 import { runVerifyArtifacts } from "../../../../../scripts/.build/commands/verify-artifacts.js"
 import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
@@ -40,9 +40,9 @@ async function prepare(f: ReturnType<typeof fixture>) {
     writeFileSync(join(f.root, 'node_modules', name, 'package.json'), readFileSync(join(sourceRoot, 'node_modules', name, 'package.json')))
   }
   completeBuild(f.root, beginBuild(f.root))
-  let manifest = ''
-  assert.equal(await runPack({ skipBuild: true }, settings, path => { manifest = path }), 0)
-  return { settings, manifest, set: loadArtifacts(f.root, manifest) }
+  const set = await prepareArtifacts({ skipBuild: true, bindSource: true }, settings)
+  assert.ok(typeof set !== 'number')
+  return { settings, manifest: set.path, set }
 }
 
 it('ART-01 fixed real tarball installs identical bytes with no source lib fallback or repack', { timeout: 240_000 }, () => environmentCase('ART-01', async f => {
@@ -92,10 +92,11 @@ it('ART-04-real real Web acceptance explicitly refuses desktop other platform an
 
 it('ART-05-real competing packs serialize unique batches and replacement during real consumption fails', { timeout: 240_000 }, () => environmentCase('ART-05-real', async f => {
   const { settings } = await prepare(f)
-  let manifest = ''
-  const results = await Promise.allSettled([runPack({ skipBuild: true }, settings, path => { manifest = path }), runPack({ skipBuild: true }, settings)])
+  const results = await Promise.allSettled([prepareArtifacts({ skipBuild: true }, settings), prepareArtifacts({ skipBuild: true }, settings)])
   assert.equal(results[0]!.status, 'fulfilled'); assert.equal(results[1]!.status, 'rejected')
-  const set = loadArtifacts(f.root, manifest), item = set.manifest.packages[0]!
+  const published = results[0].value
+  assert.ok(typeof published !== 'number')
+  const set = loadArtifacts(f.root, published.path), item = set.manifest.packages[0]!
   const code = await runIsolatedTest('art-mutation', settings, { keep: false, timeoutMs: 120000 }, async c => {
     await c.step('contracts', async () => artifactPrerequisites(c, set))
     await c.step('profile', () => initProfile(c, 'init', c.home))

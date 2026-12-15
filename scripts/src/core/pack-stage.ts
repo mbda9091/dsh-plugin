@@ -3,6 +3,7 @@ import { existsSync, globSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, 
 import { basename, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { checkPackedSource, readPackage, type PackageContent } from './artifact-package.js'
+import { artifactMetadata } from './artifacts.js'
 import { commandEnv, isolatedTestEnv, type CommandContext } from './command-context.js'
 import { digest, safeConfigPath } from './fs-safety.js'
 import { isRecord, readJson } from './json.js'
@@ -50,11 +51,17 @@ function packFiles(plugin: Plugin): string[] {
   return files
 }
 
-function candidate(plugin: Plugin): string {
-  const path = join(plugin.dir, '.pack-stage', `mbda9091-${plugin.dirName}-${plugin.version}.tgz`)
-  safeConfigPath(join(plugin.dir, '.pack-stage'), path)
-  assertStageContent(plugin, readPackage(readFileSync(path)))
-  return path
+export function candidate(plugin: Plugin, directory = join(plugin.dir, '.pack-stage')) {
+  const file = `${plugin.packageName.replace(/^@/, '').replaceAll('/', '-')}-${plugin.version}.tgz`
+  const path = join(directory, file)
+  safeConfigPath(directory, path)
+  const bytes = readFileSync(path), pkg = readPackage(bytes)
+  if (plugin.manifest.wireit) assertStageContent(plugin, pkg)
+  else {
+    if (pkg.name !== plugin.packageName || pkg.version !== plugin.version) throw new Error('packed identity differs from source')
+    checkPackedSource(plugin.dir, pkg)
+  }
+  return { path, artifact: artifactMetadata(file, pkg, digest(bytes)) }
 }
 
 /** Wireit worker: never publish batches, update pointers or invoke the CLI. */
@@ -71,7 +78,7 @@ export function packCandidate(dir: string, env: NodeJS.ProcessEnv): void {
 }
 
 /** Cache hits and restored files cross the same validation boundary as cold runs. */
-export async function stagePackage(plugin: Plugin, context: CommandContext, pnpm: string): Promise<string> {
+export async function stagePackage(plugin: Plugin, context: CommandContext, pnpm: string) {
   const script = checkPnpm(pnpm, context.root)
   safeConfigPath(context.root, join(plugin.dir, '.pack-stage'))
   packFiles(plugin)

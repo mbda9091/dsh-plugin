@@ -91,8 +91,11 @@ export function publishManifest(root: string, manifest: ArtifactManifest): strin
   return path
 }
 export function describeArtifact(path: string, relativePath: string): Artifact {
-  const bytes = readFileSync(path), pkg = readPackage(bytes)
-  return { path: relativePath, name: pkg.name, version: pkg.version, sha256: digest(bytes), surfaces: pkg.surfaces, platforms: pkg.platforms, client: pkg.client, files: pkg.hashes }
+  const bytes = readFileSync(path)
+  return artifactMetadata(relativePath, readPackage(bytes), digest(bytes))
+}
+export function artifactMetadata(path: string, pkg: PackageContent, sha256: string): Artifact {
+  return { path, name: pkg.name, version: pkg.version, sha256, surfaces: pkg.surfaces, platforms: pkg.platforms, client: pkg.client, files: pkg.hashes }
 }
 export function loadArtifacts(root: string, input: string, current = true): ArtifactSet {
   return readBatch(root, input, current)
@@ -123,7 +126,7 @@ function readBatch(root: string, input: string, current: boolean, preparingHash?
     const bytes = readFileSync(archive)
     if (digest(bytes) !== item.sha256) throw new Error(`artifact hash changed: ${item.name}`)
     const pkg = readPackage(bytes)
-    if (JSON.stringify(describeArtifact(archive, item.path)) !== JSON.stringify(item)) throw new Error(`artifact metadata/content mismatch: ${item.name}`)
+    if (JSON.stringify(artifactMetadata(item.path, pkg, item.sha256)) !== JSON.stringify(item)) throw new Error(`artifact metadata/content mismatch: ${item.name}`)
     packages.set(pkg.name, pkg)
   }
   return { root, path, hash: digest(bytes), manifest, packages, fixed: !current }

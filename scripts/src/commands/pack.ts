@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { constants, copyFileSync, existsSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
-import { artifactLock, describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState, type ArtifactSet } from '../core/artifacts.js'
+import { constants, copyFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { artifactLock, loadArtifacts, newBatch, publishManifest, sourceState, type ArtifactSet } from '../core/artifacts.js'
 import { expectedPnpm, declaredDshVersion } from '../core/toolchain.js'
-import { checkPackedSource, readPackage } from '../core/artifact-package.js'
+import { candidate, stagePackage } from '../core/pack-stage.js'
 import { commandEnv, configuredPnpm, loadCommandContext } from '../core/command-context.js'
 import type { CommandContext } from '../core/command-context.js'
 import { discoverPlugins } from '../core/plugins.js'
@@ -28,19 +28,24 @@ export function runInherited(command: string, args: readonly string[], cwd: stri
 
 interface PackOptions { skipBuild: boolean; plugins?: readonly Plugin[]; bindSource?: boolean; rebuild?: boolean }
 
-export async function runPack(options: PackOptions, context: CommandContext = loadCommandContext(), onManifest?: (path: string) => void): Promise<number> {
+export async function runPack(options: PackOptions, context: CommandContext = loadCommandContext()): Promise<number> {
+  const result = await prepareArtifacts(options, context)
+  return typeof result === 'number' ? result : 0
+}
+
+/** Return the validated publication to consumers; propagate a failing tool's exit code unchanged. */
+export async function prepareArtifacts(options: PackOptions, context: CommandContext): Promise<ArtifactSet | number> {
   const release = artifactLock(context.root)
-  try { return await packUnlocked(options, context, onManifest) } finally { release() }
+  try { return await packUnlocked(options, context) } finally { release() }
 }
 
 export async function prepareCiArtifacts(context: CommandContext): Promise<ArtifactSet> {
-  let manifest: string | undefined
-  const code = await runPack({ skipBuild: false, bindSource: true }, context, path => { manifest = path })
-  if (code !== 0 || !manifest) throw new Error('CI package preparation failed')
-  return loadArtifacts(context.root, manifest)
+  const result = await prepareArtifacts({ skipBuild: false, bindSource: true }, context)
+  if (typeof result === 'number') throw new Error(`CI package preparation failed: exit ${result}`)
+  return result
 }
 
-export async function packUnlocked(options: PackOptions, context: CommandContext, onManifest?: (path: string) => void): Promise<number> {
+async function packUnlocked(options: PackOptions, context: CommandContext): Promise<ArtifactSet | number> {
   const root = context.root
   const pnpm = configuredPnpm(context)
   const plugins = options.plugins ?? discoverPlugins(root)
@@ -56,24 +61,14 @@ export async function packUnlocked(options: PackOptions, context: CommandContext
   const direct = options.skipBuild || options.rebuild ? newBatch(root) : undefined
   const candidates = []
   for (const plugin of plugins) {
-    let path: string
     if (direct) {
       if (options.rebuild && await runPackageTask(plugin, 'build', context, randomUUID())) return 1
       const code = runInherited(process.execPath, [pnpm, 'pack', '--pack-destination', direct.directory], plugin.dir, commandEnv(context))
       if (code !== 0) return code
-      path = join(direct.directory, `${plugin.packageName.replace(/^@/, '').replaceAll('/', '-')}-${plugin.version}.tgz`)
+      candidates.push(candidate(plugin, direct.directory))
     } else {
-      const { stagePackage } = await import('../core/pack-stage.js')
-      path = await stagePackage(plugin, context, pnpm)
+      candidates.push(await stagePackage(plugin, context, pnpm))
     }
-    const artifact = describeArtifact(path, basename(path))
-    if (direct) {
-      const content = readPackage(readFileSync(path))
-      if (plugin.manifest.wireit) (await import('../core/pack-stage.js')).assertStageContent(plugin, content)
-      else checkPackedSource(plugin.dir, content)
-    }
-    if (artifact.name !== plugin.packageName || artifact.version !== plugin.version) throw new Error('packed identity differs from source')
-    candidates.push({ path, artifact })
   }
   if (options.skipBuild) assertCurrentBuild(root)
   const packages = candidates.map(c => c.artifact)
@@ -88,9 +83,9 @@ export async function packUnlocked(options: PackOptions, context: CommandContext
   const manifest = publish ? publishManifest(root, { version: 2, scope, batch: publish.batch, createdAt: new Date().toISOString(), source, fingerprint,
     ...(same && previous ? { reusedFrom: previous.manifest.batch } : {}),
     tools: { node: process.version, pnpm: expectedPnpm(root), dsh: declaredDshVersion(root) }, packages }) : previous!.path
-  const result = loadArtifacts(root, manifest, false)
+  const result = loadArtifacts(root, manifest, options.bindSource === true)
   if (!publish && result.hash !== previous!.hash) throw new Error('artifact changed during reuse')
-  console.log(`${publish ? 'published' : 'reused'} artifact manifest: ${manifest}`); onManifest?.(manifest)
+  console.log(`${publish ? 'published' : 'reused'} artifact manifest: ${manifest}`)
   for (const item of packages) console.log(join(root, 'dist/batches', result.manifest.batch, item.path))
-  return 0
+  return result
 }

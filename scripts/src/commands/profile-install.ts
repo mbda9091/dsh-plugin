@@ -7,7 +7,7 @@ import { inspectTarget } from '../core/formal-target.js'
 import { validateDevelopmentPaths } from '../core/development.js'
 import { discoverPlugins, requirePlugin } from '../core/plugins.js'
 import { isTargetCompatible, resolveTarget } from '../core/targets.js'
-import { runPack } from './pack.js'
+import { prepareArtifacts } from './pack.js'
 import { runDirectArtifactInstall } from './install-artifacts.js'
 import { packageDefaults, planProfilePatch } from '../core/profile-patch.js'
 import { plainPath } from '../core/daily-contract.js'
@@ -41,12 +41,10 @@ export async function runProfileInstall(options: ProfileInstallOptions, context:
   if (options.dryRun) return 0
   writeFileSync(lock, JSON.stringify({ pid: process.pid }), { flag: 'wx', mode: 0o600 })
   try {
-    let path: string | undefined
     const tools = loadCommandContext({ pnpmScript: configuredPnpm(context) }, context.root, context.env)
-    const code = await runPack({ skipBuild: false, plugins: selected, rebuild: options.rebuild }, tools, value => { path = value })
-    if (code !== 0) return code
-    if (!path) throw new Error('packing produced no manifest')
+    const prepared = await prepareArtifacts({ skipBuild: false, plugins: selected, rebuild: options.rebuild }, tools)
+    if (typeof prepared === 'number') return prepared
     if (JSON.stringify(inspectTarget(context).identity) !== JSON.stringify(initial.identity)) throw new Error('target identity changed')
-    return await runDirectArtifactInstall({ mode: 'tarball', manifest: path, only: selected.map(p => p.packageName).join(','), archiveRoot, all: false, skipBuild: false, dryRun: false }, context)
+    return await runDirectArtifactInstall({ mode: 'tarball', manifest: prepared.path, only: selected.map(p => p.packageName).join(','), archiveRoot, all: false, skipBuild: false, dryRun: false }, context)
   } finally { unlinkSync(lock) }
 }
