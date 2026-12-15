@@ -12,8 +12,8 @@ export { repoRoot }
  * system temp directory is not guaranteed to be writable there.
  */
 export function makeTempDir(prefix: string): string {
-  const base = join(repoRoot, '.tmp', 'test')
-  safeConfigPath(repoRoot, base)
+  const base = join(process.env.DSH_TEST_WORK ?? join(repoRoot, '.tmp'), 'test')
+  safeConfigPath(join(repoRoot, '.tmp'), base)
   if (/[\\/]/.test(prefix)) throw new Error('expected a temporary directory name, not a path')
   mkdirSync(base, { recursive: true })
   return mkdtempSync(join(base, `${prefix}-`))
