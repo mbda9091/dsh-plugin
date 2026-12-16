@@ -1,0 +1,24 @@
+[
+  {
+    "entry": "web-l5.ts",
+    "fixtures": [
+      "test/fixtures/web-hello"
+    ],
+    "checks": [
+      "notification-reopen-continues",
+      "slot-interaction-theme-locale-reload",
+      "question-real-tool-sse",
+      "question-ptc-received-sse",
+      "question-leader-handover",
+      "legacy-question-identity-three-tabs",
+      "completion-goal",
+      "completion-subagents",
+      "mainview-completion-retract",
+      "approval-live-service",
+      "question-hide-cross-page",
+      "notification-en",
+      "notification-zh",
+      "notification-denied"
+    ]
+  }
+]

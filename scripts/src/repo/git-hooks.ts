@@ -84,7 +84,7 @@ export function setupGitHooks(root = repoRoot, security = false): number {
 export async function main(args: string[]): Promise<number> {
   if (args[0] === 'pre-push') {
     try {
-      if (await runTestEnvClean(true, repoRoot, true) !== 0) console.error('pre-push: test cleanup failed; push may continue')
+      if (await runTestEnvClean(true, repoRoot) !== 0) console.error('pre-push: test cleanup failed; push may continue')
     } catch (error) { console.error(`pre-push: test cleanup failed; push may continue: ${errorMessage(error)}`) }
     return 0
   }

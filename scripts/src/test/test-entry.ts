@@ -2,21 +2,11 @@ import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { repoRoot } from '../shared/root.js'
 import { isolatedTestEnv, type CommandContext } from '../command-context.js'
 import { plannedChecks, type Scope, type Report } from './verification.js'
 import { writeReport } from './verification-store.js'
 import { redactLaunchTokens } from '../shared/redaction.js'
-
-interface TestEntries {
-  verification: { runVerification(run: string, report: Report, settings: CommandContext): Promise<number> }
-  cleanup: { cleanRuns(root: string, apply: boolean, now: number): import('./test-storage.js').CleanupResult }
-}
-
-export function prepareTestRuntime(): void {
-  if (compileTestProject(join(repoRoot, 'test/tsconfig.runtime.json'), isolatedTestEnv(process.env))) throw new Error('test runtime compilation failed')
-}
 
 export function compileTestProject(project: string, env: NodeJS.ProcessEnv, ...flags: string[]): number {
   const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc')
@@ -35,10 +25,10 @@ export async function verify(scope: Scope, settings: CommandContext): Promise<nu
     report.status = 'not-applicable'; report.finishedAt = report.startedAt
     console.log(`not-applicable (no affected checks): ${writeReport(repoRoot, run, report)}`); return 0
   }
-  let entry: TestEntries['verification']
+  let entry: typeof import('./run.js')
   try {
     if (scope.repo.length && compileTestProject('scripts', isolatedTestEnv(process.env), '--noEmit')) throw new Error('scripts type-check failed')
-    entry = await loadTestEntry('verification')
+    entry = await import('./run.js')
   } catch (error) {
     const check = checks.find(c => c.owner === 'repo' && c.id === 'type-check')!
     check.status = 'failed'; check.error = redactLaunchTokens(String(error))
@@ -46,16 +36,4 @@ export async function verify(scope: Scope, settings: CommandContext): Promise<nu
     console.error(`${check.error}; failed: ${writeReport(repoRoot, run, report)}`); return 1
   }
   return entry.runVerification(run, report, settings)
-}
-
-export async function loadTestEntry<K extends keyof TestEntries>(name: K): Promise<TestEntries[K]> {
-  if (!existsSync(join(repoRoot, 'test/src/runner', `${name}.ts`))) {
-    throw new Error(`test source entry is missing: ${name}`)
-  }
-  prepareTestRuntime()
-  return loadPreparedTestEntry(name)
-}
-
-export function loadPreparedTestEntry<K extends keyof TestEntries>(name: K): Promise<TestEntries[K]> {
-  return import(pathToFileURL(join(repoRoot, 'test/.runtime/runner', `${name}.js`)).href) as Promise<TestEntries[K]>
 }

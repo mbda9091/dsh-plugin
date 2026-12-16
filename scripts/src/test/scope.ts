@@ -11,6 +11,19 @@ export { repoChecks }
 
 /** One classification for both change selection and repository test discovery. */
 export function commonGroup(path: string): string {
+  const [, , flow, area] = path.split('/')
+  if (flow === 'build' || flow === 'pack') return 'build'
+  if (flow === 'dev' || flow === 'install') return 'install'
+  if (flow === 'test') return 'test'
+  if (flow === 'repo') {
+    if (area === 'real' || area === 'init') return 'init'
+    if (area === 'shared' || area === 'build') return area
+  }
+  throw new Error(`unknown tool test path: ${path}`)
+}
+
+// Old paths occur on the deleted side of a cross-layout diff, never in discovery.
+function legacyGroup(path: string): string {
   const name = posix.basename(path)
   if (/^(git-hooks|tools)\./.test(name)) return 'init'
   if (/^workspace-edges\./.test(name)) return 'shared'
@@ -32,7 +45,7 @@ export function fullScope(root: string): Scope {
   return { all: true, repo: [...repoChecks], unit: plugins.map(plugin => plugin.dirName), real: available(plugins) }
 }
 export function needsBrowser(root: string, scope: Scope): boolean {
-  return discoverPlugins(root).some(p => scope.real.includes(p.dirName) && (hasBrowser(p.dirName) || !!p.dsh.client))
+  return scope.all || discoverPlugins(root).some(p => scope.real.includes(p.dirName) && (!!p.dsh.client || hasBrowser(p.dirName)))
 }
 
 /** Wireit still schedules tasks. Here we only follow reverse package edges to find consumers. */
@@ -73,7 +86,7 @@ function sharedConsumers(root: string, plugins: Plugin[], paths: Set<string>) {
 // These boundaries contain isolated calculations. Other plugin files (including
 // shared protocols, adapters and mixed modules) are real by default.
 const pure = new Set(['plugins/compaction-count/src/projection.ts'])
-function mapPaths(root: string, paths: Set<string>): Scope {
+function mapPaths(root: string, paths: Set<string>, all: boolean): Scope {
   const plugins = discoverPlugins(root), ids = plugins.map(p => p.dirName)
   const unit = new Set<string>(), real = new Set<string>(), repo = new Set<string>()
   const shared = new Set<string>(), unknown: string[] = []
@@ -90,15 +103,24 @@ function mapPaths(root: string, paths: Set<string>): Scope {
       if (!path.endsWith('.md')) shared.add(path)
       continue
     }
-    const plugin = /^(plugins|test\/(?:src|fixtures)\/plugins)\/([^/]+)\/(.+)$/.exec(path)
+    const plugin = /^(plugins|test\/(?:src\/|fixtures\/)?plugins)\/([^/]+)\/(.+)$/.exec(path)
     if (plugin) {
       const id = plugin[2]!, file = plugin[3]!
       if (!ids.includes(id)) { unknown.push(path); continue }
-      const isolated = plugin[1] === 'plugins' ? pure.has(path) || /^src\/(pure|logic)\//.test(file)
-        : plugin[1] === 'test/src/plugins' && /^(unit|l1|l2|l3)\//.test(file)
-      select(id, !isolated)
+      if (plugin[1] === 'plugins') select(id, !(pure.has(path) || /^src\/(pure|logic)\//.test(file)))
+      else if (file.startsWith('acceptance/') || file.endsWith('.md')) continue
+      else if (file.startsWith('unit/')) select(id, false)
+      else if (/^(real|fixtures)\//.test(file)) select(id, true)
+      else if (plugin[1] !== 'test/plugins') select(id, !/^l[123]\//.test(file))
+      else unknown.push(path)
     } else if (/^(archive-plugins\/|docs\/)|\.md$/.test(path)) continue
-    else if (/^(\.security\/|\.github\/actions\/security-|scripts\/(init\.sh|git-hooks\.mjs|src\/git-hooks\.ts)|test\/security-boundary\.py)/.test(path)) common('init')
+    else if (/^test\/(src\/)?integration\//.test(path)) all = true
+    else if (path.startsWith('test/tool/')) {
+      const group = commonGroup(path)
+      // The artifact checks consume the enclosing run's batch, never a historical one.
+      const batch = group === 'build' && path.includes('/real/')
+      common(group, batch ? 'real' : needsPluginOutputs(path) ? 'unit' : 'none')
+    } else if (/^(\.security\/|\.github\/actions\/security-|scripts\/(init\.sh|git-hooks\.mjs|src\/git-hooks\.ts)|test\/security-boundary\.py)/.test(path)) common('init')
     else if (/^(\.github\/workflows\/|\.gitignore$|\.gitattributes$)/.test(path)) common('test')
     else if (/^(package\.json|pnpm-workspace\.yaml|tsconfig\.base\.json|LICENSE)$/.test(path)) common('build', 'real')
     else if (/^profiles\//.test(path)) common('install', 'real')
@@ -121,8 +143,8 @@ function mapPaths(root: string, paths: Set<string>): Scope {
         common('build', 'real'); common('install'); common('test')
       } else unknown.push(path)
     } else if (/^test\/src\/common\/(l[123]|unit|environment)\//.test(path)) {
-      common(commonGroup(path), needsPluginOutputs(path) ? 'unit' : 'none')
-    } else if (/^test\/(src\/(runner|common|integration)\/|contracts\/|fixtures\/common\/|tsconfig.*\.json$)/.test(path)) {
+      common(legacyGroup(path), needsPluginOutputs(path) ? 'unit' : 'none')
+    } else if (/^test\/(src\/(runner|common)\/|contracts\/|fixtures\/|tsconfig.*\.json$)/.test(path)) {
       if (/\/(cleanup|environment(-worker)?|repo-quick)\.ts$/.test(path)) common('test')
       else common('test', /\/runner\/(quick|plugin-quick|node-tests|units?)\.ts$/.test(path) ? 'unit' : 'real')
     } else unknown.push(path)
@@ -132,6 +154,7 @@ function mapPaths(root: string, paths: Set<string>): Scope {
     common('shared')
     for (const id of sharedConsumers(root, plugins, shared)) select(id, true)
   }
+  if (all) return fullScope(root)
   return { all: false, repo: repoChecks.filter(id => repo.has(id)), unit: ids.filter(id => unit.has(id)), real: available(plugins).filter(id => real.has(id)) }
 }
 
@@ -147,6 +170,7 @@ export function selectScope(root: string, base: string, ci: boolean): Scope {
   // Disable rename detection so both sides appear, including an unstaged delete + new file.
   const paths = new Set(git('diff', '--no-renames', '--name-only', '-z', sha, ...(ci ? ['HEAD'] : []), '--').split('\0').filter(Boolean))
   if (!ci) for (const file of git('ls-files', '--others', '--exclude-standard', '--exclude=/.tmp/', '-z').split('\0')) if (file) paths.add(file)
+  let upgrade = false
   for (const path of [...paths]) {
     if (!/^(?:plugins\/(?:common\/)?[^/]+\/)?package\.json$|^pnpm-lock\.yaml$/.test(path)) continue
     const previous = at(sha, path)
@@ -154,11 +178,11 @@ export function selectScope(root: string, base: string, ci: boolean): Scope {
       : existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : undefined
     if (path === 'pnpm-lock.yaml') {
       if (!previous || !current) throw new Error('cannot compare pnpm-lock.yaml; specify an explicit scope')
-      const { upgrade, affected } = lockImpact(previous, current)
-      if (upgrade) return fullScope(root)
+      const impact = lockImpact(previous, current)
+      upgrade ||= impact.upgrade
       paths.delete(path)
-      for (const importer of affected) paths.add(posix.join(importer, 'package.json'))
-    } else if (previous && current && hasUpgrade(JSON.parse(previous), JSON.parse(current))) return fullScope(root)
+      for (const importer of impact.affected) paths.add(posix.join(importer, 'package.json'))
+    } else if (previous && current && hasUpgrade(JSON.parse(previous), JSON.parse(current))) upgrade = true
   }
-  return mapPaths(root, paths)
+  return mapPaths(root, paths, upgrade)
 }

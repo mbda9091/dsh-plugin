@@ -1,0 +1,24 @@
+[
+  {
+    "entry": "browser.ts",
+    "requiresEmptySession": true,
+    "fixtures": [
+      "test/plugins/compaction-count/fixtures/contract"
+    ],
+    "checks": [
+      "status-bar-hidden-no-session",
+      "manual-compact-count-and-events",
+      "automatic-pressure-count-and-events",
+      "insufficient-history-keeps-zero",
+      "summary-failure-keeps-zero",
+      "fork-child-inherits-one",
+      "fork-child-independent-to-two",
+      "fork-parent-retains-two",
+      "session-switch-zero-and-refresh",
+      "status-bar-order-and-host-controls",
+      "status-bar-en-zh",
+      "status-bar-light-dark",
+      "status-bar-narrow-390"
+    ]
+  }
+]

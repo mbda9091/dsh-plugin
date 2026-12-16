@@ -97,7 +97,12 @@ async function dispatch(argv: string[]): Promise<number> {
         if (new Set(flags).size !== flags.length || tokens.some(t => t.kind === 'option-terminator') ||
           (ci ? !values.base || positionals.length : values.base !== undefined || values.plan)) throw new Error(usage)
         const scope = ci ? selectScope(repoRoot, values.base!, process.env.CI === 'true' || process.env.GITHUB_ACTIONS === 'true') : parseTestScope(repoRoot, positionals)
-        if (values.plan) { console.log(JSON.stringify({ ...scope, needsBrowser: needsBrowser(repoRoot, scope) })); return 0 }
+        if (values.plan) {
+          const { plannedChecks } = await import('./test/verification.js')
+          plannedChecks(scope)
+          console.log(JSON.stringify({ ...scope, needsBrowser: needsBrowser(repoRoot, scope) }))
+          return 0
+        }
         const context = settings(values, 'test')
         return await verify(scope, context)
       }
