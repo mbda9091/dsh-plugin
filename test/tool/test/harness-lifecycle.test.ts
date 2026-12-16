@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { join } from 'node:path'
-import { freshHome } from "../../../scripts/.build/test/harness/web.js"
-import { runToFiles, startToFiles, stopChild, waitForHttp, waitForHttpClosed, waitForServerUrl } from "../../../scripts/.build/shared/exec.js"
-import { makeTempDir, removeDir, repoRoot } from '../../../scripts/.build/test/harness/tmp.js'
+import { freshHome } from "../../../tool/.build/test/harness/web.js"
+import { runToFiles, startToFiles, stopChild, waitForHttp, waitForHttpClosed, waitForServerUrl } from "../../../tool/.build/shared/exec.js"
+import { makeTempDir, removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L3 harness: refuses existing or out-of-workspace homes before touching profiles', () => {
   const runDir = makeTempDir('home-safety-')

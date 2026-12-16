@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fixture } from '../../../scripts/.build/test/harness/environment.js'
+import { fixture } from '../../../tool/.build/test/harness/environment.js'
 import { prepareTarget } from './targets.js'
 import { packageFixture } from '../pack/artifacts.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
-import { runProfileInstall } from "../../../scripts/.build/install/profile-install.js"
-import { packageDefaults } from "../../../scripts/.build/install/profile-patch.js"
-import { readPackage } from "../../../scripts/.build/pack/artifact-package.js"
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
+import { runProfileInstall } from "../../../tool/.build/install/profile-install.js"
+import { packageDefaults } from "../../../tool/.build/install/profile-patch.js"
+import { readPackage } from "../../../tool/.build/pack/artifact-package.js"
 import { tarball } from '../pack/artifacts.js'
 
 it('L3 direct install preflight: explicit Web existing profile, legacy packages and dry-run preserve target', async () => {

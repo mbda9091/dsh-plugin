@@ -3,8 +3,8 @@ import { it } from 'node:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
-import { mergeDefaults, planProfilePatch, commitProfilePatch } from "../../../scripts/.build/install/profile-patch.js"
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { mergeDefaults, planProfilePatch, commitProfilePatch } from "../../../tool/.build/install/profile-patch.js"
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 const defaults = [{ name: '@mbda9091/notify-web', rows: [{ id: 'notify-web', name: '@mbda9091/notify-web', config: { notifyOnApproval: true } }] }]
 it('L3 namespace append preserves block scalar values and document boundaries', () => {
   for (const scalar of ['|+', '>+', '|', '|-', '>-']) {
@@ -58,7 +58,7 @@ it('L3 namespace patch keeps root untouched, backs up only changed namespace fil
 })
 
 it('L3 shipped notify configuration exposes only user notification options', async () => {
-  const { repoRoot } = await import('../../../scripts/.build/test/harness/tmp.js')
+  const { repoRoot } = await import('../../../tool/.build/test/harness/tmp.js')
   const { parse } = await import('yaml')
   const rows = parse(readFileSync(join(repoRoot, 'plugins/notify-web/profile.defaults.patch.yml'), 'utf8'))
   assert.deepEqual(rows, [{ id: 'notify-web', name: '@mbda9091/notify-web', config: {

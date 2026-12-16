@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { environmentCase, environmentTest as it } from '../../../scripts/.build/test/harness/environment.js'
+import { environmentCase, environmentTest as it } from '../../../tool/.build/test/harness/environment.js'
 import { artifactFixture, packageFixture, tarball, fixtureDsh as dsh, pass, publish } from './artifacts.js'
-import { readPackage, checkPackedSource } from "../../../scripts/.build/pack/artifact-package.js"
-import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from "../../../scripts/.build/pack/artifacts.js"
-import { readVerifiedPackage, registerVerification, writeReport } from '../../../scripts/.build/test/verification-store.js'
+import { readPackage, checkPackedSource } from "../../../tool/.build/pack/artifact-package.js"
+import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from "../../../tool/.build/pack/artifacts.js"
+import { readVerifiedPackage, registerVerification, writeReport } from '../../../tool/.build/test/verification-store.js'
 
 function evidence(root: string) {
   const scope = { all: false, repo: [], unit: ['role-agent'], real: ['role-agent'] }

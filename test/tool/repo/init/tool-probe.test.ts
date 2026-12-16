@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { join } from 'node:path'
 import { readdirSync } from 'node:fs'
-import { runToTemporaryFiles } from "../../../../scripts/.build/shared/exec.js"
+import { runToTemporaryFiles } from "../../../../tool/.build/shared/exec.js"
 import { assertFileOnlyProbe } from './file-only-probe.js'
-import { makeTempDir, removeDir } from '../../../../scripts/.build/test/harness/tmp.js'
+import { makeTempDir, removeDir } from '../../../../tool/.build/test/harness/tmp.js'
 
 it('L1 discovery capture cleans files after success, failure, timeout and spawn errors without pipes', () => {
   const root = makeTempDir('tool-probe')

@@ -10,9 +10,9 @@
 
 ## 使用与安装
 
-开发使用 `node scripts/dev.mjs dev-install codex-login` 和 `node scripts/dev.mjs dev-web --no-open`，只进入受管 home。手动调试也可运行 `node scripts/dev.mjs build` 后在 Plugins 页面安装本目录绝对路径。
+开发使用 `node tool/dev.mjs dev-install codex-login` 和 `node tool/dev.mjs dev-web --no-open`，只进入受管 home。手动调试也可运行 `node tool/dev.mjs build` 后在 Plugins 页面安装本目录绝对路径。
 
-外部安装前运行 `node scripts/dev.mjs test real codex-login`。登录与额度检查通过后，用 `node scripts/install.mjs codex-login --profile NAME` 安装同一份包（将 `NAME` 替换为目标 profile 名）。
+外部安装前运行 `node tool/dev.mjs test real codex-login`。登录与额度检查通过后，用 `node tool/install.mjs codex-login --profile NAME` 安装同一份包（将 `NAME` 替换为目标 profile 名）。
 
 外部安装器将本插件的默认超时配置补入目标 profile 的 `mbda9091/cordis.patch.yml`，保留已有配置；插件 bundle 本身不修改模型路由。开发 home 的授权不会随安装迁移，日常 home 需自行登录。
 

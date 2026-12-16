@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { detectEnvironment as detectRoleAgent } from '@mbda9091/role-agent'
 import { detectEnvironment as detectWebNotify } from '@mbda9091/notify-web'
-import { withElectron } from '../../../scripts/.build/test/harness/env.js'
+import { withElectron } from '../../../tool/.build/test/harness/env.js'
 import { createFakeContext } from '../../fixtures/fake-context.js'
 
 const detectors = [

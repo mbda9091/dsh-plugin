@@ -13,7 +13,7 @@ import { SessionStore } from '@deepseek-ai/dsh-session-store'
 export async function runMemory(stage, name, loadCase) {
   if (!process.argv.includes('--live')) throw new Error('Pass --live for paid synthetic Hindsight extraction')
   const { exercise } = await loadCase()
-  const { MemorySessionData } = await import('../../../../test/fixtures/session-data.ts')
+  const { MemorySessionData } = await import('../../../test/fixtures/session-data.ts')
   const env = parseEnv(readFileSync('plugins/role-agent/deploy/hindsight/.env', 'utf8'))
   const key = env.ROLE_HINDSIGHT_API_KEY
   if (!key) throw new Error('Missing Hindsight API key')

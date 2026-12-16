@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { resolveEsbuild } from '../../../../scripts/.build/build/build-package.js'
-import { makeTempDir, removeDir, repoRoot } from '../../../../scripts/.build/test/harness/tmp.js'
+import { resolveEsbuild } from '../../../../tool/.build/build/build-package.js'
+import { makeTempDir, removeDir, repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
 
 /**
  * A real notify-web source module bundled for one L3 test file.

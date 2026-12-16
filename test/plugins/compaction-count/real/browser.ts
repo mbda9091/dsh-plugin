@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import type { Page } from 'playwright-core'
-import { runBrowser, url, directory as artifacts } from '../../../../scripts/.build/test/harness/browser-results.js'
+import { runBrowser, url, directory as artifacts } from '../../../../tool/.build/test/harness/browser-results.js'
 import {
   assertCompactionEvidence,
   assertCountMatches,

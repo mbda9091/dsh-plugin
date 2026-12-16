@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, writeFileSync, symlinkSync, copyFileSync, constants } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, copyFileSync, constants } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { environmentCase, environmentTest as it, snapshot, sourceRoot } from '../../../scripts/.build/test/harness/environment.js'
-import { loadCommandContext, configuredDsh } from "../../../scripts/.build/command-context.js"
-import { installHome, nodeDsh } from "../../../scripts/.build/install/install-target.js"
-import { main as dev } from "../../../scripts/.build/dev-cli.js"
-import { main as install } from "../../../scripts/.build/install-cli.js"
+import { environmentCase, environmentTest as it, snapshot, sourceRoot } from '../../../tool/.build/test/harness/environment.js'
+import { loadCommandContext, configuredDsh } from "../../../tool/.build/command-context.js"
+import { installHome, nodeDsh } from "../../../tool/.build/install/install-target.js"
+import { main as dev } from "../../../tool/.build/dev-cli.js"
+import { main as install } from "../../../tool/.build/install-cli.js"
 import { assertFileOnlyProbe } from '../repo/init/file-only-probe.js'
 
 it('CFG-01 defaults require no local JSON and ignore broken legacy files and maintenance state', () => environmentCase('CFG-01', f => {
@@ -79,5 +79,5 @@ it('CFG-06 settings validate only supported inputs and flags override environmen
   const c = loadCommandContext({ testBrowser: 'chromium', testTimeoutMs: 12 }, f.root, { DSH_E2E_BROWSER: 'chrome' }, 'test')
   assert.equal(c.config.test.browser, 'chromium'); assert.equal(c.config.test.timeoutMs, 12)
   for (const opts of [{ testBrowser: 'invalid' }, { testTimeoutMs: -1 }, { pnpmScript: '\n' }]) assert.throws(() => loadCommandContext(opts, f.root, {}, 'test'))
-  assert.match(readFileSync(join(sourceRoot, 'scripts/bootstrap.mjs'), 'utf8'), /Combined entry removed/)
+  assert.equal(existsSync(join(sourceRoot, 'tool/bootstrap.mjs')), false)
 }))

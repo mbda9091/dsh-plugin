@@ -1,4 +1,4 @@
-import { runPage, url, directory } from '../../../../scripts/.build/test/harness/browser-results.js'
+import { runPage, url, directory } from '../../../../tool/.build/test/harness/browser-results.js'
 import { checkComposerQuota } from './quota.mjs'
 import { openPage, openModels, setLanguage, expectCodexRoute } from './helpers.mjs'
 

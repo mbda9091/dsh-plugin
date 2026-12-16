@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
-import { environmentTest as it } from '../../../scripts/.build/test/harness/environment.js'
-import { runWeb } from "../../../scripts/.build/dev/web.js"
-import { acquireDevelopmentLock, assertSeparatePaths, developmentEnvironment, developmentPaths, readDevelopmentOwner, recordDevelopmentLinks, validateDevelopmentPaths } from "../../../scripts/.build/dev/development.js"
-import { developmentStatus, stopDevelopment } from "../../../scripts/.build/dev/web-process.js"
-import { waitForExit } from "../../../scripts/.build/shared/exec.js"
-import { environmentCase, snapshot, sourceRoot } from '../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it } from '../../../tool/.build/test/harness/environment.js'
+import { runWeb } from "../../../tool/.build/dev/web.js"
+import { acquireDevelopmentLock, assertSeparatePaths, developmentEnvironment, developmentPaths, readDevelopmentOwner, recordDevelopmentLinks, validateDevelopmentPaths } from "../../../tool/.build/dev/development.js"
+import { developmentStatus, stopDevelopment } from "../../../tool/.build/dev/web-process.js"
+import { waitForExit } from "../../../tool/.build/shared/exec.js"
+import { environmentCase, snapshot, sourceRoot } from '../../../tool/.build/test/harness/environment.js'
 import { launchDevelopment, prepareDevelopment } from './development.js'
 
 it('DEV-01 initialization and supervised restart preserve development data', () => environmentCase('DEV-01', async f => {

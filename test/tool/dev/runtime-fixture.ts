@@ -1,9 +1,9 @@
-import { workspaceDshVersion } from '../../../scripts/.build/test/harness/dsh-version.js'
+import { workspaceDshVersion } from '../../../tool/.build/test/harness/dsh-version.js'
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { renderWebPatch } from "../../../scripts/.build/dev/web-patch.js"
+import { renderWebPatch } from "../../../tool/.build/dev/web-patch.js"
 import { dirname, join } from 'node:path'
-import { makeTempDir, repoRoot } from '../../../scripts/.build/test/harness/tmp.js'
+import { makeTempDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 
 export function runtimeFixture() {
   const root = makeTempDir("runtime fixture-中文-'quote")

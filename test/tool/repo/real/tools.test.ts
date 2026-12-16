@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
-import { environmentTest as it } from '../../../../scripts/.build/test/harness/environment.js'
-import { checkPnpm, workspaceDsh } from "../../../../scripts/.build/repo/toolchain.js"
-import { runToFiles, runToTemporaryFiles } from "../../../../scripts/.build/shared/exec.js"
-import { writePnpmShim } from "../../../../scripts/.build/shared/pnpm.js"
-import { readPackage } from "../../../../scripts/.build/pack/artifact-package.js"
-import { environmentCase, sourceRoot } from '../../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it } from '../../../../tool/.build/test/harness/environment.js'
+import { checkPnpm, workspaceDsh } from "../../../../tool/.build/repo/toolchain.js"
+import { runToFiles, runToTemporaryFiles } from "../../../../tool/.build/shared/exec.js"
+import { writePnpmShim } from "../../../../tool/.build/shared/pnpm.js"
+import { readPackage } from "../../../../tool/.build/pack/artifact-package.js"
+import { environmentCase, sourceRoot } from '../../../../tool/.build/test/harness/environment.js'
 import { packageFixture } from '../../pack/artifacts.js'
 
 it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TOOL-03/05 real)', { timeout: 900_000 }, () => environmentCase('TOOL-04', async f => {
@@ -89,7 +89,7 @@ it('TOOL-04 clean frozen install, public CLI, internal pnpm and real tarball (TO
   assert.match(run('internal-pnpm', host.command, host.build(['plugin', '--profile', 'web', '--version'])), /11\.28\.5/)
   const internalRecords = readFileSync(trace, 'utf8').trim().split('\n').slice(beforeInternal).map(line => JSON.parse(line))
   assert.ok(internalRecords.some(record => record.entry === pnpm && record.node === process.execPath), 'DSH itself must invoke the selected pnpm on the current Node')
-  run('build-check', process.execPath, ['scripts/dev.mjs', 'build', '--check'])
+  run('build-check', process.execPath, ['tool/dev.mjs', 'build', '--check'])
   // Exercise the clean toolchain without repacking a delivery target.
   const fixture = join(f.root, 'tool-package')
   const { manifest, files: inputs } = packageFixture()

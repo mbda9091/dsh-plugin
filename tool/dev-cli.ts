@@ -20,14 +20,14 @@ const TOOL_OPTIONS = { 'pnpm-script': { type: 'string' } } as const
 const TEST_OPTIONS = {
   ...TOOL_OPTIONS, 'test-browser': { type: 'string' }, 'test-browser-path': { type: 'string' }, timeout: { type: 'string' },
 } as const
-const USAGE = `Usage: node scripts/dev.mjs <command> [options]
+const USAGE = `Usage: node tool/dev.mjs <command> [options]
 Development/testing only; no local.json or external installation target.
 Commands: build [plugin ID] [--check], pack [plugin ID], dev-install [ID], dev-web,
           ${testUsage}, ci --base SHA [--plan], check-targets, catalog,
           test-env-clean [--dry-run | --apply].
 Tools: pnpm is discovered automatically (npm/Corepack); --pnpm-script or DSH_PNPM optionally overrides it.
 Tests: --test-browser chrome|chromium|firefox, --test-browser-path PATH, --timeout MS.
-External installation: node scripts/install.mjs ID --profile NAME.`
+External installation: node tool/install.mjs ID --profile NAME.`
 
 export async function main(argv: string[]): Promise<number> {
   const command = argv[0] ?? 'help'

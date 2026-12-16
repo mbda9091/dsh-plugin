@@ -4,9 +4,9 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
-import { runWeb } from "../../../scripts/.build/dev/web.js"
+import { runWeb } from "../../../tool/.build/dev/web.js"
 import { runtimeFixture, developmentPatch, fakeWebServer } from './runtime-fixture.js'
-import { removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L3 Web launcher ignores legacy config from another cwd, forwards args and returns the child exit code', async () => {
   const f = runtimeFixture()

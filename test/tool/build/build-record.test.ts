@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beginBuild, completeBuild, assertCurrentBuild } from "../../../scripts/.build/build/build-record.js"
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { beginBuild, completeBuild, assertCurrentBuild } from "../../../tool/.build/build/build-record.js"
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L3 build provenance: missing, stale source, edited output and failed builds cannot be packed as current', () => {
   const root = makeTempDir('build-record')

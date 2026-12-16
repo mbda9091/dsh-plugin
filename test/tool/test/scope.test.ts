@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { it, type TestContext } from 'node:test'
-import { runToTemporaryFiles } from '../../../scripts/.build/shared/exec.js'
-import { commonGroup, fullScope, needsBrowser, selectScope } from '../../../scripts/.build/test/scope.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { runToTemporaryFiles } from '../../../tool/.build/shared/exec.js'
+import { commonGroup, fullScope, needsBrowser, selectScope } from '../../../tool/.build/test/scope.js'
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 const ids = ['compaction-count', 'notify-web', 'role-agent']
 const empty = { all: false, repo: [], unit: [], real: [] }
@@ -100,6 +100,18 @@ it('uses plugin case ownership, keeping manual acceptance out of CI', t => {
   assert.deepEqual(scope(), { ...empty, repo: ['test'], unit: ids, real: ids })
   put('test/plugins/role-agent/typo/case.ts')
   assert.throws(() => scope(), /unknown change paths/)
+})
+
+it('recognizes old and new launchers, manual tooling and embedded integration inputs', t => {
+  const { scope, put, root } = fixture(t)
+  put('tool/test/acceptance/run-service.mjs')
+  assert.deepEqual(scope(), empty)
+  put('scripts/src/git-hooks.ts'); put('tool/git-hooks.mjs')
+  assert.deepEqual(scope(), { ...empty, repo: ['init'] })
+  put('tool/package-work.ts')
+  assert.deepEqual(scope(), { ...empty, repo: ['init', 'build'], unit: ids, real: ids })
+  put('test/plugins/role-agent/fixtures/contract/integration.js')
+  assert.deepEqual(scope(), fullScope(root))
 })
 
 it('groups tool tests by owner rather than file name, and schedules a real batch for artifact checks', t => {

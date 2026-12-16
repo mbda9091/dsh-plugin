@@ -1,10 +1,10 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { sourceRoot, fixture } from '../../../scripts/.build/test/harness/environment.js'
-import { loadCommandContext } from "../../../scripts/.build/command-context.js"
-import { startToFiles, sleep, stopChild } from "../../../scripts/.build/shared/exec.js"
-import { developmentStatus, stopDevelopment } from "../../../scripts/.build/dev/web-process.js"
+import { sourceRoot, fixture } from '../../../tool/.build/test/harness/environment.js'
+import { loadCommandContext } from "../../../tool/.build/command-context.js"
+import { startToFiles, sleep, stopChild } from "../../../tool/.build/shared/exec.js"
+import { developmentStatus, stopDevelopment } from "../../../tool/.build/dev/web-process.js"
 
 export function prepareDevelopment(f: ReturnType<typeof fixture>) {
   const entry = f.fake()
@@ -29,7 +29,7 @@ export function prepareDevelopment(f: ReturnType<typeof fixture>) {
 
 export async function launchDevelopment(root: string, env: NodeJS.ProcessEnv) {
   const script = join(root, 'supervisor.mjs')
-  writeFileSync(script, `import {runWeb} from ${JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/dev/web.js')).href)}; try { process.exitCode=await runWeb(['--no-open','--port','0'],${JSON.stringify(root)}); } catch(e) { console.error(e); process.exitCode=1; }`)
+  writeFileSync(script, `import {runWeb} from ${JSON.stringify(pathToFileURL(join(sourceRoot, 'tool/.build/dev/web.js')).href)}; try { process.exitCode=await runWeb(['--no-open','--port','0'],${JSON.stringify(root)}); } catch(e) { console.error(e); process.exitCode=1; }`)
   const started = startToFiles(process.execPath, [script], { cwd: root, env, stdoutPath: join(root, 'supervisor.out'), stderrPath: join(root, 'supervisor.err') })
   const context = loadCommandContext({}, root, env, 'development')
   try {

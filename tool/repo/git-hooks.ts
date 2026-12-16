@@ -88,7 +88,7 @@ export async function main(args: string[]): Promise<number> {
     } catch (error) { console.error(`pre-push: test cleanup failed; push may continue: ${errorMessage(error)}`) }
     return 0
   }
-  if (args.length !== 1 || !['setup', 'init'].includes(args[0]!)) { console.error('Usage: node scripts/git-hooks.mjs setup | init'); return 1 }
+  if (args.length !== 1 || !['setup', 'init'].includes(args[0]!)) { console.error('Usage: node tool/git-hooks.mjs setup | init'); return 1 }
   try { return setupGitHooks(repoRoot, args[0] === 'init') }
   catch (error) { console.error(errorMessage(error)); return 1 }
 }

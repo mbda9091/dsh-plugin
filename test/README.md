@@ -1,14 +1,14 @@
 # 测试指南
 
-在 Linux 或 macOS 的仓库根目录执行。先按[环境输入](../docs/configuration-v2.md)运行 `sh scripts/init.sh`；有界面检查时准备测试浏览器。真实验证需要本地端口，安装依赖可能需要网络。开发实例可以保持运行，测试不使用开发或日常 profile。
+在 Linux 或 macOS 的仓库根目录执行。先按[环境输入](../docs/configuration-v2.md)运行 `sh tool/init.sh`；有界面检查时准备测试浏览器。真实验证需要本地端口，安装依赖可能需要网络。开发实例可以保持运行，测试不使用开发或日常 profile。
 
 ## 选入口
 
 | 命令 | 范围 |
 |---|---|
-| `node scripts/dev.mjs test unit notify-web` | 目标插件类型检查、必要构建和单测；不打交付包、不启 Web |
-| `node scripts/dev.mjs test real codex-login` | 先完成该插件单测，再验收固定包的加载、Host 能力和适用的全部界面功能（此例包括登录和额度） |
-| `node scripts/dev.mjs test all` | 公共检查、全部活跃插件单测、当前平台兼容的 Web 插件真实验证和同实例协作检查 |
+| `node tool/dev.mjs test unit notify-web` | 目标插件类型检查、必要构建和单测；不打交付包、不启 Web |
+| `node tool/dev.mjs test real codex-login` | 先完成该插件单测，再验收固定包的加载、Host 能力和适用的全部界面功能（此例包括登录和额度） |
+| `node tool/dev.mjs test all` | 公共检查、全部活跃插件单测、当前平台兼容的 Web 插件真实验证和同实例协作检查 |
 
 用插件目录名替换示例 ID。根脚本等价写法：`node --run test -- real role-agent`。`role-agent` 只验证 Host 能力，无需浏览器；隔离契约不证明真实语义记忆或成长效果。需要独立服务与凭据的专项验收不随上述命令自动运行。
 
@@ -18,14 +18,14 @@
 
 ```sh
 base=$(git merge-base HEAD origin/main)
-node scripts/dev.mjs ci --base "$base" --plan
-node scripts/dev.mjs ci --base "$base"
+node tool/dev.mjs ci --base "$base" --plan
+node tool/dev.mjs ci --base "$base"
 ```
 
 - `--plan` 只输出范围和 `needsBrowser`，不运行测试。实跑重新计算范围。基准须为可解析的非零提交 SHA；若缺历史，先获取对应提交。
 - 本地比较工作树，包含未忽略的新文件；CI 比较检出的提交。PR 取与目标分支的合并基点，主分支推送取事件的 `before`。
 - 按改动取并集。纯逻辑和插件单测通常只跑单测；混合职责、Host、界面和真实测试改动还跑真实验证。共享库追踪使用方。仓库流程跑对应公共检查。无法归属时报错，不猜测范围。
-- 依赖升级触发全仓验证。仅影响多个插件不等于全仓，不额外执行协作。无适用检查时 `not-applicable` 退出 0，不算通过。
+- 依赖升级或 `test/integration/` 下协作用例及专属输入的增删改触发全仓验证。仅影响多个插件不等于全仓，不额外执行协作。无适用检查时 `not-applicable` 退出 0，不算通过。
 
 ## 查结果
 
@@ -33,9 +33,29 @@ node scripts/dev.mjs ci --base "$base"
 
 - 登记正式包后的报告：`dist/verification/<run>/report.json`。其余报告：`.tmp/tests/<run>/report.json`。
 - 工作目录：`.tmp/tests/<run>/work/`。成功即清理；失败按报告中的 `diagnostics` 定位日志和可用的 trace。不要提交或公开认证信息、截图和 trace。
-- 普通失败保留七天后，推送前钩子可清理已登记的 `work/`。`node scripts/dev.mjs test-env-clean` 预览，追加 `--apply` 才执行。报告、正式包、未确认退出的现场不清理。不要按 PID 自动删除遗留锁。
+- 普通失败保留七天后，推送前钩子可清理已登记的 `work/`。`node tool/dev.mjs test-env-clean` 预览，追加 `--apply` 才执行。报告、正式包、未确认退出的现场不清理。不要按 PID 自动删除遗留锁。
 - `pack` 只产包；单测或纯打包不会刷新验收。真实验证登记后即使失败或中断，也不回退旧成功。验证结束不会向用户环境安装。另见[严格安装](../docs/profile-install.md)。
 
-## 找用例
+## 给插件添加用例
 
-`src/plugins/<id>/` 放插件单测与真实探针，`src/common/` 放仓库检查、环境用例和共用工具，`src/integration/` 放协作场景。`src/runner/` 编排执行，`contracts/` 声明浏览器功能与必测项，`fixtures/` 提供测试素材。目录中的层级名不是命令。停更插件的历史用例不参与执行。
+在 `test/plugins/<id>/` 下按以下约定添加文件，不用在执行器中登记插件 ID。停更插件的历史用例不参与执行。
+
+1. `unit/**/*.test.ts`：用 `node:test` 编写单测，辅助模块不加 `.test.ts` 后缀。单测不应依赖已启动的服务或个人配置。
+2. `real/host.ts`：导出异步 `check(url, cookie, signal)`，用真实能力断言证明结果，失败抛错。需要启动前配置时再导出同步 `prepare(all)`，返回 `{ fixtures, patch }`。参见 [角色 Host 契约](plugins/role-agent/real/host.ts)。不要记录认证信息。
+3. 有 Client 时在 `real/cases.json` 声明浏览器组，入口与清单同目录。Host-only 不建空清单。以下为单组格式示例：
+
+```json
+[
+  { "entry": "browser.ts", "checks": ["opens-panel", "shows-status"] }
+]
+```
+
+`entry` 只写 `.ts` 或 `.mjs` 文件名，`checks` 是预先确定的非空检查 ID 列表，同一插件内不得重复。浏览器入口复用 [浏览器辅助函数](../tool/test/harness/browser-results.ts)，每个断言通过后才记录对应 ID。可参考[登录双组清单](plugins/codex-login/real/cases.json)和[压缩次数用例](plugins/compaction-count/real/browser.ts)。若必须在无会话时执行，声明 `requiresEmptySession: true`；整轮仅允许一组，排在其他浏览器组前面。
+
+`prepare` 和浏览器组的 `fixtures` 填仓库相对目录，如 `test/plugins/role-agent/fixtures/contract` 或 `test/fixtures/web-hello`。模拟包需有 `package.json`；同一包不能对应多个来源。专属素材留在本插件的 `fixtures/`，多处共用才提至 `test/fixtures/`。用例负责场景状态恢复，不自行启动另一轮验证。
+
+## 工具、协作与专项验收
+
+- `test/tool/<流程>/**/*.test.ts` 测工具本身。`real/` 下的用例进入公共后置，其余进入前置。`build`、`pack` 对应构建组，`dev`、`install` 对应安装组，`test` 对应测试组，`repo` 按初始化、构建和共享依赖分组。工具测试可以直接调用被测模块；测试执行、环境管理和清理在 [tool/test](../tool/test/)，见[工具指南](../tool/README.md)。
+- [协作清单](integration/cases.json)和[协作用例](integration/browser.mjs)只在全仓验证中运行，沿用主验证的服务。关闭服务后核验安装字节，再执行公共后置。
+- 专项场景放在 `test/plugins/<id>/acceptance/`，启动和汇总入口在 `tool/test/acceptance/`。这些场景不随 `test all` 或 CI 执行。涉及账户、付费调用、外部服务或桌面操作时，先核对授权和前置条件，见[通知人工验收](plugins/notify-web/acceptance/README.md)与[角色专项验收](plugins/role-agent/acceptance/README.md)。

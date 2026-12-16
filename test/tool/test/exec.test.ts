@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { it, mock } from 'node:test'
 import { join } from 'node:path'
-import { hasUnstoppedOwnedProcesses, startToFiles, stopOwnedTree, waitForExit } from "../../../scripts/.build/shared/exec.js"
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { hasUnstoppedOwnedProcesses, startToFiles, stopOwnedTree, waitForExit } from "../../../tool/.build/shared/exec.js"
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('process cleanup: signal rejection during exit waits for confirmed group disappearance', { skip: process.platform === 'win32' }, async () => {
   const root = makeTempDir('process-exit-race')

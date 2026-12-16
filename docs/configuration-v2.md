@@ -1,18 +1,18 @@
 # 开发测试与安装：输入和环境
 
-在仓库根目录执行：开发测试用 `node scripts/dev.mjs <命令>`，单包安装用 `node scripts/install.mjs ID --profile NAME`，查看用 `node scripts/install.mjs status --profile NAME`。两个入口分别解析参数，不读取 `scripts/config/local.json`，不要求 `config init`，也不使用命名目标配置。旧 bootstrap、config 和 target 命令不再执行业务。
+在仓库根目录执行：开发测试用 `node tool/dev.mjs <命令>`，单包安装用 `node tool/install.mjs ID --profile NAME`，查看用 `node tool/install.mjs status --profile NAME`。两个入口分别解析参数，不读取 `scripts/config/local.json`，不要求 `config init`，也不使用命名目标配置。旧 bootstrap、config 和 target 命令不再执行业务。
 
 ## 内部开发测试
 
 在 Linux 或 macOS 准备普通 Node 26.15.0、pnpm 11.28.5、Git ≥ 2.54.0 和 uv ≥ 0.13.0。初始化负责冻结安装和[钩子注册](repo-security.md)。真实界面验证前先按下文准备浏览器。
 
 ```sh
-sh scripts/init.sh
-node scripts/dev.mjs build plugin notify-web --check
-node scripts/dev.mjs dev-install notify-web
-node scripts/dev.mjs dev-web --no-open
-node scripts/dev.mjs test unit notify-web
-node scripts/dev.mjs test real notify-web
+sh tool/init.sh
+node tool/dev.mjs build plugin notify-web --check
+node tool/dev.mjs dev-install notify-web
+node tool/dev.mjs dev-web --no-open
+node tool/dev.mjs test unit notify-web
+node tool/dev.mjs test real notify-web
 ```
 
 开发和真实验证 使用 workspace 精确声明的 DSH，开发 home 位于 `.local/dsh-dev/home`，测试使用 `.tmp` 内一次性 home/profile。编译、插件任务和测试子进程不继承日常 DSH 目标，父环境不变。依赖、模型配置、浏览器等仍由调用者准备；不自动下载或修复工具。
@@ -38,12 +38,12 @@ Corepack 安装无需手填路径：脚本在仓库目录中用当前 Node 调�
 
 ```sh
 node node_modules/playwright-core/cli.js install chromium
-DSH_E2E_BROWSER=chromium node scripts/dev.mjs test real notify-web
+DSH_E2E_BROWSER=chromium node tool/dev.mjs test real notify-web
 ```
 
 无需新增 JSON；也可设置 `DSH_E2E_BROWSER=chromium` 供后续测试使用。若 pnpm 无法自动发现，在命令中补 `--pnpm-script <pnpm包>/bin/pnpm.cjs`，或设置 `DSH_PNPM`。浏览器下载到 Playwright 的本机缓存；升级 Playwright 后按需重新执行安装命令。
 
-Firefox 隔离回归先运行 `node node_modules/playwright-core/cli.js install firefox`，再运行 `DSH_E2E_BROWSER=firefox node scripts/dev.mjs test real notify-web`。使用 Playwright 专用构建，不复用日常 Firefox profile。通知测试替换系统 Notification API，不能证明操作系统弹窗行为。
+Firefox 隔离回归先运行 `node node_modules/playwright-core/cli.js install firefox`，再运行 `DSH_E2E_BROWSER=firefox node tool/dev.mjs test real notify-web`。使用 Playwright 专用构建，不复用日常 Firefox profile。通知测试替换系统 Notification API，不能证明操作系统弹窗行为。
 
 本地和 CI 共用 `ci --base SHA`，通过 `--plan` 查看范围和浏览器需求。执行顺序、报告位置与清理见[测试指南](../test/README.md)。
 
@@ -52,9 +52,9 @@ Firefox 隔离回归先运行 `node node_modules/playwright-core/cli.js install 
 ## 安装到指定 profile
 
 ```sh
-node scripts/install.mjs notify-web --profile my-web --dry-run
-node scripts/install.mjs notify-web --profile my-web
-node scripts/install.mjs status --profile my-web
+node tool/install.mjs notify-web --profile my-web --dry-run
+node tool/install.mjs notify-web --profile my-web
+node tool/install.mjs status --profile my-web
 ```
 
 `profile` 必填。严格安装支持 Linux/macOS 本机 Web；platform 默认当前系统，显式提供时必须匹配。不接受 `--surface` 或 `--target`。
@@ -67,7 +67,7 @@ home 遵循 DSH 0.3.0-rc.2 的 dsh-home-paths 规则：`--home` > `DSH_HOME` > `
 
 ## 旧配置
 
-旧 local.json、个人 patch、备份、锁和 pending 不被新入口读取，也不自动删除。2026-12-10 已在提交 `08ba3b8037eab20d3d322a62030d92624d77aedd`（已推送）清理旧配置初始化、v1→v2 迁移、命名目标绑定及旧 JSON schema/example 实现；根 package scripts 不再提供 `config` / `stable-install` 别名，旧 bootstrap 仅保留新入口提示。现用的内存设置、环境读取、路径安全检查与哈希能力继续保留。
+旧 local.json、个人 patch、备份、锁和 pending 不被新入口读取，也不自动删除。2026-12-10 已在提交 `08ba3b8037eab20d3d322a62030d92624d77aedd`（已推送）清理旧配置初始化、v1→v2 迁移、命名目标绑定及旧 JSON schema/example 实现。根 package scripts 不再提供 `config` / `stable-install` 别名，迁至 `tool/` 后也不再保留 bootstrap 提示入口。现用的内存设置、环境读取、路径安全检查与哈希能力继续保留。
 
 删除的是仓库实现与静态模板，不是用户数据。旧 JSON 中的 `$schema` 可能因此失去编辑器提示，不为修复提示而改写旧配置。旧事务有残留时，由用户先核对进程、备份 manifest 和哈希，按历史记录人工处理；新流程不认领或迁移旧数据。
 

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { digest, safeConfigPath } from '../../../scripts/.build/shared/fs-safety.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { digest, safeConfigPath } from '../../../tool/.build/shared/fs-safety.js'
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L1 filesystem safety: SHA-256 accepts both text and bytes', () => {
   const expected = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'

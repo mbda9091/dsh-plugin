@@ -1,4 +1,4 @@
-import { isRecord } from '../../../../scripts/.build/shared/json.js'
+import { isRecord } from '../../../../tool/.build/shared/json.js'
 
 export async function check(pageUrl: string, cookie: string, signal: AbortSignal): Promise<void> {
   const response = await fetch(new URL('api/compaction-count-fixture', pageUrl), {

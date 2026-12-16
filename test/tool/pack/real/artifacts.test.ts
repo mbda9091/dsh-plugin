@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { environmentCase, environmentTest as it, sourceRoot } from '../../../../scripts/.build/test/harness/environment.js'
-import { workspaceDshVersion } from '../../../../scripts/.build/test/harness/dsh-version.js'
-import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from '../../../../scripts/.build/pack/artifacts.js'
-import { assertChecks, plannedChecks, type Report } from '../../../../scripts/.build/test/verification.js'
-import { readVerifiedPackage, registerVerification } from '../../../../scripts/.build/test/verification-store.js'
-import { isTargetCompatible, resolveTarget } from '../../../../scripts/.build/repo/targets.js'
+import { environmentCase, environmentTest as it, sourceRoot } from '../../../../tool/.build/test/harness/environment.js'
+import { workspaceDshVersion } from '../../../../tool/.build/test/harness/dsh-version.js'
+import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from '../../../../tool/.build/pack/artifacts.js'
+import { assertChecks, plannedChecks, type Report } from '../../../../tool/.build/test/verification.js'
+import { readVerifiedPackage, registerVerification } from '../../../../tool/.build/test/verification-store.js'
+import { isTargetCompatible, resolveTarget } from '../../../../tool/.build/repo/targets.js'
 
 // The enclosing run owns the only real installation. Reopen its published bytes,
 // never the current pointer or a previous successful report.

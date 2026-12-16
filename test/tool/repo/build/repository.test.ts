@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { repoRoot } from '../../../../scripts/.build/test/harness/tmp.js'
+import { repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
 import { discover, readJson, record, stringArray } from './discovery.js'
 
 function escapeRegExp(value: string): string {
@@ -16,7 +16,7 @@ describe('L2 package contracts: discovery', () => {
     const catalog = readFileSync(join(repoRoot, 'CATALOG.md'), 'utf8')
     const names = Array.from(catalog.matchAll(/^\| .*? \| `(@mbda9091\/[^`]+)` \|/gm), match => match[1]!)
     assert.ok(plugins.length > 0)
-    assert.deepEqual(names.sort(), plugins.map(plugin => plugin.name).sort(), 'run node scripts/dev.mjs catalog')
+    assert.deepEqual(names.sort(), plugins.map(plugin => plugin.name).sort(), 'run node tool/dev.mjs catalog')
   })
 
   it('keeps directory name, package suffix and loader row id aligned', () => {

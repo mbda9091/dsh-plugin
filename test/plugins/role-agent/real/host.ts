@@ -1,4 +1,4 @@
-import { isRecord } from '../../../../scripts/.build/shared/json.js'
+import { isRecord } from '../../../../tool/.build/shared/json.js'
 
 export function prepare(integrationProof: boolean) {
   return { fixtures: ['test/plugins/role-agent/fixtures/contract'], patch: [

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../scripts/.build/command-context.js"
-import { childEnv } from "../../../scripts/.build/test/harness/web.js"
-import { profileDir } from "../../../scripts/.build/shared/dsh.js"
+import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../tool/.build/command-context.js"
+import { childEnv } from "../../../tool/.build/test/harness/web.js"
+import { profileDir } from "../../../tool/.build/shared/dsh.js"
 import { runtimeFixture } from '../dev/runtime-fixture.js'
-import { removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L1 command context: flags override environment and ignore legacy files, including test settings', () => {
   const f = runtimeFixture()

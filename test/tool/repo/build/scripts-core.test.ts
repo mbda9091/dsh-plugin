@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { join } from 'node:path'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { profileDir, profileName, readProfileManifest, resolveInstallMode } from "../../../../scripts/.build/shared/dsh.js"
-import { resolveDsh } from "../../../../scripts/.build/shared/dsh-cli.js"
-import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/shared/json.js"
-import { compare, discoverPlugins } from "../../../../scripts/.build/repo/plugins.js"
+import { profileDir, profileName, readProfileManifest, resolveInstallMode } from "../../../../tool/.build/shared/dsh.js"
+import { resolveDsh } from "../../../../tool/.build/shared/dsh-cli.js"
+import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../tool/.build/shared/json.js"
+import { compare, discoverPlugins } from "../../../../tool/.build/repo/plugins.js"
 import { discover } from './discovery.js'
 import {
   formatPluginTarget,
@@ -14,11 +14,11 @@ import {
   platformFromNode,
   resolveTarget,
   surfaceLabel,
-} from "../../../../scripts/.build/repo/targets.js"
-import { withEnv } from '../../../../scripts/.build/test/harness/env.js'
-import { makeTempDir, removeDir, repoRoot } from '../../../../scripts/.build/test/harness/tmp.js'
+} from "../../../../tool/.build/repo/targets.js"
+import { withEnv } from '../../../../tool/.build/test/harness/env.js'
+import { makeTempDir, removeDir, repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
 
-describe('L1 scripts/core: Windows DSH CLI shims', () => {
+describe('L1 tool/core: Windows DSH CLI shims', () => {
   for (const launcher of ['"%_prog%"', '"%~dp0\\node.exe"']) {
     for (const entry of ['%~dp0\\lib\\bin.js', '%dp0%/lib/bin.js']) {
       it(`runs the ${launcher} shim with ${entry} directly under Node`, () => {
@@ -42,7 +42,7 @@ describe('L1 scripts/core: Windows DSH CLI shims', () => {
   }
 })
 
-describe('L1 scripts/core: target resolution', () => {
+describe('L1 tool/core: target resolution', () => {
   it('prevents a plugin from aliasing the repository or a combined delivery scope', () => {
     const root = makeTempDir('scope-id')
     try {
@@ -97,7 +97,7 @@ describe('L1 scripts/core: target resolution', () => {
   })
 })
 
-describe('L1 scripts/core: target predicates and labels', () => {
+describe('L1 tool/core: target predicates and labels', () => {
   it('checks both surface and platform', () => {
     const plugin = { surfaces: ['web'], platforms: ['mac', 'windows'] }
     assert.equal(isTargetCompatible(plugin, { surface: 'web', platform: 'windows' }), true)
@@ -141,7 +141,7 @@ describe('L1 scripts/core: target predicates and labels', () => {
   })
 })
 
-describe('L1 scripts/core: JSON helpers', () => {
+describe('L1 tool/core: JSON helpers', () => {
   it('recognizes plain objects only', () => {
     assert.equal(isRecord({}), true)
     assert.equal(isRecord([]), false)
@@ -181,7 +181,7 @@ describe('L1 scripts/core: JSON helpers', () => {
   })
 })
 
-describe('L1 scripts/core: profile paths and install modes', () => {
+describe('L1 tool/core: profile paths and install modes', () => {
   it('defaults the profile name to desktop', async () => {
     await withEnv('DSH_PROFILE', undefined, () => {
       assert.equal(profileName(), 'desktop')
@@ -242,7 +242,7 @@ describe('L1 scripts/core: profile paths and install modes', () => {
   })
 })
 
-describe('L1 scripts/core: plugin discovery basics', () => {
+describe('L1 tool/core: plugin discovery basics', () => {
   it('only treats dsh.bundle packages as plugins', () => {
     const repo = makeTempDir('discovery')
     try {

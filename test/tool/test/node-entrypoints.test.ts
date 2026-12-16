@@ -1,19 +1,19 @@
-import { workspaceDshVersion } from '../../../scripts/.build/test/harness/dsh-version.js'
+import { workspaceDshVersion } from '../../../tool/.build/test/harness/dsh-version.js'
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { runToFiles } from "../../../scripts/.build/shared/exec.js"
+import { runToFiles } from "../../../tool/.build/shared/exec.js"
 import { runtimeFixture, developmentPatch, fakeWebServer } from '../dev/runtime-fixture.js'
-import { removeDir, repoRoot } from '../../../scripts/.build/test/harness/tmp.js'
+import { removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L3 Node bootstrap works without PS wrappers from another cwd and a spaced, Chinese, quoted source path', () => {
   const f = runtimeFixture()
   try {
     // Compile real sources in an isolated checkout; never copy generated output
     // or personal config. Only the installed compiler/libraries are shared.
-    cpSync(join(repoRoot, 'scripts/src'), join(f.root, 'scripts/src'), { recursive: true })
-    for (const file of ['scripts/bootstrap.mjs', 'scripts/dev.mjs', 'scripts/install.mjs', 'scripts/launch.mjs', 'scripts/tsconfig.json', 'tsconfig.base.json', 'package.json']) {
+    cpSync(join(repoRoot, 'tool'), join(f.root, 'tool'), { recursive: true, filter: path => !path.endsWith('/.build') })
+    for (const file of ['tsconfig.base.json', 'package.json']) {
       copyFileSync(join(repoRoot, file), join(f.root, file))
     }
     const manifest = JSON.parse(readFileSync(join(f.root, 'package.json'), 'utf8'))
@@ -31,7 +31,7 @@ it('L3 Node bootstrap works without PS wrappers from another cwd and a spaced, C
     }
     Object.assign(env, { PATH: dirname(process.execPath), DSH_HOME: join(f.root, 'home'), DSH_NODE: 'must-not-be-used' })
     const run = (args: string[], code = 0, command = process.execPath, entry = 'dev.mjs') => {
-      const result = runToFiles(command, [join(f.root, 'scripts', entry), ...args], {
+      const result = runToFiles(command, [join(f.root, 'tool', entry), ...args], {
         cwd, env, timeoutMs: 60_000, stdoutPath: join(f.root, 'stdout.log'), stderrPath: join(f.root, 'stderr.log'),
       })
       assert.equal(result.status, code, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`)
@@ -47,7 +47,7 @@ it('L3 Node bootstrap works without PS wrappers from another cwd and a spaced, C
     assert.match(run(['install', '--profile', 'web'], 1).stderr, /unknown command/)
     assert.match(run(['build'], 1, process.execPath, 'install.mjs').stderr, /unsupported installation command/)
     assert.match(run(['install'], 1, process.execPath, 'install.mjs').stderr, /--profile is required/)
-    assert.match(run([], 1, process.execPath, 'bootstrap.mjs').stderr, /Combined entry removed/)
+    assert.equal(existsSync(join(repoRoot, 'scripts/bootstrap.mjs')), false)
     assert.equal(existsSync(f.paths.local), false)
     env.DSH_PNPM = f.options.pnpmScript
     writeFileSync(f.paths.local, 'invalid legacy JSON must be ignored')

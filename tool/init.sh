@@ -2,7 +2,7 @@
 set -eu
 
 fail() { printf 'init: %s\n' "$*" >&2; exit 1; }
-[ "$#" -eq 0 ] || fail 'usage: sh scripts/init.sh'
+[ "$#" -eq 0 ] || fail 'usage: sh tool/init.sh'
 CDPATH='' cd -P "$(dirname "$0")/.."
 root=$(pwd -P)
 [ -e .git ] && [ ! -L .git ] || fail 'initialization requires the repository root with Git metadata'
@@ -50,4 +50,4 @@ JS
 printf '%s\n' 'init: installing frozen workspace dependencies'
 pnpm install --frozen-lockfile
 printf '%s\n' 'init: configuring pre-push cleanup and pre-commit security scanning'
-node scripts/git-hooks.mjs init
+node tool/git-hooks.mjs init

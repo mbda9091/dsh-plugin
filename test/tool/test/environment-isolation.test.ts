@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { environmentTest as it } from '../../../scripts/.build/test/harness/environment.js'
-import { environmentCase, snapshot, sourceRoot } from '../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it } from '../../../tool/.build/test/harness/environment.js'
+import { environmentCase, snapshot, sourceRoot } from '../../../tool/.build/test/harness/environment.js'
 import { isolationWorker, prepareIsolation } from './isolation.js'
-import { freshTestHome } from "../../../scripts/.build/test/harness/isolation-paths.js"
-import { runToTemporaryFiles, stopChild } from "../../../scripts/.build/shared/exec.js"
-import { assertComplete, plannedChecks, type Report } from '../../../scripts/.build/test/verification.js'
-import { writeReport } from '../../../scripts/.build/test/verification-store.js'
-import { digest } from "../../../scripts/.build/shared/fs-safety.js"
+import { freshTestHome } from "../../../tool/.build/test/harness/isolation-paths.js"
+import { runToTemporaryFiles, stopChild } from "../../../tool/.build/shared/exec.js"
+import { assertComplete, plannedChecks, type Report } from '../../../tool/.build/test/verification.js'
+import { writeReport } from '../../../tool/.build/test/verification-store.js'
+import { digest } from "../../../tool/.build/shared/fs-safety.js"
 
 it('ISO-01 child DSH destinations are isolated while system package settings are shared', () => environmentCase('ISO-01', async f => {
   const prepared = prepareIsolation(f), before = snapshot(prepared.development), parent = { ...process.env }
@@ -41,8 +41,8 @@ it('ISO-02 unsafe homes rejected and independent processes own distinct homes st
 }))
 
 it('ISO-04 CI plan works with broken disk config no plugin lib browser or real host', () => environmentCase('ISO-04', f => {
-  for (const path of ['scripts/src', 'scripts/dev.mjs', 'scripts/launch.mjs', 'scripts/tsconfig.json', 'tsconfig.base.json', 'package.json', '.gitignore']) {
-    cpSync(join(sourceRoot, path), join(f.root, path), { recursive: true })
+  for (const path of ['tool', 'tsconfig.base.json', 'package.json', '.gitignore']) {
+    cpSync(join(sourceRoot, path), join(f.root, path), { recursive: true, filter: file => !file.endsWith('/.build') })
   }
   mkdirSync(join(f.root, 'node_modules/@types'), { recursive: true })
   for (const name of ['typescript', '@types/node', 'undici-types', 'yaml']) symlinkSync(join(sourceRoot, 'node_modules', name), join(f.root, 'node_modules', name), 'dir')
@@ -55,7 +55,7 @@ it('ISO-04 CI plan works with broken disk config no plugin lib browser or real h
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
   const sha = git('rev-parse', 'HEAD')
   writeFileSync(f.paths.local, '{broken'); const before = readFileSync(f.paths.local)
-  const result = runToTemporaryFiles(f.root, process.execPath, [join(f.root, 'scripts/dev.mjs'), 'ci', '--base', sha, '--plan'], {
+  const result = runToTemporaryFiles(f.root, process.execPath, [join(f.root, 'tool/dev.mjs'), 'ci', '--base', sha, '--plan'], {
     cwd: f.personal, env: { ...process.env, DSH_CLI: 'missing', DSH_PNPM: '', CHROME_PATH: 'missing' }, timeoutMs: 60_000,
   })
   assert.equal(result.status, 0, result.stdout + result.stderr)

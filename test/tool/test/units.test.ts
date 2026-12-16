@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { globSync } from 'node:fs'
-import { plannedChecks, repoChecks } from '../../../scripts/.build/test/verification.js'
-import { parseTestScope } from '../../../scripts/.build/test/test-request.js'
-import { runBeforeReal, unitFiles, publicFiles, publicRealFiles } from '../../../scripts/.build/test/units.js'
-import { repoRoot, makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { plannedChecks, repoChecks } from '../../../tool/.build/test/verification.js'
+import { parseTestScope } from '../../../tool/.build/test/test-request.js'
+import { runBeforeReal, unitFiles, publicFiles, publicRealFiles } from '../../../tool/.build/test/units.js'
+import { repoRoot, makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('V6: direct tests need exact arguments and a known plugin, never a fallback', () => {
   for (const args of [[], ['real'], ['unit', 'missing'], ['unit', 'role-agent', '--keep'], ['plugin', 'role-agent'],

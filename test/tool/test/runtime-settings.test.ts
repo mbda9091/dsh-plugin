@@ -3,10 +3,10 @@ import { it } from 'node:test'
 import fs, { readFileSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { resolve } from 'node:path'
-import { runtimeSettings } from '../../../scripts/.build/shared/config.js'
-import { loadCommandContext } from '../../../scripts/.build/command-context.js'
+import { runtimeSettings } from '../../../tool/.build/shared/config.js'
+import { loadCommandContext } from '../../../tool/.build/command-context.js'
 import { runtimeFixture } from '../dev/runtime-fixture.js'
-import { removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('L1 runtime settings: flags override environment without mutating it; unrelated inputs are ignored', () => {
   const env = { DSH_PNPM: 'env-pnpm', DSH_E2E_BROWSER: 'firefox', CHROME_PATH: 'env-chrome', DSH_CLI: 'retired-cli' }

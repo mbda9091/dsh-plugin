@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertComplete, browserPlan, browserSuites, plannedChecks, repoChecks, type Scope, type Report } from '../../../scripts/.build/test/verification.js'
+import { assertComplete, browserPlan, browserSuites, plannedChecks, repoChecks, type Scope, type Report } from '../../../tool/.build/test/verification.js'
 import { pass } from '../pack/artifacts.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 const owner = 'codex-login'
 const scope: Scope = { all: false, repo: [], unit: [owner], real: [owner] }

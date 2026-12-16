@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { loadCommandContext } from "../../../scripts/.build/command-context.js"
-import { runInstall } from "../../../scripts/.build/dev/link.js"
-import { runPack } from "../../../scripts/.build/pack/pack.js"
+import { loadCommandContext } from "../../../tool/.build/command-context.js"
+import { runInstall } from "../../../tool/.build/dev/link.js"
+import { runPack } from "../../../tool/.build/pack/pack.js"
 import { runtimeFixture, developmentPatch } from '../dev/runtime-fixture.js'
-import { removeDir } from '../../../scripts/.build/test/harness/tmp.js'
-import { beginBuild, completeBuild } from "../../../scripts/.build/build/build-record.js"
+import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
+import { beginBuild, completeBuild } from "../../../tool/.build/build/build-record.js"
 
 function fixture(failure = '') {
   const f = runtimeFixture()

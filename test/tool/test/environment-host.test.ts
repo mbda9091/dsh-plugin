@@ -5,10 +5,10 @@ import { syncBuiltinESMExports } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { acquireEnvironmentHost, assertEnvironmentHostEvidence, EnvironmentHostError, environmentHostCases, supportsSharedEnvironmentHost } from "../../../scripts/.build/test/environment-host.js"
-import { runToFilesAsync } from "../../../scripts/.build/shared/exec.js"
-import { OwnedProcesses } from "../../../scripts/.build/shared/owned-processes.js"
-import { makeTempDir, removeDir, repoRoot } from '../../../scripts/.build/test/harness/tmp.js'
+import { acquireEnvironmentHost, assertEnvironmentHostEvidence, EnvironmentHostError, environmentHostCases, supportsSharedEnvironmentHost } from "../../../tool/.build/test/environment-host.js"
+import { runToFilesAsync } from "../../../tool/.build/shared/exec.js"
+import { OwnedProcesses } from "../../../tool/.build/shared/owned-processes.js"
+import { makeTempDir, removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 
 const it = supportsSharedEnvironmentHost() ? test : test.skip
 test('shared host: Windows retains isolated fixtures; POSIX enables sharing', () => {
@@ -132,7 +132,7 @@ it('shared host: another process cannot use or replace a live leased host', asyn
   try {
     const lease = await acquireEnvironmentHost(f.options)
     const entry = join(f.root, 'competitor.mjs')
-    writeFileSync(entry, `import {acquireEnvironmentHost} from ${JSON.stringify(pathToFileURL(join(repoRoot, 'scripts/.build/test/environment-host.js')).href)};
+    writeFileSync(entry, `import {acquireEnvironmentHost} from ${JSON.stringify(pathToFileURL(join(repoRoot, 'tool/.build/test/environment-host.js')).href)};
       try {await acquireEnvironmentHost(${JSON.stringify(f.options)});process.exitCode=9} catch(e) {console.error(e.message);process.exitCode=7}`)
     const result = await runToFilesAsync(process.execPath, [entry], { cwd: f.root, timeoutMs: 10_000,
       stdoutPath: join(f.runDir, 'competitor.out'), stderrPath: join(f.runDir, 'competitor.err') })
@@ -206,7 +206,7 @@ it('shared host: real node:test timeout retains lock until its async body has fi
     const entry = join(f.root, 'timeout.mjs'), evidence = join(f.root, 'timeout-result.json')
     writeFileSync(entry, `
       import {it,after} from 'node:test'; import fs from 'node:fs';
-      import {acquireEnvironmentHost,environmentHostCases} from ${JSON.stringify(pathToFileURL(join(repoRoot, 'scripts/.build/test/environment-host.js')).href)};
+      import {acquireEnvironmentHost,environmentHostCases} from ${JSON.stringify(pathToFileURL(join(repoRoot, 'tool/.build/test/environment-host.js')).href)};
       const lease=await acquireEnvironmentHost(${JSON.stringify(f.options)}),cases=environmentHostCases(),events=[];
       it('intentional timeout',{timeout:20},()=>cases.run(async()=>{
         events.push('start');await new Promise(r=>setTimeout(r,100));

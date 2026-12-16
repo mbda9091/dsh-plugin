@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { it, type TestContext } from 'node:test'
-import type { PackageContent } from '../../../scripts/.build/pack/artifact-package.js'
-import { digest } from '../../../scripts/.build/shared/fs-safety.js'
-import { assertStageContent } from '../../../scripts/.build/pack/pack-stage.js'
-import { requirePlugin } from '../../../scripts/.build/repo/plugins.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import type { PackageContent } from '../../../tool/.build/pack/artifact-package.js'
+import { digest } from '../../../tool/.build/shared/fs-safety.js'
+import { assertStageContent } from '../../../tool/.build/pack/pack-stage.js'
+import { requirePlugin } from '../../../tool/.build/repo/plugins.js'
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 function fixture(t: TestContext) {
   const root = makeTempDir('pack-stage')

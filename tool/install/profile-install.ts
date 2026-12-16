@@ -100,7 +100,7 @@ async function install(options: ProfileInstallOptions, context: CommandContext, 
   const { root } = context, { platform } = target
   if (platform === 'windows') throw new Error('no verification for this platform; use Linux or macOS')
   const pnpm = configuredPnpm(context)
-  const retry = (id: string) => `in the matching environment run node scripts/dev.mjs test real ${id}`
+  const retry = (id: string) => `in the matching environment run node tool/dev.mjs test real ${id}`
   const host = await checkInstallHost(context).catch(error => { throw new Error(`${error}; ${retry(selected[0]!.dirName)}`) })
   const lookup = () => selected.map(p => {
     try {

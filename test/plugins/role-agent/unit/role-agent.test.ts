@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { makeTempDir, removeDir } from '../../../../scripts/.build/test/harness/tmp.js'
+import { makeTempDir, removeDir } from '../../../../tool/.build/test/harness/tmp.js'
 import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'

@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { environmentTest as it } from '../../../../scripts/.build/test/harness/environment.js'
-import { runWeb } from "../../../../scripts/.build/dev/web.js"
-import { runInstall } from "../../../../scripts/.build/dev/link.js"
-import { loadCommandContext } from "../../../../scripts/.build/command-context.js"
-import { developmentPaths, verifyDevelopmentLinks } from "../../../../scripts/.build/dev/development.js"
-import { developmentStatus, stopDevelopment } from "../../../../scripts/.build/dev/web-process.js"
-import { waitForExit, waitForHttpClosed } from "../../../../scripts/.build/shared/exec.js"
-import { inspectWebPatch } from "../../../../scripts/.build/dev/web-patch.js"
-import { environmentCase, sourceRoot, snapshot } from '../../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it } from '../../../../tool/.build/test/harness/environment.js'
+import { runWeb } from "../../../../tool/.build/dev/web.js"
+import { runInstall } from "../../../../tool/.build/dev/link.js"
+import { loadCommandContext } from "../../../../tool/.build/command-context.js"
+import { developmentPaths, verifyDevelopmentLinks } from "../../../../tool/.build/dev/development.js"
+import { developmentStatus, stopDevelopment } from "../../../../tool/.build/dev/web-process.js"
+import { waitForExit, waitForHttpClosed } from "../../../../tool/.build/shared/exec.js"
+import { inspectWebPatch } from "../../../../tool/.build/dev/web-patch.js"
+import { environmentCase, sourceRoot, snapshot } from '../../../../tool/.build/test/harness/environment.js'
 import { launchDevelopment, prepareDevelopment } from '../development.js'
-import { buildPackage } from '../../../../scripts/.build/build/build-package.js'
+import { buildPackage } from '../../../../tool/.build/build/build-package.js'
 import { chromium, firefox } from 'playwright-core'
 
 type FixturePage = { devSession(path: string): Promise<string>; resumeSession(id: string): boolean }

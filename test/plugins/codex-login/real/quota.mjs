@@ -1,5 +1,5 @@
 import { chooseModel } from './helpers.mjs'
-import { workspace } from '../../../../scripts/.build/test/harness/browser-results.js'
+import { workspace } from '../../../../tool/.build/test/harness/browser-results.js'
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

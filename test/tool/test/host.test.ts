@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { prepareHost } from '../../../scripts/.build/test/host.js'
+import { prepareHost } from '../../../tool/.build/test/host.js'
 import { check as checkRoleContract, roleChecks } from '../../plugins/role-agent/real/host.js'
 
 it('V8: only real role checks require the contract; integration switches on in the same row', async () => {

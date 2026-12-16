@@ -27,7 +27,7 @@ export async function verify(scope: Scope, settings: CommandContext): Promise<nu
   }
   let entry: typeof import('./run.js')
   try {
-    if (scope.repo.length && compileTestProject('scripts', isolatedTestEnv(process.env), '--noEmit')) throw new Error('scripts type-check failed')
+    if (scope.repo.length && compileTestProject('tool', isolatedTestEnv(process.env), '--noEmit')) throw new Error('tool type-check failed')
     entry = await import('./run.js')
   } catch (error) {
     const check = checks.find(c => c.owner === 'repo' && c.id === 'type-check')!

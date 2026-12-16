@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { makeTempDir, removeDir, repoRoot } from '../../../scripts/.build/test/harness/tmp.js'
+import { makeTempDir, removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 import { assertPackedFiles, assertPackedImport, packAndExtract } from './package.js'
 import { discover, readJson, record, stringArray } from '../repo/build/discovery.js'
 

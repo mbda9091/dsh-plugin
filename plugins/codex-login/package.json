@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/codex-login",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "description": "Sign in to the native Codex subscription provider from DSH Web model settings",
@@ -14,15 +14,15 @@
   "scripts": { "build": "wireit", "check": "wireit", "pack:stage": "wireit" },
   "wireit": {
     "pack:stage": {
-      "command": "node ../../scripts/.build/package-work.js pack:stage",
+      "command": "node ../../tool/.build/package-work.js pack:stage",
       "dependencies": [{ "script": "build", "cascade": false }],
-      "files": ["lib/**", "locale/**", "package.json", "cordis.patch.yml", "profile.defaults.patch.yml", "icon.svg", "README.md", "LICENSE", "../../LICENSE", "../../package.json", "../../pnpm-workspace.yaml", "../../scripts/src/package-work.ts", "../../scripts/src/**/*.ts", "../../scripts/tsconfig.json"],
+      "files": ["lib/**", "locale/**", "package.json", "cordis.patch.yml", "profile.defaults.patch.yml", "icon.svg", "README.md", "LICENSE", "../../LICENSE", "../../package.json", "../../pnpm-workspace.yaml", "../../tool/*.ts", "../../tool/{build,dev,install,pack,repo,shared,test}/**/*.ts", "../../tool/tsconfig.json"],
       "env": { "PLUGIN_PACK_CONFIG": { "external": true } },
       "output": [".pack-stage/**"],
       "packageLocks": ["pnpm-lock.yaml"]
     },
     "build": {
-      "command": "node ../../scripts/.build/package-work.js build",
+      "command": "node ../../tool/.build/package-work.js build",
       "files": [
         "src/**",
         "package.json",
@@ -31,9 +31,9 @@
         "../../tsconfig.base.json",
         "../../package.json",
         "../../pnpm-workspace.yaml",
-        "../../scripts/src/package-work.ts",
-        "../../scripts/src/**/*.ts",
-        "../../scripts/tsconfig.json"
+        "../../tool/*.ts",
+        "../../tool/{build,dev,install,pack,repo,shared,test}/**/*.ts",
+        "../../tool/tsconfig.json"
       ],
       "output": [
         "lib/**"
@@ -43,7 +43,7 @@
       ]
     },
     "check": {
-      "command": "node ../../scripts/.build/package-work.js check"
+      "command": "node ../../tool/.build/package-work.js check"
     }
   },
   "devDependencies": {

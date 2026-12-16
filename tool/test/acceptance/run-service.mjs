@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { parseEnv } from 'node:util'
 import { stringify } from 'yaml'
 if (!process.argv.includes('--live')) throw new Error('Pass --live for isolated recovery tests and paid synthetic extraction')
-const { checkRecovery, checkLoad } = await import('../../../../test/plugins/role-agent/acceptance/service.mjs')
+const { checkRecovery, checkLoad } = await import('../../../test/plugins/role-agent/acceptance/service.mjs')
 const env = parseEnv(readFileSync('plugins/role-agent/deploy/hindsight/.env','utf8'))
 const freePort = () => new Promise((done,reject) => { const s=createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const address=s.address();s.close(()=>address && typeof address !== 'string' ? done(address.port) : reject(new Error('missing port')))}) })
 const ports = await Promise.all([freePort(),freePort(),freePort()])

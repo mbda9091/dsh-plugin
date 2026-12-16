@@ -6,7 +6,7 @@ import { discoverPlugins, requirePlugin } from '../repo/plugins.js'
 import { runPackageTask } from '../build/package-task.js'
 import { compileTestProject } from './test-entry.js'
 import { redactLaunchTokens } from '../shared/redaction.js'
-import { browserSuites, publicRealGroups, type Check, type Scope } from './verification.js'
+import { hostEntry, browserSuites, publicRealGroups, type Check, type Scope } from './verification.js'
 import { runCatalog } from '../repo/catalog.js'
 import { runCheckTargets } from '../repo/check-targets.js'
 import { runNodeTests } from './node-tests.js'
@@ -48,7 +48,7 @@ function compileSelected(context: CommandContext, files: string[], env: NodeJS.P
   if (!workDir) throw new Error('missing verification work directory')
   const mirror = join(workDir, 'compiled'), out = join(mirror, 'test')
   mkdirSync(out, { recursive: true })
-  for (const path of ['scripts', 'plugins', 'node_modules']) {
+  for (const path of ['tool', 'plugins', 'node_modules']) {
     symlinkSync(join(root, path), join(mirror, path), 'dir')
   }
   const project = join(mirror, 'tsconfig.json')
@@ -83,7 +83,7 @@ export async function runUnits(scope: Scope, checks: Check[], context: CommandCo
       const selected = [...files.values()].flat()
       if (selected.some(f => f.endsWith('/contracts.test.ts'))) env.DSH_PNPM = configuredPnpm(context)
       for (const group of publicRealGroups(scope)) selected.push(...publicRealFiles(root, group))
-      for (const id of scope.real) selected.push(`test/plugins/${id}/real/host.ts`)
+      for (const id of scope.real) selected.push(hostEntry(id))
       for (const { entry } of scope.real.flatMap(browserSuites)) if (entry.endsWith('.ts')) selected.push(entry)
       emitted = compileSelected(context, selected, env)
       return

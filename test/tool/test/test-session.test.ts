@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { it } from 'node:test'
-import { withTestSession, withTestWorkLock } from '../../../scripts/.build/test/test-storage.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { withTestSession, withTestWorkLock } from '../../../tool/.build/test/test-storage.js'
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 it('nested adapters share one lock, independent callers contend and a failed run can retry', async () => {
   const root = makeTempDir('test-session')

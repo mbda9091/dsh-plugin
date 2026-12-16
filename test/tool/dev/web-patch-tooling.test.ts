@@ -3,11 +3,11 @@ import { describe, it } from 'node:test'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
-import { discoverDsh, webDsh } from "../../../scripts/.build/shared/config-tools.js"
-import { inspectWebPatch, renderWebPatch } from "../../../scripts/.build/dev/web-patch.js"
-import { webArguments } from "../../../scripts/.build/dev/web.js"
+import { discoverDsh, webDsh } from "../../../tool/.build/shared/config-tools.js"
+import { inspectWebPatch, renderWebPatch } from "../../../tool/.build/dev/web-patch.js"
+import { webArguments } from "../../../tool/.build/dev/web.js"
 import { runtimeFixture } from './runtime-fixture.js'
-import { removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 describe('L1 Web patch and launcher tooling', () => {
   it('renders quoted repository paths and managed development documents', () => {

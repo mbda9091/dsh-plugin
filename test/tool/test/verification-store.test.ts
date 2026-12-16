@@ -2,11 +2,11 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { it } from 'node:test'
-import { digest } from '../../../scripts/.build/shared/fs-safety.js'
-import type { Scope } from '../../../scripts/.build/test/verification.js'
-import { currentPackage, readVerifiedPackage, registerVerification, writeReport } from '../../../scripts/.build/test/verification-store.js'
+import { digest } from '../../../tool/.build/shared/fs-safety.js'
+import type { Scope } from '../../../tool/.build/test/verification.js'
+import { currentPackage, readVerifiedPackage, registerVerification, writeReport } from '../../../tool/.build/test/verification-store.js'
 import { fixtureDsh as dsh, publish, pass } from '../pack/artifacts.js'
-import { makeTempDir, removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 const id = 'codex-login', name = `@mbda9091/${id}`
 const single: Scope = { all: false, repo: [], unit: [id], real: [id] }

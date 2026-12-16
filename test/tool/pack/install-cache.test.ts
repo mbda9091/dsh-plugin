@@ -3,11 +3,11 @@ import { it } from 'node:test'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runtimeFixture } from '../dev/runtime-fixture.js'
-import { removeDir } from '../../../scripts/.build/test/harness/tmp.js'
+import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
 import { packageFixture, tarball } from './artifacts.js'
-import { beginBuild, completeBuild, toolFingerprint } from '../../../scripts/.build/build/build-record.js'
-import { newBatch, describeArtifact, publishManifest, sourceState, loadArtifacts, assertArtifactsUnchanged, copyArtifact, assertConsumed } from '../../../scripts/.build/pack/artifacts.js'
-import { publishedBatch, sameDelivery } from '../../../scripts/.build/pack/install-cache.js'
+import { beginBuild, completeBuild, toolFingerprint } from '../../../tool/.build/build/build-record.js'
+import { newBatch, describeArtifact, publishManifest, sourceState, loadArtifacts, assertArtifactsUnchanged, copyArtifact, assertConsumed } from '../../../tool/.build/pack/artifacts.js'
+import { publishedBatch, sameDelivery } from '../../../tool/.build/pack/install-cache.js'
 
 it('L3 delivery: fixed bytes survive source, generation and pointer changes, not corruption', () => {
   const { root } = runtimeFixture()

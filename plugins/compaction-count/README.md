@@ -36,7 +36,7 @@
 ## 安装
 
 ```sh
-node scripts/dev.mjs build
+node tool/dev.mjs build
 ```
 
 在 Web GUI 的 Plugins 页面安装本目录绝对路径：
@@ -45,7 +45,7 @@ node scripts/dev.mjs build
 <仓库>/plugins/compaction-count
 ```
 
-外部安装前运行 `node scripts/dev.mjs test real compaction-count`。验收通过后，用 `node scripts/install.mjs compaction-count --profile NAME` 安装同一份包（将 `NAME` 替换为目标 profile 名）。替换已加载的 Host 代码或 Client 后需要重启宿主并刷新浏览器页面。
+外部安装前运行 `node tool/dev.mjs test real compaction-count`。验收通过后，用 `node tool/install.mjs compaction-count --profile NAME` 安装同一份包（将 `NAME` 替换为目标 profile 名）。替换已加载的 Host 代码或 Client 后需要重启宿主并刷新浏览器页面。
 
 ## 验收状态
 

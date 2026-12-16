@@ -27,7 +27,7 @@
 
 ## 2. 检索、来源和后端恢复
 
-冻结数据见 [semantic-cases.json](../../test/src/plugins/role-agent/acceptance/semantic-cases.json)。索引只写预先定义的经历，不把查询或人工同义词补进索引。40 项两次真实运行均通过；摘要固定采用 `memory-Zn5VfW`。
+冻结数据见 [semantic-cases.json](../../test/plugins/role-agent/acceptance/semantic-cases.json)。索引只写预先定义的经历，不把查询或人工同义词补进索引。40 项两次真实运行均通过；摘要固定采用 `memory-Zn5VfW`。
 
 | 分组 | 结果 | 检查含义 |
 |---|---|---|
@@ -110,8 +110,10 @@ L1–L3 同时覆盖持久重试上限、后端错误与空结果区分、flush�
 5. 方法晋级需要新实际回复／工具证据和新登记的直接用户反馈；纠正同时撤销失效反馈。没有降低阶段门槛或偷偷将非法输出截断为合法。
 6. role-lan 独立挂载原生 compaction／compact 命令；校准真实后端等待预算，仍保持有限轮询／重试。
 
-回归入口为 `node scripts/dev.mjs build --check`、`node scripts/dev.mjs test`、`node scripts/dev.mjs l4`。最后一轮 L1–L3 报告在 `.tmp/m3/test-final-authorized.log`，245项、244通过、0失败、1项平台跳过；独立真实 L4 已通过 `.tmp/l4/run-4yZ7qz/report.json`，包括角色 Host 能力及清理。固定包另走 `pack` 和 `verify-artifacts`，以 `dist/current.json` 对应的 `dist/verification/<batch>/web-linux.json` 中 `status=passed` 为准。只更新文档或链接加载不能替代固定产物验收；产物门禁也不覆盖上述模型反馈语义缺陷。
+当前工程回归使用 `node tool/dev.mjs build --check` 和 `node tool/dev.mjs test real role-agent`，后者先执行单测，再验证固定包的 Host 能力。报告和清理规则见[测试指南](../../test/README.md)。
+
+M3 当时的最后一轮 L1–L3 报告在 `.tmp/m3/test-final-authorized.log`，245项、244通过、0失败、1项平台跳过；独立真实 L4 已通过 `.tmp/l4/run-4yZ7qz/report.json`，包括角色 Host 能力及清理。当时固定包另走 `pack` 和 `verify-artifacts`，以 `dist/current.json` 对应的 `dist/verification/<batch>/web-linux.json` 中 `status=passed` 为准。只更新文档或链接加载不能替代固定产物验收；产物门禁也不覆盖上述模型反馈语义缺陷。
 
 A 编号对账：A1/A4/A5/A7–A12/A14 有上述有限场景／工程证据；A2/A3/A6/A13 仅短轨迹或部分反例观测，**关系长期演化、重大失约与补救、兴趣持续和超越风格适配的稳定收益尚未通过产品验收**。桌面／macOS／Windows、管理界面视觉／完整交互、物理遗忘和服务升级兼容未实测。
 
-复跑命令和清理规则见[验收入口](../../test/src/plugins/role-agent/acceptance/README.md)。M4 仍未开始；它接收本次固定工程基线及这些未决假设，而不是接收“角色已被证明真实”的结论。
+复跑命令和清理规则见[验收入口](../../test/plugins/role-agent/acceptance/README.md)。M4 仍未开始；它接收本次固定工程基线及这些未决假设，而不是接收“角色已被证明真实”的结论。

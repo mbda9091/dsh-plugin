@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { environmentTest as it, snapshot } from '../../../../scripts/.build/test/harness/environment.js'
-import { fixture } from '../../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it, snapshot } from '../../../../tool/.build/test/harness/environment.js'
+import { fixture } from '../../../../tool/.build/test/harness/environment.js'
 import { targetPackages, fakeAcceptance, installOptions, deliveryReport } from '../targets.js'
 import { prepareIsolation } from '../../test/isolation.js'
-import { sharedEnvironmentCase, environmentTargetHost } from '../../../../scripts/.build/test/harness/environment-host.js'
-import { loadCommandContext } from "../../../../scripts/.build/command-context.js"
-import { inspectTarget } from "../../../../scripts/.build/install/formal-target.js"
-import { checkDeliveryLock, runProfileInstall } from "../../../../scripts/.build/install/profile-install.js"
-import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from "../../../../scripts/.build/test/harness/web.js"
-import type { WebHarness } from '../../../../scripts/.build/test/test-contract.js'
-import { readPackage } from "../../../../scripts/.build/pack/artifact-package.js"
+import { sharedEnvironmentCase, environmentTargetHost } from '../../../../tool/.build/test/harness/environment-host.js'
+import { loadCommandContext } from "../../../../tool/.build/command-context.js"
+import { inspectTarget } from "../../../../tool/.build/install/formal-target.js"
+import { checkDeliveryLock, runProfileInstall } from "../../../../tool/.build/install/profile-install.js"
+import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from "../../../../tool/.build/test/harness/web.js"
+import type { WebHarness } from '../../../../tool/.build/test/test-contract.js'
+import { readPackage } from "../../../../tool/.build/pack/artifact-package.js"
 
 async function prepare(parent: ReturnType<typeof fixture>, names: string[], id: string) {
   const f = fixture(parent.root)

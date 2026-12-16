@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { fixture, sourceRoot, snapshot } from '../../../scripts/.build/test/harness/environment.js'
+import { fixture, sourceRoot, snapshot } from '../../../tool/.build/test/harness/environment.js'
 import { prepareDevelopment } from '../dev/development.js'
-import { packageEnvironment, preparePackageEnvironment } from '../../../scripts/.build/test/harness/package-environment.js'
-import { startToFiles, sleep, stopChild, waitForExit, waitForHttpClosed } from "../../../scripts/.build/shared/exec.js"
+import { packageEnvironment, preparePackageEnvironment } from '../../../tool/.build/test/harness/package-environment.js'
+import { startToFiles, sleep, stopChild, waitForExit, waitForHttpClosed } from "../../../tool/.build/shared/exec.js"
 
 export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
   const d = prepareDevelopment(f)
@@ -36,8 +36,8 @@ export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
     require('node:module').syncBuiltinESMExports();`)
   Object.assign(env, { NODE_OPTIONS: `--require ${JSON.stringify(audit)}` })
   const script = join(f.root, 'isolation-worker.mjs')
-  const runtime = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/test/harness', `${name}.js`)).href)
-  const mod = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build', `${name}.js`)).href)
+  const runtime = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'tool/.build/test/harness', `${name}.js`)).href)
+  const mod = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'tool/.build', `${name}.js`)).href)
   writeFileSync(script, `
     import fs from 'node:fs'; import {dirname,join} from 'node:path';
     import {loadCommandContext,configuredDsh} from ${mod('command-context')};

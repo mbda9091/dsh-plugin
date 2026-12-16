@@ -98,7 +98,9 @@ function mapPaths(root: string, paths: Set<string>, all: boolean): Scope {
     repo.add(check)
     if (consumers !== 'none') for (const id of ids) select(id, consumers === 'real')
   }
-  for (const path of paths) {
+  for (const raw of paths) {
+    // Accept deletions from both previous tool layouts in a migration diff.
+    const path = raw.replace(/^scripts\/(?:src\/)?/, 'tool/')
     if (path.startsWith('plugins/common/')) {
       if (!path.endsWith('.md')) shared.add(path)
       continue
@@ -110,6 +112,9 @@ function mapPaths(root: string, paths: Set<string>, all: boolean): Scope {
       if (plugin[1] === 'plugins') select(id, !(pure.has(path) || /^src\/(pure|logic)\//.test(file)))
       else if (file.startsWith('acceptance/') || file.endsWith('.md')) continue
       else if (file.startsWith('unit/')) select(id, false)
+      // An integration-only module can live inside an installable fixture package.
+      else if (/^fixtures\/.*\/integration(\/|\.[cm]?[jt]s$)/.test(file) ||
+        (plugin[1] === 'test/fixtures/plugins' && /\/integration\.[cm]?[jt]s$/.test(file))) all = true
       else if (/^(real|fixtures)\//.test(file)) select(id, true)
       else if (plugin[1] !== 'test/plugins') select(id, !/^l[123]\//.test(file))
       else unknown.push(path)
@@ -120,23 +125,24 @@ function mapPaths(root: string, paths: Set<string>, all: boolean): Scope {
       // The artifact checks consume the enclosing run's batch, never a historical one.
       const batch = group === 'build' && path.includes('/real/')
       common(group, batch ? 'real' : needsPluginOutputs(path) ? 'unit' : 'none')
-    } else if (/^(\.security\/|\.github\/actions\/security-|scripts\/(init\.sh|git-hooks\.mjs|src\/git-hooks\.ts)|test\/security-boundary\.py)/.test(path)) common('init')
+    } else if (/^(\.security\/|\.github\/actions\/security-|tool\/(init\.sh|git-hooks\.(mjs|ts))|test\/security-boundary\.py)/.test(path)) common('init')
     else if (/^(\.github\/workflows\/|\.gitignore$|\.gitattributes$)/.test(path)) common('test')
     else if (/^(package\.json|pnpm-workspace\.yaml|tsconfig\.base\.json|LICENSE)$/.test(path)) common('build', 'real')
     else if (/^profiles\//.test(path)) common('install', 'real')
-    else if (/^scripts\/src\/(build|pack)\//.test(path)) common('build', 'real')
-    else if (/^scripts\/src\/(install|dev)\//.test(path)) common('install', 'real')
-    else if (path.startsWith('scripts/src/test/')) common('test', 'real')
-    else if (/^scripts\/src\/repo\/(git-hooks|toolchain)\.ts$/.test(path)) common('init')
-    else if (/^scripts\/src\/repo\/(catalog|check-targets)\.ts$/.test(path)) common('build', 'real')
-    else if (path === 'scripts/src/repo/workspace-edges.ts') { common('shared'); common('build', 'real') }
-    else if (/^scripts\/src\/(repo|shared)\//.test(path)) { common('build', 'real'); common('install'); common('test') }
-    else if (/^scripts\/(?:src\/(?:core\/|commands\/)?)?[\w.-]+\.(?:ts|mjs|json)$/.test(path)) {
+    else if (/^tool\/(build|pack)\//.test(path)) common('build', 'real')
+    else if (/^tool\/(install|dev)\//.test(path)) common('install', 'real')
+    else if (path.startsWith('tool/test/acceptance/')) continue
+    else if (path.startsWith('tool/test/')) common('test', 'real')
+    else if (/^tool\/repo\/(git-hooks|toolchain)\.ts$/.test(path)) common('init')
+    else if (/^tool\/repo\/(catalog|check-targets)\.ts$/.test(path)) common('build', 'real')
+    else if (path === 'tool/repo/workspace-edges.ts') { common('shared'); common('build', 'real') }
+    else if (/^tool\/(repo|shared)\//.test(path)) { common('build', 'real'); common('install'); common('test') }
+    else if (/^tool\/(?:core\/|commands\/)?[\w.-]+\.(?:ts|mjs|json)$/.test(path)) {
       const name = posix.basename(path)
       if (/^(install|profile-|status|daily-|development|formal-target|web)/.test(name)) common('install', 'real')
       else if (/^(scope|github-|environment-|ci\.|test-storage|test-env)/.test(name)) common('test')
       else if (/^(verification|verify-|accept|l[456]|test)/.test(name)) common('test', 'real')
-      else if (/^(build|pack|artifact|catalog|check-targets|workspace-edges|tsconfig)/.test(name)) {
+      else if (/^(build|pack|package-|artifact|catalog|check-targets|workspace-edges|tsconfig)/.test(name)) {
         common('build', 'real')
         if (name === 'workspace-edges.ts') common('shared')
       } else if (/^(bootstrap|launch|cli|dev|command-context|config|dsh|exec|fs-safety|json|owned-processes|plugins|pnpm|redaction|repo|runtime-settings|targets|toolchain)\b/.test(name)) {

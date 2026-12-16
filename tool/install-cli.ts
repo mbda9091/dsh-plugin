@@ -10,13 +10,13 @@ import { requirePlugin } from './repo/plugins.js'
 import { webDsh } from './shared/config-tools.js'
 import { isAbsolute } from 'node:path'
 
-const usage = `Usage: node scripts/install.mjs ID --profile NAME [--dry-run]
-       node scripts/install.mjs install|status --profile NAME [options]
+const usage = `Usage: node tool/install.mjs ID --profile NAME [--dry-run]
+       node tool/install.mjs install|status --profile NAME [options]
 Target: --dsh-cli PATH, --home PATH, --platform mac|windows|linux (defaults to current Node/DSH environment; Web only).
 Install: --only PACKAGE,... --dry-run --archive-root PATH --pnpm-script PATH
 Status: --manifest PATH (optional installed-file comparison)
 Install requires a passing verification for the published package. Never builds, packs or runs tests.
-Development/testing: node scripts/dev.mjs <command>.`
+Development/testing: node tool/dev.mjs <command>.`
 
 export async function main(argv: string[]): Promise<number> {
   const [name, ...args] = argv

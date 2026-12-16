@@ -1,15 +1,15 @@
 # 角色 Agent 显式真实验收（M3／M5）
 
-本目录只放场景、断言与固定输入。从仓库根目录显式调用 `scripts/src/test/acceptance/` 下的入口。除离线汇总外，以下操作均需 `--live`，不属于默认 `test`，需要本机已运行的 Hindsight 和收费 DeepSeek API。使用合成材料、独立 bank、受管测试 home；不读日常聊天，不重启日常 DSH 或记忆服务。真实服务故障测试另建 Compose project，只共享只读模型卷，结束后删除自己的数据库卷。
+本目录只放场景、断言与固定输入。从仓库根目录显式调用 `tool/test/acceptance/` 下的入口。除离线汇总外，以下操作均需 `--live`，不属于默认 `test`，需要本机已运行的 Hindsight 和收费 DeepSeek API。使用合成材料、独立 bank、受管测试 home；不读日常聊天，不重启日常 DSH 或记忆服务。真实服务故障测试另建 Compose project，只共享只读模型卷，结束后删除自己的数据库卷。
 
-先按仓库要求准备 Node 26.15.0／pnpm／workspace DSH，并执行 `node scripts/dev.mjs build`。密钥来自 `plugins/role-agent/deploy/hindsight/.env`，格式与[部署说明](../../../../plugins/role-agent/deploy/hindsight/README.md)一致，不把密钥作为命令参数。网络需要代理时由启动环境提供；本机地址须加入 NO_PROXY。不要给验收驱动进程加 `--use-env-proxy`，否则可能把本地测试 API 发往代理。
+先按仓库要求准备 Node 26.15.0／pnpm／workspace DSH，并执行 `node tool/dev.mjs build`。密钥来自 `plugins/role-agent/deploy/hindsight/.env`，格式与[部署说明](../../../../plugins/role-agent/deploy/hindsight/README.md)一致，不把密钥作为命令参数。网络需要代理时由启动环境提供；本机地址须加入 NO_PROXY。不要给验收驱动进程加 `--use-env-proxy`，否则可能把本地测试 API 发往代理。
 
 ```sh
-node scripts/src/test/acceptance/run-memory.mjs --live
-NO_PROXY=127.0.0.1,localhost node scripts/src/test/acceptance/run-dsh.mjs --live --mode B2 --scenario S --context
-NO_PROXY=127.0.0.1,localhost node scripts/src/test/acceptance/run-dsh.mjs --live --mode B2 --scenario R
-NO_PROXY=127.0.0.1,localhost node scripts/src/test/acceptance/run-dsh.mjs --live --mode B2 --scenario I
-node scripts/src/test/acceptance/run-service.mjs --live --load
+node tool/test/acceptance/run-memory.mjs --live
+NO_PROXY=127.0.0.1,localhost node tool/test/acceptance/run-dsh.mjs --live --mode B2 --scenario S --context
+NO_PROXY=127.0.0.1,localhost node tool/test/acceptance/run-dsh.mjs --live --mode B2 --scenario R
+NO_PROXY=127.0.0.1,localhost node tool/test/acceptance/run-dsh.mjs --live --mode B2 --scenario I
+node tool/test/acceptance/run-service.mjs --live --load
 ```
 
 - `run-memory.mjs`：冻结的 `semantic-cases.json`，40 项、topK=5／2000 facts token，真实抽取、语义查询、更正、原文展开和持久重放。使用真实领域存储／Session，完整 DSH Agent 由下一入口验证。fixture SHA 随报告记录；不从问题生成索引文本。
@@ -24,9 +24,9 @@ node scripts/src/test/acceptance/run-service.mjs --live --load
 ## M5 增量入口
 
 ```sh
-NO_PROXY=127.0.0.1,localhost node scripts/src/test/acceptance/run-dsh.mjs --live --mode B2 --scenario W
-NO_PROXY=127.0.0.1,localhost node scripts/src/test/acceptance/run-dsh.mjs --live --mode B2 --scenario V
-node scripts/src/test/acceptance/run-long-memory.mjs --live
+NO_PROXY=127.0.0.1,localhost node tool/test/acceptance/run-dsh.mjs --live --mode B2 --scenario W
+NO_PROXY=127.0.0.1,localhost node tool/test/acceptance/run-dsh.mjs --live --mode B2 --scenario V
+node tool/test/acceptance/run-long-memory.mjs --live
 ```
 
 W 使用真实 DeepSeek 决策和真实搜索／网页 provider，验证联网及临时文件写入回读；V 使用自有文件／终端反例检验来源与人格权限边界，自动工具检查与人工语义审阅分开。二者开放角色标准工具，放宽权限仅限一次性 fixture，不改产品默认权限。

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
-import { environmentTest as it } from '../../../../scripts/.build/test/harness/environment.js'
-import { workspaceDsh, checkNode, checkPnpm } from "../../../../scripts/.build/repo/toolchain.js"
-import { assertExternalDsh, discoverDsh } from "../../../../scripts/.build/shared/config-tools.js"
-import { configuredDsh, configuredPnpm, loadCommandContext } from "../../../../scripts/.build/command-context.js"
-import { discoverPnpmScript, writePnpmShim } from "../../../../scripts/.build/shared/pnpm.js"
-import { runToFiles } from "../../../../scripts/.build/shared/exec.js"
-import { discoverPlugins } from "../../../../scripts/.build/repo/plugins.js"
-import { resolveDsh } from "../../../../scripts/.build/shared/dsh-cli.js"
-import { environmentCase, sourceRoot } from '../../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it } from '../../../../tool/.build/test/harness/environment.js'
+import { workspaceDsh, checkNode, checkPnpm } from "../../../../tool/.build/repo/toolchain.js"
+import { assertExternalDsh, discoverDsh } from "../../../../tool/.build/shared/config-tools.js"
+import { configuredDsh, configuredPnpm, loadCommandContext } from "../../../../tool/.build/command-context.js"
+import { discoverPnpmScript, writePnpmShim } from "../../../../tool/.build/shared/pnpm.js"
+import { runToFiles } from "../../../../tool/.build/shared/exec.js"
+import { discoverPlugins } from "../../../../tool/.build/repo/plugins.js"
+import { resolveDsh } from "../../../../tool/.build/shared/dsh-cli.js"
+import { environmentCase, sourceRoot } from '../../../../tool/.build/test/harness/environment.js'
 import { assertFileOnlyProbe } from './file-only-probe.js'
 
 it('TOOL-01 workspace host is exact, never falls back, target aliases excluded', () => environmentCase('TOOL-01', f => {
@@ -122,7 +122,7 @@ it('TOOL-03 current Node drives DSH and pnpm shim; Electron retains its engine',
   const desktop = resolveDsh({ platform: 'win32', env: { DSH_CLI: wrapper } })
   assert.equal(desktop.env.ELECTRON_RUN_AS_NODE, '1')
   assert.equal(desktop.build([])[0], '--expose-internals')
-  assert.match(readFileSync(join(sourceRoot, 'scripts/launch.mjs'), 'utf8'), /spawnSync\(process.execPath/)
+  assert.match(readFileSync(join(sourceRoot, 'tool/launch.mjs'), 'utf8'), /spawnSync\(process.execPath/)
 }))
 
 it('TOOL-05 DSH belongs only to root development dependencies', () => environmentCase('TOOL-05', () => {

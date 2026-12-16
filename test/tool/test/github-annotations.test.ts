@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { failureAnnotation } from "../../../scripts/.build/test/github-reporter.js"
-import { failureSummary } from '../../../scripts/.build/test/harness/failure.js'
+import { failureAnnotation } from "../../../tool/.build/test/github-reporter.js"
+import { failureSummary } from '../../../tool/.build/test/harness/failure.js'
 
 it('L1 CI annotations preserve diagnostics while redacting tokens and escaping workflow commands', () => {
   const result = failureAnnotation('failed 50%\r\n::warning::injected\nhttp://localhost/?token=PRIVATE_TOKEN Bearer PRIVATE_BEARER')

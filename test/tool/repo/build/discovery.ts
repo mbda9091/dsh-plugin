@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { repoRoot } from '../../../../scripts/.build/test/harness/tmp.js'
+import { repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
 
 // Independent consumer: do not use the build pipeline's plugin discovery.
 interface PackageUnderTest {

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { setupGitHooks } from "../../../../scripts/.build/git-hooks.js"
-import { runToFiles } from "../../../../scripts/.build/shared/exec.js"
-import { startWork, finishWork, withTestWorkLock } from "../../../../scripts/.build/test/test-storage.js"
-import { makeTempDir, removeDir, repoRoot } from '../../../../scripts/.build/test/harness/tmp.js'
+import { setupGitHooks } from "../../../../tool/.build/repo/git-hooks.js"
+import { runToFiles } from "../../../../tool/.build/shared/exec.js"
+import { startWork, finishWork, withTestWorkLock } from "../../../../tool/.build/test/test-storage.js"
+import { makeTempDir, removeDir, repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
 
 function fixture() {
   const root = makeTempDir("git-hooks 中文 space-'"), remote = join(root, 'remote.git')
@@ -17,13 +17,14 @@ function fixture() {
     return result
   }
   git(['init', '-b', 'main']); git(['config', 'user.email', 'fixture@example.invalid']); git(['config', 'user.name', 'Fixture'])
-  writeFileSync(join(root, '.gitignore'), '.tmp/\nremote.git/\nnode_modules/\nscripts/\n')
+  writeFileSync(join(root, '.gitignore'), '.tmp/\nremote.git/\nnode_modules/\ntool/\n')
   const { engines } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
   writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', engines }))
   git(['add', '.gitignore', 'package.json']); git(['commit', '-m', 'fixture'])
   git(['init', '--bare', remote]); git(['remote', 'add', 'fixture', remote])
-  cpSync(join(repoRoot, 'scripts/.build'), join(root, 'scripts/.build'), { recursive: true })
-  for (const name of ['git-hooks.mjs', 'dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'scripts', name), join(root, 'scripts', name))
+  cpSync(join(repoRoot, 'tool/.build'), join(root, 'tool/.build'), { recursive: true })
+  cpSync(join(repoRoot, 'scripts/git-hooks.mjs'), join(root, 'scripts/git-hooks.mjs'))
+  for (const name of ['git-hooks.mjs', 'dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'tool', name), join(root, 'tool', name))
   // Exercise the real thin launcher and compiled CLI without compiling the
   // entire project inside every tiny Git fixture. Fresh-install QA uses real tsc.
   const compiler = join(root, 'node_modules/typescript/bin/tsc')
@@ -53,7 +54,7 @@ it('Git hooks: setup is idempotent, preserves hooksPath, native security hook an
     f.git(['config', 'hook.existing-security.command', './custom-hooks/native-reader'])
     f.git(['config', 'hook.existing-security.event', 'pre-push'])
     setupGitHooks(f.root); setupGitHooks(f.root)
-    const oldEntry = runToFiles(process.execPath, ['scripts/dev.mjs', 'push'], { cwd: f.root, timeoutMs: 15000,
+    const oldEntry = runToFiles(process.execPath, ['tool/dev.mjs', 'push'], { cwd: f.root, timeoutMs: 15000,
       stdoutPath: join(f.root, '.tmp/removed-push.out'), stderrPath: join(f.root, '.tmp/removed-push.err') })
     assert.equal(oldEntry.status, 1); assert.match(oldEntry.stderr, /[Uu]nknown command.*push/)
     assert.equal(f.git(['config', 'core.hooksPath']).stdout.trim(), 'custom-hooks')
@@ -112,7 +113,7 @@ it('Git hooks: cleanup errors and missing prepared output or Node never block pu
     mkdirSync(join(f.root, '.tmp/tests/last-cleanup.json'))
     assert.match(f.git(['push', 'fixture', 'main']).stderr, /cleanup failed; push may continue/)
     renameSync(join(f.root, 'node_modules'), join(f.root, 'missing-dependencies'))
-    renameSync(join(f.root, 'scripts/.build'), join(f.root, 'scripts/missing-build'))
+    renameSync(join(f.root, 'tool/.build'), join(f.root, 'tool/missing-build'))
     const missing = f.data('missing')
     assert.match(f.git(['push', 'fixture', 'main']).stderr, /test cleanup unavailable; push may continue/)
     assert.ok(existsSync(missing.home))
@@ -128,13 +129,14 @@ it('Git hooks: explicit initialization rejects an export before touching parent 
   try {
     const exported = join(f.root, 'exported'); mkdirSync(exported)
     cpSync(join(f.root, 'scripts'), join(exported, 'scripts'), { recursive: true })
+    cpSync(join(f.root, 'tool'), join(exported, 'tool'), { recursive: true })
     cpSync(join(f.root, 'node_modules'), join(exported, 'node_modules'), { recursive: true })
     cpSync(join(repoRoot, 'package.json'), join(exported, 'package.json'))
     mkdirSync(join(exported, '.security'))
     writeFileSync(join(exported, '.security/setup.sh'), '#!/bin/sh\nprintf touched > ../security-was-run\n', { mode: 0o755 })
     const config = readFileSync(join(f.root, '.git/config'))
-    cpSync(join(repoRoot, 'scripts/init.sh'), join(exported, 'scripts/init.sh'))
-    const result = runToFiles('sh', ['scripts/init.sh'], { cwd: exported, timeoutMs: 15000,
+    cpSync(join(repoRoot, 'tool/init.sh'), join(exported, 'tool/init.sh'))
+    const result = runToFiles('sh', ['tool/init.sh'], { cwd: exported, timeoutMs: 15000,
       stdoutPath: join(f.root, '.tmp/export.out'), stderrPath: join(f.root, '.tmp/export.err') })
     assert.notEqual(result.status, 0); assert.match(result.stderr, /requires the repository root/)
     assert.equal(existsSync(join(f.root, 'security-was-run')), false)
@@ -146,7 +148,7 @@ function initFixture() {
   const f = fixture(), bin = join(f.root, 'bin'), marker = join(f.root, 'install-ran')
   mkdirSync(bin); mkdirSync(join(f.root, '.security'))
   cpSync(join(repoRoot, 'package.json'), join(f.root, 'package.json'))
-  cpSync(join(repoRoot, 'scripts/init.sh'), join(f.root, 'scripts/init.sh'))
+  cpSync(join(repoRoot, 'tool/init.sh'), join(f.root, 'tool/init.sh'))
   const shim = (name: string, script: string) => writeFileSync(join(bin, name), `#!/bin/sh\nset -eu\n${script}\n`, { mode: 0o755 })
   shim('pnpm', `if [ "$1" = --version ]; then echo "\${PNPM_V-11.28.5}"; exit; fi
     [ "$*" = 'install --frozen-lockfile' ] || exit 72
@@ -161,7 +163,7 @@ git config --local hook.repo-security.command ./.security/hooks/pre-commit
 git config --local hook.repo-security.event pre-commit
 exit "\${SECURITY_STATUS-0}"
 `, { mode: 0o755 })
-  const init = (env: NodeJS.ProcessEnv = {}) => runToFiles('/bin/sh', [join(f.root, 'scripts/init.sh')], {
+  const init = (env: NodeJS.ProcessEnv = {}) => runToFiles('/bin/sh', [join(f.root, 'tool/init.sh')], {
     cwd: bin, timeoutMs: 30000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORIGINAL_PATH: process.env.PATH, ...env },
     stdoutPath: join(f.root, 'init.out'), stderrPath: join(f.root, 'init.err'),
   })
@@ -234,6 +236,7 @@ it('Git hooks: a linked worktree push only cleans the initiating worktree', () =
     const other = join(f.root, 'linked-worktree')
     f.git(['worktree', 'add', '-b', 'linked', other])
     cpSync(join(f.root, 'scripts'), join(other, 'scripts'), { recursive: true })
+    cpSync(join(f.root, 'tool'), join(other, 'tool'), { recursive: true })
     setupGitHooks(f.root)
     const original = f.data()
     const { home } = f.data('linked', 8, false, other)

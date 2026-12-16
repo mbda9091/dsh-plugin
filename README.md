@@ -2,7 +2,7 @@
 
 为 DeepSeek Harness（DSH）编写的自定义插件，提供浏览器提问／审批提醒、任务完成通知、角色对话、压缩次数显示和 Codex 订阅登录。
 
-每个插件都是独立的 npm 包和 Cordis bundle，可单独启停。开发和验证使用 `node scripts/dev.mjs`。如需安装到已有 Web profile，先通过真实验证，再由用户单独运行 `node scripts/install.mjs`。两个入口均可无参数查看帮助。
+每个插件都是独立的 npm 包和 Cordis bundle，可单独启停。开发和验证使用 `node tool/dev.mjs`。如需安装到已有 Web profile，先通过真实验证，再由用户单独运行 `node tool/install.mjs`。两个入口均可无参数查看帮助。常用命令、输出位置及旧入口迁移见[工具指南](tool/README.md)。
 
 ## 插件一览
 
@@ -32,7 +32,7 @@
 ```sh
 git clone https://github.com/mbda9091/dsh-plugin.git
 cd dsh-plugin
-sh scripts/init.sh
+sh tool/init.sh
 ```
 
 下文命令均在仓库根目录执行。也可用 `node --run build`、`node --run test -- unit notify-web`，不要在插件目录直接运行内部 Wireit 任务。
@@ -44,11 +44,11 @@ sh scripts/init.sh
 先准备[测试浏览器](docs/configuration-v2.md)、与仓库版本一致的外部普通 Node 版 DSH 和已有 Web profile。将 `notify-web` 换成插件 ID，`my-web` 换成实际 profile 名称：
 
 ```sh
-node scripts/dev.mjs test real notify-web
+node tool/dev.mjs test real notify-web
 # 验证通过后，如需安装再执行以下命令
-node scripts/install.mjs notify-web --profile my-web --dry-run
-node scripts/install.mjs notify-web --profile my-web
-node scripts/install.mjs status --profile my-web
+node tool/install.mjs notify-web --profile my-web --dry-run
+node tool/install.mjs notify-web --profile my-web
+node tool/install.mjs status --profile my-web
 ```
 
 预览和实装都要求当前包最近登记的真实验证通过，不代跑测试、不构建或打包。预览不写目标或归档。实装从仓外归档安装同一份包，保留已有配置，不启动日常 DSH。批量安装和配置加载见[指定 profile 安装](docs/profile-install.md)。
@@ -63,15 +63,15 @@ Web 需要**普通 Node 版 DSH CLI**。桌面应用自带的 Electron CLI 不�
 
 ```sh
 # 初始化持久开发环境，再链接一个插件；省略 ID 时处理兼容插件
-node scripts/dev.mjs dev-web init
-node scripts/dev.mjs dev-install notify-web
+node tool/dev.mjs dev-web init
+node tool/dev.mjs dev-install notify-web
 
-node scripts/dev.mjs dev-web
+node tool/dev.mjs dev-web
 # 另一个终端查看/停止；停止保留会话和配置
-node scripts/dev.mjs dev-web status
-node scripts/dev.mjs dev-web stop
+node tool/dev.mjs dev-web status
+node tool/dev.mjs dev-web stop
 # 默认只预览；添加 --yes 才停止自己的实例并清理开发数据
-node scripts/dev.mjs dev-web reset
+node tool/dev.mjs dev-web reset
 ```
 
 开发只使用 workspace 锁定的普通 Node DSH。缺依赖时先冻结安装，不接受 `--dsh-cli` 或日常环境变量重定向。`dev-web` 默认使用随机空闲端口，可用 `--port 0` 选择空闲端口；重复启动或端口占用会报错。
@@ -89,9 +89,9 @@ node scripts/dev.mjs dev-web reset
 以 `notify-web` 为例，各命令可以独立执行。开发链接指向仓库产物；修改源码后重新构建即可，无需反复安装未变的链接。
 
 ```sh
-node scripts/dev.mjs build plugin notify-web --check
-node scripts/dev.mjs build plugin notify-web
-node scripts/dev.mjs pack plugin notify-web
+node tool/dev.mjs build plugin notify-web --check
+node tool/dev.mjs build plugin notify-web
+node tool/dev.mjs pack plugin notify-web
 ```
 
 省略 `plugin notify-web` 即全仓检查、构建或打包。Wireit 按输入复用本地构建和候选包；正式 v2 批次按范围发布。同名同版本不可交付不同字节。打包不产生验收结论。
@@ -99,12 +99,12 @@ node scripts/dev.mjs pack plugin notify-web
 ## 验证
 
 ```sh
-node scripts/dev.mjs test unit notify-web  # 仅单测，不启 Web
-node scripts/dev.mjs test real notify-web  # 先单测，再验收固定包
-node scripts/dev.mjs test all              # 全仓检查，含插件协作
+node tool/dev.mjs test unit notify-web  # 仅单测，不启 Web
+node tool/dev.mjs test real notify-web  # 先单测，再验收固定包
+node tool/dev.mjs test all              # 全仓检查，含插件协作
 ```
 
-本地和 CI 共用 `node scripts/dev.mjs ci --base SHA` 按变更验证；追加 `--plan` 可预览范围和浏览器需求。真实测试使用一次性环境，不占用开发或日常 profile。报告、失败现场和清理见[测试指南](test/README.md)。
+本地和 CI 共用 `node tool/dev.mjs ci --base SHA` 按变更验证；追加 `--plan` 可预览范围和浏览器需求。真实测试使用一次性环境，不占用开发或日常 profile。报告、失败现场和清理见[测试指南](test/README.md)。
 
 ## 文档
 
@@ -123,10 +123,10 @@ node scripts/dev.mjs test all              # 全仓检查，含插件协作
 使用普通 Node 26.15.0、pnpm 11.28.5、Git ≥ 2.54.0 和 uv ≥ 0.13.0；在仓库根目录运行：
 
 ```sh
-sh scripts/init.sh
-node scripts/dev.mjs build --check
-node scripts/dev.mjs dev-install
-node scripts/dev.mjs dev-web --no-open
+sh tool/init.sh
+node tool/dev.mjs build --check
+node tool/dev.mjs dev-install
+node tool/dev.mjs dev-web --no-open
 ```
 
 Corepack 安装也自动发现 pnpm，无需初始化 JSON 或填写 pnpm 绝对路径；工具版本必须匹配仓库声明。
@@ -151,6 +151,6 @@ DSH 首次启动会通过 `xdg-user-dir DOCUMENTS` 查找文档目录。WSL 未�
 
 已准备 Chromium 时可这样运行：
 ```sh
-DSH_E2E_BROWSER=chromium node scripts/dev.mjs test all
+DSH_E2E_BROWSER=chromium node tool/dev.mjs test all
 ```
 Windows 浏览器中的实际系统通知、点击聚焦仍需桌面人工验收；无头测试只替换系统 Notification API，不证明操作系统弹窗行为。

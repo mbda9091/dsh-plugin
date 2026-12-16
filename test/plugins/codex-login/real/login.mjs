@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { runPage, url, directory } from '../../../../scripts/.build/test/harness/browser-results.js'
+import { runPage, url, directory } from '../../../../tool/.build/test/harness/browser-results.js'
 import { openModels, setLanguage, openPage } from './helpers.mjs'
 
 // No real account authorization or trace.

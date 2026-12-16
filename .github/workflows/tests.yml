@@ -69,7 +69,7 @@ jobs:
       - name: Install pinned toolchain
         run: npm install --global pnpm@11.28.5
       - name: Initialize workspace and repository hooks
-        run: sh scripts/init.sh
+        run: sh tool/init.sh
       - name: Resolve comparison base and preview selected checks
         id: plan
         if: inputs.all != true
@@ -85,7 +85,7 @@ jobs:
             BASE=$(git merge-base "$BASE" HEAD)
           fi
           echo "BASE=$BASE" >> "$GITHUB_ENV"
-          plan=$(node scripts/dev.mjs ci --base "$BASE" --plan)
+          plan=$(node tool/dev.mjs ci --base "$BASE" --plan)
           echo "$plan"
           node -e '
             const { needsBrowser } = JSON.parse(process.argv[1])
@@ -97,9 +97,9 @@ jobs:
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Verify selected changes
         if: inputs.all != true
-        run: node scripts/dev.mjs ci --base "$BASE"
+        run: node tool/dev.mjs ci --base "$BASE"
       - name: Verify entire repository
         if: inputs.all
-        run: node scripts/dev.mjs test all
+        run: node tool/dev.mjs test all
       # Raw logs, screenshots and traces stay on the ephemeral runner. They may
       # contain temporary launch/auth tokens and are not uploaded as artifacts.

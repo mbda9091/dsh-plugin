@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { it } from 'node:test'
-import { commandEnv, isolatedTestEnv, loadCommandContext } from '../../../scripts/.build/command-context.js'
-import { runToFiles, runToTemporaryFiles } from '../../../scripts/.build/shared/exec.js'
-import { childEnv } from '../../../scripts/.build/test/harness/web.js'
-import { makeTempDir, removeDir, repoRoot } from '../../../scripts/.build/test/harness/tmp.js'
+import { commandEnv, isolatedTestEnv, loadCommandContext } from '../../../tool/.build/command-context.js'
+import { runToFiles, runToTemporaryFiles } from '../../../tool/.build/shared/exec.js'
+import { childEnv } from '../../../tool/.build/test/harness/web.js'
+import { makeTempDir, removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 
 const parent = {
   DSH_HOME: 'daily', dsh_profile_dir: 'personal', DSH_WEB_URL: 'personal', Dsh_Patch: 'personal',
@@ -19,12 +19,12 @@ it('compiler, CLI and tool probes never inherit external scratch or infer it fro
     const root = join(fixture, 'checkout'), external = join(fixture, 'external')
     mkdirSync(external)
     const env = { ...process.env, TMPDIR: external, TMP: external, TEMP: external }
-    const entry = join(root, 'scripts/dev.mjs')
-    for (const name of ['dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'scripts', name), join(root, 'scripts', name))
+    const entry = join(root, 'tool/dev.mjs')
+    for (const name of ['dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'tool', name), join(root, 'tool', name))
     cpSync(join(repoRoot, 'package.json'), join(root, 'package.json'))
     const compiler = join(root, 'node_modules/typescript/bin')
     mkdirSync(compiler, { recursive: true })
-    mkdirSync(join(root, 'scripts/.build'))
+    mkdirSync(join(root, 'tool/.build'))
     const probe = `
       const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
       const base = process.getBuiltinModule('os').tmpdir();
@@ -33,10 +33,10 @@ it('compiler, CLI and tool probes never inherit external scratch or infer it fro
         if (process.env[key] !== base || !base.startsWith(${JSON.stringify(join(root, '.tmp/'))})) throw Error(base);
       }`
     writeFileSync(join(compiler, 'tsc'), probe)
-    writeFileSync(join(root, 'scripts/.build/dev-cli.js'), `export function main() { ${probe} }`)
+    writeFileSync(join(root, 'tool/.build/dev-cli.js'), `export function main() { ${probe} }`)
     const launch = (cwd: string) => runToFiles(process.execPath, [entry], { cwd, env,
       stdoutPath: join(fixture, 'stdout'), stderrPath: join(fixture, 'stderr') })
-    for (const cwd of [root, join(root, 'scripts'), external]) {
+    for (const cwd of [root, join(root, 'tool'), external]) {
       const result = launch(cwd)
       assert.equal(result.status, 0, result.stderr)
       const tool = runToTemporaryFiles(root, process.execPath, ['-e', probe], { cwd, env })
@@ -94,7 +94,7 @@ it('L1 Web harness: the reserved explicit home wins over runner overlays and the
 it('L1 runtime compiler: isolated subprocess sees shared tool settings and leaves its parent unchanged', () => {
   const run = makeTempDir('compiler env-')
   try {
-    cpSync(join(repoRoot, 'scripts/.build'), join(run, 'scripts/.build'), { recursive: true })
+    cpSync(join(repoRoot, 'tool/.build'), join(run, 'tool/.build'), { recursive: true })
     cpSync(join(repoRoot, 'package.json'), join(run, 'package.json'))
     const tsc = join(run, 'node_modules/typescript/bin')
     mkdirSync(tsc, { recursive: true })
@@ -109,10 +109,10 @@ it('L1 runtime compiler: isolated subprocess sees shared tool settings and leave
     `)
     const result = runToFiles(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
-      import { compileTestProject } from './scripts/.build/test/test-entry.js';
-      import { isolatedTestEnv } from './scripts/.build/command-context.js';
+      import { compileTestProject } from './tool/.build/test/test-entry.js';
+      import { isolatedTestEnv } from './tool/.build/command-context.js';
       const before = { ...process.env };
-      assert.equal(compileTestProject('scripts', isolatedTestEnv(process.env), '--noEmit'), 0);
+      assert.equal(compileTestProject('tool', isolatedTestEnv(process.env), '--noEmit'), 0);
       assert.deepEqual({ ...process.env }, before);
     `], { cwd: run, env: { ...isolatedTestEnv(process.env, run), ...parent }, timeoutMs: 15_000,
       stdoutPath: join(run, 'compiler.out'), stderrPath: join(run, 'compiler.err') })

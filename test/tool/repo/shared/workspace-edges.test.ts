@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { it, type TestContext } from 'node:test'
-import { assertWorkspaceEdges } from '../../../../scripts/.build/repo/workspace-edges.js'
-import { makeTempDir, removeDir } from '../../../../scripts/.build/test/harness/tmp.js'
+import { assertWorkspaceEdges } from '../../../../tool/.build/repo/workspace-edges.js'
+import { makeTempDir, removeDir } from '../../../../tool/.build/test/harness/tmp.js'
 
 function fixture(t: TestContext) {
   const root = makeTempDir('workspace-edges')

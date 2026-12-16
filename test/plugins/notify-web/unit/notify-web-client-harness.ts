@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import vm from 'node:vm'
 import { randomUUID } from 'node:crypto'
-import { repoRoot } from "../../../../scripts/.build/test/harness/tmp.js"
+import { repoRoot } from "../../../../tool/.build/test/harness/tmp.js"
 
 /**
  * L3: the browser consumer of `notify-web`.

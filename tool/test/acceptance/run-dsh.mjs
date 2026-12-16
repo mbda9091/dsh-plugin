@@ -1,4 +1,4 @@
-import { compileScripts } from '../../../launch.mjs'
+import { compileScripts } from '../../launch.mjs'
 // Explicit live acceptance, never loads or mutates a daily DSH profile.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, unlinkSync } from 'node:fs'
@@ -12,10 +12,10 @@ import { stringify, parse } from 'yaml'
 
 if (!process.argv.includes('--live')) throw new Error('Pass --live for paid synthetic DSH conversation tests')
 compileScripts()
-const { loadCommandContext, configuredDsh } = await import('../../../.build/command-context.js')
-const { ensurePnpmShim, initProfile, runDsh, serveAndCheck } = await import('../../../.build/test/harness/web.js')
-const { DEFAULT_CORE } = await import('../../../../plugins/role-agent/lib/index.js')
-const { conversation, recoverReflection, resumeProcess } = await import('../../../../test/plugins/role-agent/acceptance/dsh.mjs')
+const { loadCommandContext, configuredDsh } = await import('../../.build/command-context.js')
+const { ensurePnpmShim, initProfile, runDsh, serveAndCheck } = await import('../../.build/test/harness/web.js')
+const { DEFAULT_CORE } = await import('../../../plugins/role-agent/lib/index.js')
+const { conversation, recoverReflection, resumeProcess } = await import('../../../test/plugins/role-agent/acceptance/dsh.mjs')
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback
 const mode = option('--mode', 'B2'), scenario = option('--scenario', 'S')
 assert.ok(['B0','B1','B2'].includes(mode))

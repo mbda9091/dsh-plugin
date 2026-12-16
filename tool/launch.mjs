@@ -1,4 +1,4 @@
-// Shared startup only: compile scripts/src with the
+// Shared startup only: compile tool/ with the
 // repository's own tsc, then run the emitted CLI. Everything else is TypeScript.
 //
 // Used by dev.mjs and install.mjs.

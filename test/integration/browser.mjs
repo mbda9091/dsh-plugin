@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { runPage, url, directory, workspace } from '../../scripts/.build/test/harness/browser-results.js'
+import { runPage, url, directory, workspace } from '../../tool/.build/test/harness/browser-results.js'
 import { openPage, openModels, setLanguage, expectCodexRoute, chooseModel } from '../plugins/codex-login/real/helpers.mjs'
 
 const members = JSON.parse(process.env.DSH_L6_MEMBERS), names = members.map(m => m.name)

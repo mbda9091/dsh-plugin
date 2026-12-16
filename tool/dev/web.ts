@@ -74,7 +74,7 @@ export async function runWeb(args: readonly string[], root: string = repoRoot, e
   const action = ['init', 'start', 'status', 'stop', 'reset'].includes(args[0] ?? '') ? args[0]! : 'start'
   const rest = args[0] === action ? args.slice(1) : args
   if (rest.includes('--help') || rest.includes('-h')) {
-    console.log('Usage: node scripts/dev.mjs dev-web [init|start|status|stop|reset]')
+    console.log('Usage: node tool/dev.mjs dev-web [init|start|status|stop|reset]')
     console.log('start (default): [--open|--no-open] [--browser edge|default] [--browser-path PATH] [--startup-timeout MS] [--port PORT] [--host 127.0.0.1|::1|localhost]')
     console.log('Development Web uses .local/dsh-dev/home and an OS-assigned port by default; daily Web is managed by the user.')
     console.log('reset: preview by default; --yes stops the owned instance and deletes only managed data. init/start never import personal configuration.')

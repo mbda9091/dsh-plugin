@@ -10,9 +10,9 @@
 
 ```sh
 # 初始化受管开发数据，与旧配置无关
-node scripts/dev.mjs dev-web init
-node scripts/dev.mjs dev-install
-node scripts/dev.mjs dev-web --no-open
+node tool/dev.mjs dev-web init
+node tool/dev.mjs dev-install
+node tool/dev.mjs dev-web --no-open
 ```
 
 `dev-web` 显式启动开发环境，默认通过 `--port 0` 分配空闲端口，可显式传 `--port` 覆盖。开发入口只接受 loopback 地址，保留原有生命周期管理。
@@ -27,12 +27,12 @@ node scripts/dev.mjs dev-web --no-open
 另一个终端可运行：
 
 ```sh
-node scripts/dev.mjs dev-web status
-node scripts/dev.mjs dev-web stop
+node tool/dev.mjs dev-web status
+node tool/dev.mjs dev-web stop
 # 只预览清理范围
-node scripts/dev.mjs dev-web reset
+node tool/dev.mjs dev-web reset
 # 停止已核对身份的实例并清理受管数据
-node scripts/dev.mjs dev-web reset --yes
+node tool/dev.mjs dev-web reset --yes
 ```
 
 停止保留配置和调试会话；开发重置会删除受管 home、patch、日志及管理记录，不删除共享包管理数据。已登记插件 link 只解除链接，不递归到源码。缺少归属记录、未知外部链接或无法核对实例身份时停止并诊断。日志和运行记录留在本地，可能包含认证参数，不要提交。

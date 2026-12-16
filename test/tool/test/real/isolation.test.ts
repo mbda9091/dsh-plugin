@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
-import { environmentTest as it } from '../../../../scripts/.build/test/harness/environment.js'
-import { environmentCase, snapshot, sourceRoot } from '../../../../scripts/.build/test/harness/environment.js'
+import { environmentTest as it } from '../../../../tool/.build/test/harness/environment.js'
+import { environmentCase, snapshot, sourceRoot } from '../../../../tool/.build/test/harness/environment.js'
 import { isolationWorker, prepareIsolation } from '../isolation.js'
-import { stopChild } from "../../../../scripts/.build/shared/exec.js"
+import { stopChild } from "../../../../tool/.build/shared/exec.js"
 
 it('ISO-01-real locked host isolates DSH data and pnpm inherits shared system settings', { timeout: 180_000 }, () => environmentCase('ISO-01-real', async f => {
   const prepared = prepareIsolation(f, true), before = snapshot(prepared.development)
@@ -69,26 +69,26 @@ it('ISO-05 CI matrix plans the checked-out change and uses a locked real host', 
   assert.equal(steps.find(s => s.uses?.startsWith('actions/setup-node@'))?.with?.['node-version'], process.versions.node)
   const prerequisites = steps.findIndex(s => s.uses === './.github/actions/security-prerequisites')
   const pnpm = steps.findIndex(s => s.run === 'npm install --global pnpm@11.28.5')
-  const initIndex = steps.findIndex(s => s.run === 'sh scripts/init.sh')
+  const initIndex = steps.findIndex(s => s.run === 'sh tool/init.sh')
   assert.ok(prerequisites >= 0 && pnpm >= 0 && initIndex > prerequisites && initIndex > pnpm)
   assert.ok(!steps.some(s => s.run === 'pnpm install --frozen-lockfile'))
   const plan = steps.findIndex(s => s.id === 'plan')
   const browser = steps.findIndex(s => s.run?.includes('install --with-deps chromium'))
-  const run = steps.findIndex(s => s.run === 'node scripts/dev.mjs ci --base "$BASE"')
-  const all = steps.findIndex(s => s.run === 'node scripts/dev.mjs test all')
+  const run = steps.findIndex(s => s.run === 'node tool/dev.mjs ci --base "$BASE"')
+  const all = steps.findIndex(s => s.run === 'node tool/dev.mjs test all')
   assert.ok(plan > initIndex && browser > plan && run > browser && all > browser)
   const diff = steps[plan]!
   assert.match(diff.env!.BASE!, /github\.event\.pull_request\.base\.sha .*github\.event\.before .*inputs\.base/)
   assert.match(diff.run!, /git fetch .*origin/)
   assert.match(diff.run!, /git merge-base .*HEAD/)
-  assert.match(diff.run!, /node scripts\/dev\.mjs ci --base "\$BASE" --plan/)
+  assert.match(diff.run!, /node tool\/dev\.mjs ci --base "\$BASE" --plan/)
   assert.match(diff.run!, /needsBrowser/)
   assert.equal(steps[browser]!.if, "inputs.all || steps.plan.outputs.browser == 'true'")
   assert.equal(diff.if, 'inputs.all != true')
   assert.equal(steps[run]!.if, diff.if)
   assert.equal(steps[all]!.if, 'inputs.all')
   assert.doesNotMatch(workflow, /(?:npm|pnpm) (?:install|add).*global.*(?:@deepseek-ai\/dsh| dsh)/)
-  assert.doesNotMatch(workflow, /scripts\/dev\.mjs test-env|--suite|--integration/)
+  assert.doesNotMatch(workflow, /tool\/dev\.mjs test-env|--suite|--integration/)
   for (const gate of [jobs['environment-fast'], jobs['environment-real']]) {
     assert.equal(gate.needs, 'test')
     assert.deepEqual(gate.strategy.matrix.os, main.strategy.matrix.os)
