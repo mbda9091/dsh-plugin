@@ -10,7 +10,7 @@ sh tool/init.sh
 
 初始化先检查工具版本，再执行 `pnpm install --frozen-lockfile`，最后注册并核对两个本地钩子。提交前安全扫描失败阻断提交；推送前只尝试清理过期现场，失败告警。注册失败恢复原钩子配置，修复原因后重跑初始化。单独运行 `pnpm install` 不会注册或修复钩子。
 
-已有克隆的推送前钩子仍调用 `scripts/git-hooks.mjs pre-push`。该入口只转发到 `tool/git-hooks.mjs`，无需手动修改 Git 配置。
+已有克隆升级后，请在首次推送前重跑 `sh tool/init.sh`。初始化会将仓库原有的 `scripts/git-hooks.mjs pre-push` 注册迁移到 `tool/git-hooks.mjs pre-push`，不覆盖自定义命令。旧入口已删除，未迁移时推送不会执行清理。
 
 GitHub Actions 在初始化前准备 uv 并检查、按需升级 Git。无 Git 元数据源码副本的冻结安装只验证依赖隔离，不代表钩子验收。
 

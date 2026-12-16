@@ -23,7 +23,6 @@ function fixture() {
   git(['add', '.gitignore', 'package.json']); git(['commit', '-m', 'fixture'])
   git(['init', '--bare', remote]); git(['remote', 'add', 'fixture', remote])
   cpSync(join(repoRoot, 'tool/.build'), join(root, 'tool/.build'), { recursive: true })
-  cpSync(join(repoRoot, 'scripts/git-hooks.mjs'), join(root, 'scripts/git-hooks.mjs'))
   for (const name of ['git-hooks.mjs', 'dev.mjs', 'launch.mjs']) cpSync(join(repoRoot, 'tool', name), join(root, 'tool', name))
   // Exercise the real thin launcher and compiled CLI without compiling the
   // entire project inside every tiny Git fixture. Fresh-install QA uses real tsc.
@@ -67,9 +66,13 @@ it('Git hooks: setup is idempotent, preserves hooksPath, native security hook an
     assert.match(readFileSync(join(f.root, '.tmp/native-refs'), 'utf8'), /refs\/heads\/main/)
     assert.equal(readFileSync(join(f.root, '.tmp/legacy-remote'), 'utf8').trim(), 'fixture')
     const command = f.git(['config', 'hook.repo-test-cleanup.command']).stdout.trim()
+    assert.ok(command.endsWith(' tool/git-hooks.mjs pre-push || :'))
     f.git(['config', 'hook.repo-test-cleanup.command', "'/old/node' scripts/git-hooks.mjs pre-push || :"])
     setupGitHooks(f.root)
     assert.equal(f.git(['config', 'hook.repo-test-cleanup.command']).stdout.trim(), command)
+    const migrated = f.data('migrated')
+    f.git(['push', 'fixture', 'main'])
+    assert.equal(existsSync(migrated.home), false)
   } finally { removeDir(f.root) }
 })
 
@@ -117,7 +120,7 @@ it('Git hooks: cleanup errors and missing prepared output or Node never block pu
     const missing = f.data('missing')
     assert.match(f.git(['push', 'fixture', 'main']).stderr, /test cleanup unavailable; push may continue/)
     assert.ok(existsSync(missing.home))
-    f.git(['config', 'hook.repo-test-cleanup.command', "'/missing-node-for-hook' scripts/git-hooks.mjs pre-push || :"])
+    f.git(['config', 'hook.repo-test-cleanup.command', "'/missing-node-for-hook' tool/git-hooks.mjs pre-push || :"])
     assert.match(f.git(['push', 'fixture', 'main']).stderr, /missing-node-for-hook/)
     assert.ok(existsSync(join(f.remote, 'refs/heads/main')))
     assert.equal(existsSync(sample.home), false)
@@ -128,7 +131,6 @@ it('Git hooks: explicit initialization rejects an export before touching parent 
   const f = fixture()
   try {
     const exported = join(f.root, 'exported'); mkdirSync(exported)
-    cpSync(join(f.root, 'scripts'), join(exported, 'scripts'), { recursive: true })
     cpSync(join(f.root, 'tool'), join(exported, 'tool'), { recursive: true })
     cpSync(join(f.root, 'node_modules'), join(exported, 'node_modules'), { recursive: true })
     cpSync(join(repoRoot, 'package.json'), join(exported, 'package.json'))
@@ -235,7 +237,6 @@ it('Git hooks: a linked worktree push only cleans the initiating worktree', () =
   try {
     const other = join(f.root, 'linked-worktree')
     f.git(['worktree', 'add', '-b', 'linked', other])
-    cpSync(join(f.root, 'scripts'), join(other, 'scripts'), { recursive: true })
     cpSync(join(f.root, 'tool'), join(other, 'tool'), { recursive: true })
     setupGitHooks(f.root)
     const original = f.data()

@@ -68,4 +68,4 @@ node tool/install.mjs notify-web --profile my-web             # 确认后才实�
 - [test](test/)：选择、执行、报告与清理。测试工具本身的用例在 [test/tool](../test/tool/)。
 - [repo](repo/)：插件发现、平台、目录和 Git 钩子；[shared](shared/)：跨流程基础能力。
 
-旧命令 `sh scripts/init.sh`、`node scripts/dev.mjs`、`node scripts/install.mjs` 分别改用 `sh tool/init.sh`、`node tool/dev.mjs`、`node tool/install.mjs`，其余参数不变。专项启动和汇总统一迁至 `tool/test/acceptance/`。唯一保留的旧入口 `scripts/git-hooks.mjs` 为已登记的 `pre-push` 转发到 `tool/git-hooks.mjs`，后者供初始化和 Git 调用，不是日常命令。
+旧命令 `sh scripts/init.sh`、`node scripts/dev.mjs`、`node scripts/install.mjs` 分别改用 `sh tool/init.sh`、`node tool/dev.mjs`、`node tool/install.mjs`，其余参数不变。专项启动和汇总统一迁至 `tool/test/acceptance/`。已有克隆升级后，首次推送前重跑 `sh tool/init.sh`，将旧 `pre-push` 注册迁移到 `tool/git-hooks.mjs`。

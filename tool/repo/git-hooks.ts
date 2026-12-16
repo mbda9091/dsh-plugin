@@ -7,7 +7,8 @@ import { repoRoot } from '../shared/root.js'
 import { runTestEnvClean } from '../test/test-env-clean.js'
 
 const hookName = 'repo-test-cleanup'
-const commandSuffix = ' scripts/git-hooks.mjs pre-push || :'
+const commandSuffix = ' tool/git-hooks.mjs pre-push || :'
+const legacySuffix = ' scripts/git-hooks.mjs pre-push || :'
 const quoteShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
 
 /** Register only our named native hook; never replace hooksPath or other hooks. */
@@ -37,9 +38,10 @@ export function setupGitHooks(root = repoRoot, security = false): number {
         const value = raw ? raw.slice(0, -1) : undefined
         if (!verify) before.set(key, value)
         if (field === 'enabled' || (!verify && value === undefined)) continue
-        // Permit a Node path change, but only for our exact shell-quoted cleanup invocation.
-        if (!verify && name === hookName && field === 'command' && value?.endsWith(commandSuffix) &&
-            /^'\/(?:[^'\r\n]|'\\'')*'$/.test(value.slice(0, -commandSuffix.length))) continue
+        // Migrate only our exact invocation; keep rejecting custom commands.
+        if (!verify && name === hookName && field === 'command' && value &&
+            [commandSuffix, legacySuffix].some(suffix => value.endsWith(suffix) &&
+              /^'\/(?:[^'\r\n]|'\\'')*'$/.test(value.slice(0, -suffix.length)))) continue
         if (value !== (field === 'command' ? command : event)) throw new Error(`Git hook setup: ${key} was modified; review it first`)
       }
       for (const key of [`hook.${name}.enabled`, `hook.${event}.enabled`]) {

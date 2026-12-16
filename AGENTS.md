@@ -64,7 +64,6 @@ dsh-plugin/
 │   ├── build/、pack/、dev/、install/   # 构建、打包、开发和正式安装
 │   ├── test/                        # 选择、编译、执行、报告与清理
 │   └── repo/、shared/                # 仓库维护和跨流程基础能力
-├── scripts/git-hooks.mjs            # 仅保留既有 pre-push 注册路径的兼容桥
 ├── profiles/web/                    # 受管开发 Web patch 模板
 ├── test/
 │   ├── plugins/<id>/                # unit、real、专属 fixtures 与手动 acceptance
@@ -366,7 +365,7 @@ node tool/dev.mjs ci --base SHA
   - 不要在 `tool/` 下建 `lib/` 目录：`.gitignore` 的 `lib/` 规则会把它连同源码一起忽略。跨流程基础能力放 `tool/shared/`，不可反向导入具体流程。
   - 发现插件必须走 `dsh.bundle` 清单判断，不能只看"目录有 `tsconfig.json`"，否则 `tool/` 自己会被当成插件编译。
   - `tool/test/` 负责执行与环境管理，`test/tool/` 测工具本身。新增插件在 `test/plugins/<id>/` 下提供 `unit/**/*.test.ts`、`real/host.ts`；有 Client 时还要提供 `real/cases.json` 与对应浏览器用例。同类插件按目录发现，不在通用执行器新增 ID 分支。手动专项场景在 `acceptance/`，启动与汇总在 `tool/test/acceptance/`。不要手改生成目录。
-  - 仓库 `.ps1` 兼容入口已移除；不要新增 shell 转发层或另一套工具定位。`scripts/git-hooks.mjs` 仅转交 `tool/git-hooks.mjs`，不复制实现，不在旧目录新增工具。旧本机配置不读取、不清理。
+  - 仓库 `.ps1` 和旧脚本入口已移除；不要新增 shell 转发层或另一套工具定位。`pre-push` 直接调用 `tool/git-hooks.mjs`，已有克隆重跑 `sh tool/init.sh` 迁移旧注册。旧本机配置不读取、不清理。
 - **新增插件**：复制一个现有插件的 `tsconfig.json`、`package.json` 的 `scripts`/`devDependencies` 起步；写好 `dsh.targets` 后运行 `node tool/dev.mjs catalog` 更新 `CATALOG.md`；`build` 按 `dsh.bundle` 清单发现插件（不只看 `tsconfig.json`），新目录只要声明了 bundle 就会被构建。
 - **确需运行时依赖时**：优先打包进 `lib/`；否则要保证依赖能从插件真实路径解析（解析基准受 Node 符号链接选项影响，必须在实际链接安装和 tarball 环境中验证，不能假定总从仓库或 profile 解析）。
 - **安装**：只有 `devDependencies` 变化时才需要 `pnpm install`。DSH 沙箱会拒绝 pnpm 替换/清理包目录（`EPERM`），这一步需要一次沙箱外批准，或在 DSH 外的普通终端执行。这是沙箱的设计边界，不要为了绕过它去手工删 ACL。
