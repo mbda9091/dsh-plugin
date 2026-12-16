@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/compaction-count",
-  "version": "0.2.1",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "description": "Read-only completed compaction count beside the Web conversation composer",
@@ -24,9 +24,40 @@
     "profile.defaults.patch.yml",
     "README.md"
   ],
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "check": "tsc -p tsconfig.json --noEmit"
+  "scripts": { "build": "wireit", "check": "wireit", "pack:stage": "wireit" },
+  "wireit": {
+    "pack:stage": {
+      "command": "node ../../tool/.build/package-work.js pack:stage",
+      "dependencies": [{ "script": "build", "cascade": false }],
+      "files": ["lib/**", "locale/**", "package.json", "cordis.patch.yml", "profile.defaults.patch.yml", "icon.svg", "README.md", "LICENSE", "../../LICENSE", "../../package.json", "../../pnpm-workspace.yaml", "../../tool/*.ts", "../../tool/{build,dev,install,pack,repo,shared,test}/**/*.ts", "../../tool/tsconfig.json"],
+      "env": { "PLUGIN_PACK_CONFIG": { "external": true } },
+      "output": [".pack-stage/**"],
+      "packageLocks": ["pnpm-lock.yaml"]
+    },
+    "build": {
+      "command": "node ../../tool/.build/package-work.js build",
+      "files": [
+        "src/**",
+        "package.json",
+        "tsconfig*.json",
+        "build.json",
+        "../../tsconfig.base.json",
+        "../../package.json",
+        "../../pnpm-workspace.yaml",
+        "../../tool/*.ts",
+        "../../tool/{build,dev,install,pack,repo,shared,test}/**/*.ts",
+        "../../tool/tsconfig.json"
+      ],
+      "output": [
+        "lib/**"
+      ],
+      "packageLocks": [
+        "pnpm-lock.yaml"
+      ]
+    },
+    "check": {
+      "command": "node ../../tool/.build/package-work.js check"
+    }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.0",

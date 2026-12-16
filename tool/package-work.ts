@@ -1,0 +1,12 @@
+import { buildPackage } from './build/build-package.js'
+import { isolatedTestEnv } from './command-context.js'
+
+// Leaf worker, invoked by Wireit from the package directory. Never dispatch the CLI here.
+const task = process.argv[2]
+const env = isolatedTestEnv(process.env)
+if (task === 'pack:stage') {
+  const { packCandidate } = await import('./pack/pack-stage.js')
+  packCandidate(process.cwd(), env)
+} else if (task === 'build' || task === 'check') {
+  process.exitCode = buildPackage(process.cwd(), task === 'check', env)
+} else throw new Error(`unknown package task: ${task}`)

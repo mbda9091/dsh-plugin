@@ -5,55 +5,46 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      base:
+        description: Base commit SHA (required unless running all tests)
+        type: string
+      all:
+        description: Run all tests instead of comparing changes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  # Preserve the existing required check names until branch protection is known.
+  # Forward the selected plan result only. These jobs do not run extra suites.
   environment-fast:
+    needs: test
+    if: always()
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.15.0'
-      - uses: ./.github/actions/security-prerequisites
-      - run: npm install --global pnpm@11.28.5
-      - run: pnpm install --frozen-lockfile
-      # No personal config, real DSH, browser, or plugin build. DEV/ISO use owned local servers.
-      - run: node scripts/dev.mjs test-env --suite fast
+      - name: Require selected checks on both platforms
+        run: test '${{ needs.test.result }}' = success
 
   environment-real:
+    needs: test
+    if: always()
     strategy:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    env:
-      DSH_E2E_BROWSER: chromium
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '26.15.0'
-      - uses: ./.github/actions/security-prerequisites
-      - run: npm install --global pnpm@11.28.5
-      - run: pnpm install --frozen-lockfile
-      - run: node node_modules/playwright-core/cli.js install --with-deps chromium
-      # Real suite exports clean source, freezes again in a fresh store/home,
-      # probes public DSH/internal pnpm and a real tgz. DEV also verifies persistent
-      # Web lifecycle, source links, revised code loading and safe reset in a fixture.
-      # ISO covers isolation; ART exercises fixed tarballs and real L4/L5 evidence.
-      - run: node scripts/dev.mjs test-env --suite real
+      - name: Require selected checks on both platforms
+        run: test '${{ needs.test.result }}' = success
 
   test:
     strategy:
@@ -69,17 +60,46 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '26.15.0'
       - uses: ./.github/actions/security-prerequisites
       - name: Install pinned toolchain
         run: npm install --global pnpm@11.28.5
-      - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Initialize workspace and repository hooks
+        run: sh tool/init.sh
+      - name: Resolve comparison base and preview selected checks
+        id: plan
+        if: inputs.all != true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.base }}
+        run: |
+          if [[ ! $BASE =~ ^[a-fA-F0-9]{40}$ || $BASE =~ ^0+$ ]]; then
+            echo 'A nonzero base commit SHA is required.' >&2
+            exit 1
+          fi
+          git cat-file -e "$BASE^{commit}" || git fetch --no-tags origin "$BASE"
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            BASE=$(git merge-base "$BASE" HEAD)
+          fi
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          plan=$(node tool/dev.mjs ci --base "$BASE" --plan)
+          echo "$plan"
+          node -e '
+            const { needsBrowser } = JSON.parse(process.argv[1])
+            if (typeof needsBrowser !== "boolean") throw Error("missing browser decision")
+            console.log(`browser=${needsBrowser}`)
+          ' "$plan" >> "$GITHUB_OUTPUT"
       - name: Install matching Chromium
+        if: inputs.all || steps.plan.outputs.browser == 'true'
         run: node node_modules/playwright-core/cli.js install --with-deps chromium
-      - name: Environment evidence, type check, L1-L4, selected L5 and shared L6
-        run: node scripts/dev.mjs ci --suite notify-web --suite codex-login --suite codex-quota --integration --keep
+      - name: Verify selected changes
+        if: inputs.all != true
+        run: node tool/dev.mjs ci --base "$BASE"
+      - name: Verify entire repository
+        if: inputs.all
+        run: node tool/dev.mjs test all
       # Raw logs, screenshots and traces stay on the ephemeral runner. They may
       # contain temporary launch/auth tokens and are not uploaded as artifacts.

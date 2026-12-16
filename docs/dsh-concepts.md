@@ -234,7 +234,7 @@ pnpm 最终记录到 `dependencies` 的协议可能更多：`link:`、`file:`、
 | 开发 | 目录 | `link:...` | 链接到仓库；源码构建到被监听的 `lib/` 后，由 HMR 尝试重载 |
 | 稳定 | tarball | `file:...tgz` | 冻结副本，可复现，会安装 `dependencies` |
 
-`link:` 不保证插件 patch 随保存自动应用；代码监听和 profile 配置重新组合是不同机制。代码、bundle/profile/home patch 与启动 `--patch` 的生效方式见 [Web 开发说明](../profiles/web/README.md#hmr-范围与安装模式)。
+`link:` 不保证插件 patch 随保存自动应用；代码监听和 profile 配置重新组合是不同机制。代码、bundle/profile/home patch 与启动 `--patch` 的生效方式见 [Web 开发说明](../profiles/web/README.md#文件与重载)。
 
 配置 bundle 之所以"能安装"，是因为 bundle 机制本身与代码无关；但这不代表它适合承载 profile 配置——见 §4.4。
 
@@ -357,10 +357,10 @@ bundle 层 → profile 层 → home 层 → --patch
 
 - **仓库只存源码**：`lib/`（tsc 产物）和 `dist/`（pnpm pack 产物）都在 `.gitignore` 里，不再提交。
 - **构建是安装/打包的前置**：`dev-install` 和 `pack` 都会先跑 `build`；缺 `lib/index.js` 时直接报错，不会链进一个空插件或打出空包。
-- **验证顺序**：`build` → `pack` → `install`。出错时先定位是哪一段，不靠提交产物兜底。
+- **验证与安装分开**：`node tool/dev.mjs test real ID` 先跑单测，再验收固定包。`pack` 本身不产生验收结论。用户如需[安装到已有 profile](profile-install.md)，另行发起；安装器只接受已通过验收的包。
 - **不用 `pnpm remove` 移除 `link:` 依赖**：Windows 上 pnpm 会跟随 junction 删掉插件源码目录；切换方向一律用 `add` 覆盖。
 - **切换 link / tarball 后要重解析**：否则 `node_modules` 里可能还是 junction，而 manifest 已是 `file:` 指向 tgz。
-- **插件要声明适用场景**：每个插件在 `package.json` 的 `dsh.targets` 声明 `surfaces`（`desktop` / `web`）和 `platforms`（`mac` / `windows`）；`node scripts/dev.mjs check-targets` 校验，`node scripts/dev.mjs catalog` 生成 [`CATALOG.md`](../CATALOG.md)。安装脚本按目标过滤，`apply` 里的 `assertTarget` 做运行时守卫。语义与取值见 [plugin-targets.md](plugin-targets.md)。
+- **插件要声明适用场景**：每个插件在 `package.json` 的 `dsh.targets` 声明 `surfaces`（`desktop` / `web`）和 `platforms`（`mac` / `windows` / `linux`）；`node tool/dev.mjs check-targets` 校验，`node tool/dev.mjs catalog` 生成 [`CATALOG.md`](../CATALOG.md)。安装脚本按目标过滤，`apply` 里的 `assertTarget` 做运行时守卫。语义与取值见 [plugin-targets.md](plugin-targets.md)。
 
 ---
 

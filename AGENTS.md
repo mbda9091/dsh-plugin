@@ -1,13 +1,16 @@
 # AGENTS.md
 
-开发测试入口为 `node scripts/dev.mjs`，外部安装/查看入口为 `node scripts/install.mjs install|status --profile NAME`，无参数显示各自帮助。install 从当前 Node 环境解析外部 DSH，home 为显式参数 / DSH_HOME / ~/.dsh，profile 必填、固定 Web、platform 默认当前系统。保留缓存复用和必要时构建打包；目标 DSH 精确匹配根声明。日常启动及旧 @local 包由用户自行管理。
+## 开始工作前
 
+从仓库根目录执行命令。`node tool/dev.mjs` 负责开发、构建和验证；`node tool/install.mjs` 负责外部 Web profile 的查询与安装。两个入口均可无参数查看帮助。
 
-本文件是本仓库的工作约定，供在本仓库中工作的 agent 与开发者阅读。**所有自定义 DeepSeek Harness (dsh) 插件都在这里实现，每个活跃插件单独放在 `plugins/<插件 id>/`。**
+1. **确认范围**：先看 `git status -sb` 和现有差异，区分本次任务与用户改动。新检出或升级旧钩子时运行 `sh tool/init.sh`，不需要初始化本机目标配置。
+2. **按职责修改**：插件在 `plugins/<id>/`，工程工具在 `tool/`，用例在 `test/`。影响插件交付内容时，在同一提交升版并检查目录清单（§9.1）。
+3. **按改动验证**：从 §7.3 选择入口。每批改动都要检查结果、修复失败、重跑受影响项；只在授权范围内提交或推送。不要把开发链接、打包成功或历史报告当作本次验收。
+4. **收尾**：按 §7.4 回收本次创建的临时资源，核对最终差异，说明验证范围、未覆盖项和保留现场。**不要在仓库父目录创建测试副本。**
+5. **默认止于验证**：只有用户明确要求安装，才按 §7.5 操作指定的外部目标。日常启动及旧 `@local` 包由用户自行管理。
 
-> 概念与机制（bundle / patch / profile 的定义、安装与配置流程）见 [docs/dsh-concepts.md](docs/dsh-concepts.md)。本文件只讲规则，那份文档解释"为什么"。
-
-> 内部开发/测试使用 workspace DSH 和受管 home，不读取日常目标；安装独立解析用户环境。不再读取 local.json，不要求 config init/target bind；旧配置初始化/迁移、命名目标管理实现及 `config` / `stable-install` package scripts 已移除；旧 bootstrap 仅提示新入口。字段和命令见 [环境输入](docs/configuration-v2.md)。固定 tarball 验收保留在内部 pack/verify-artifacts/L4/L5。
+查阅：[工具指南](tool/README.md) · [测试指南](test/README.md) · [环境输入](docs/configuration-v2.md) · [宿主概念](docs/dsh-concepts.md) · [指定 profile 安装](docs/profile-install.md)。
 
 ## 1. 仓库定位
 
@@ -25,21 +28,21 @@
 | profile 目录 | 由对应上下文的 home/profile 组合，不继承日常 `DSH_PROFILE_DIR` |
 | `DSH_HOME` | 开发 `.local/dsh-dev/home`；测试 `.tmp`；外部目标解析出的 home |
 | Web GUI | `$env:DSH_WEB_URL` 或启动器打印的地址；带认证信息的地址不入库 |
-| 工具链 | Node 26.15.0；仓库命令不依赖 PowerShell 7，Windows/macOS/Linux 共用 Node CLI |
+| 工具链 | Node 26.15.0；仓库命令不依赖 PowerShell 7，验证和严格安装面向 Linux/macOS Web |
 | 本仓库 | 从脚本位置解析；文档中的 `<repo>` 表示本机仓库绝对路径 |
 
 **这些值属于不同用途**：从命令上下文统一解析和向下传递，不在内部函数里重新从环境猜测。日常 DSH/profile/Web 变量从开发/测试子进程清理；父环境不变。包管理器沿用系统 registry、代理、证书及 npm/pnpm 配置、缓存、store、状态，不为日常开发/验收建立独立包管理环境；已有安装也不读取旧 store 关联来覆盖系统配置，不提供旧 store 兼容或迁移。DSH home/profile、会话与插件依赖关系仍分开；测试清理不得删除共享包管理数据。
 
-本机可能同时存在普通 Node 和 Electron 版 `dsh`。**Web 必须用普通 Node 版**。开发 Web 与 L4/L5 只取 workspace 精确声明的开发 DSH；依赖缺失时停止并提示冻结安装。外部安装 `--dsh-cli` / `--home` 可覆盖环境解析值；只要求 --profile，固定 Web；`DSH_CLI` 不覆盖选择。Web、安装及 L4/L5 都用临时 PATH shim 保证 DSH 内部 pnpm 使用选定脚本与当前 Node。
+本机可能同时存在普通 Node 和 Electron 版 `dsh`。**Web 必须用普通 Node 版**。开发 Web 与 真实验证 只取 workspace 精确声明的开发 DSH；依赖缺失时停止并提示冻结安装。外部安装 `--dsh-cli` / `--home` 可覆盖环境解析值；只要求 --profile，固定 Web；`DSH_CLI` 不覆盖选择。Web、安装及 真实验证 都用临时 PATH shim 保证 DSH 内部 pnpm 使用选定脚本与当前 Node。
 
 日常启动入口已移除；安装及配置加载见 [指定 profile 安装](docs/profile-install.md)。开发仍使用 `dev-web`，测试仍使用独立临时 home/profile。
 
-先准备普通 Node 26.15.0、`packageManager` 指定的 pnpm 11.28.5，再运行 `pnpm install --frozen-lockfile`。编译器、pnpm 和开发 DSH 的 Node 入口统一使用 `process.execPath`；pnpm 脚本必须属于对应版本包的 `bin/pnpm.cjs`，不自动下载或扫描私有 runtime。需要 pnpm 的命令自动发现 npm/Corepack 安装；Corepack 通过离线 exec 返回实际入口，无需手填绝对路径。`--pnpm-script` 或 `DSH_PNPM` 仅作可选覆盖。以下命令假定 Node 在 PATH 中；否则使用已安装 Node 的绝对路径调用 dev.mjs/install.mjs，不能依赖已移除的 `.ps1` 或 `DSH_NODE` 自动定位：
+先准备普通 Node 26.15.0、`packageManager` 指定的 pnpm 11.28.5、Git ≥ 2.54.0 和 uv ≥ 0.13.0，再运行 `sh tool/init.sh`。编译器、pnpm 和开发 DSH 的 Node 入口统一使用 `process.execPath`；pnpm 脚本必须属于对应版本包的 `bin/pnpm.cjs`，不自动下载或扫描私有 runtime。需要 pnpm 的命令自动发现 npm/Corepack 安装；Corepack 通过离线 exec 返回实际入口，无需手填绝对路径。`--pnpm-script` 或 `DSH_PNPM` 仅作可选覆盖。以下命令假定 Node 在 PATH 中；否则使用已安装 Node 的绝对路径调用 dev.mjs/install.mjs，不能依赖已移除的 `.ps1` 或 `DSH_NODE` 自动定位：
 
 ```sh
 # 冻结安装依赖后即可构建，无需本机配置初始化
-node scripts/dev.mjs build
-node scripts/dev.mjs build --check
+node tool/dev.mjs build
+node tool/dev.mjs build --check
 ```
 
 需要查询宿主 API、包或模板时，先使用当前会话的 `dsh-doc` 技能，再按运行时提供的安装路径核对当前版本；不要硬编码某台机器的 Electron 安装目录或假定所有平台都使用 `app.asar`。
@@ -48,7 +51,7 @@ node scripts/dev.mjs build --check
 
 ```text
 dsh-plugin/
-├── AGENTS.md / README.md / CONTEXT.md / CATALOG.md
+├── AGENTS.md / README.md / CATALOG.md
 ├── package.json / pnpm-workspace.yaml / pnpm-lock.yaml
 ├── plugins/                         # 活跃插件；一个目录一个独立 bundle
 │   ├── common/                      # 私有共享库，非插件；含 notify-core、notify-host
@@ -56,22 +59,20 @@ dsh-plugin/
 │   ├── compaction-count/
 │   ├── notify-web/
 │   └── role-agent/
+│       └── CONTEXT.md               # 角色成长领域术语
 ├── archive-plugins/                 # 停更插件及专属历史测试，不参与 workspace/构建/安装
 │   ├── app-restart/
 │   └── desktop-notify/
-├── scripts/                         # dev.mjs / install.mjs / git-hooks.mjs 薄入口
-│   ├── src/                         # commands/ 命令；core/ 公共能力
-│   └── config/                      # 可能留有被忽略的旧本机数据；不读取、不清理
+├── tool/                            # dev.mjs、install.mjs 公开入口
+│   ├── build/、pack/、dev/、install/   # 构建、打包、开发和正式安装
+│   ├── test/                        # 选择、编译、执行、报告与清理
+│   └── repo/、shared/                # 仓库维护和跨流程基础能力
 ├── profiles/web/                    # 受管开发 Web patch 模板
 ├── test/
-│   ├── src/runner/                  # L4/L5/L6、CI 与固定包测试编排
-│   ├── src/common/                  # l1、l2、l3、l4、environment、harness
-│   ├── src/plugins/notify-web/      # l1、l3、l4、l5
-│   ├── src/plugins/codex-login/     # l3、l4、l5
-│   ├── src/plugins/compaction-count/ # l1、l4、l5
-│   ├── src/plugins/role-agent/      # l3、l4、acceptance
-│   ├── contracts/                   # 固定包证据的受信覆盖策略
-│   └── fixtures/                    # common/、plugins/role-agent/contract
+│   ├── plugins/<id>/                # unit、real、专属 fixtures 与手动 acceptance
+│   ├── integration/                 # 同一实例内的跨插件协作
+│   ├── tool/                        # 按流程测试仓库工具本身
+│   └── fixtures/                    # 共用测试素材
 └── docs/                            # 使用指南与方案；docs/archive 为文档归档
 ```
 
@@ -79,10 +80,10 @@ dsh-plugin/
 规则：
 
 1. **`plugins/` 的直接子目录（common 除外）即活跃插件**，目录名用 `kebab-case`。目录名、包名后缀、loader 行 `id` 三者保持一致，例如目录 `plugins/todo-badge` ↔ 包名 `@mbda9091/todo-badge` ↔ 行 `id: todo-badge`。
-2. 仓库根目录只放仓库级文件（`AGENTS.md`、`.gitignore`、`.gitattributes`、workspace 配置、`scripts/`）、`plugins/common/` 下的非插件共享库、`archive-plugins/` 下的停更快照和 `plugins/` 下的活跃插件目录。归档插件移入 `archive-plugins/<插件 id>/`，专属测试一并移出 `test/src/`；不参与 workspace、构建、CATALOG、测试或安装打包，不再跟随宿主升级。
+2. 工程工具放 `tool/`，非插件共享库放 `plugins/common/`。归档插件移入 `archive-plugins/<插件 id>/`，专属测试一并移出 `test/plugins/`；不参与 workspace、构建、CATALOG、测试或安装打包，不再跟随宿主升级。
 3. **插件交付必须自包含**：不得保留跨插件或指向仓库其他目录的运行时相对导入。共用源码放在 `plugins/common/*` 私有 workspace 库，由 esbuild 在构建期内联进各插件；profile 不需要安装这些共享库（见 §8）。
 4. 删除插件 = 删除目录，并在插件管理器里移除对应 bundle；profile 里的依赖记录由插件管理器负责回收，别手工改。
-5. **仓库只存源码**：`lib/`（`tsc` 产物）和 `dist/`（`pnpm pack` 产物）都不入库，由 `node scripts/dev.mjs build`、`node scripts/dev.mjs pack` 生成。出问题按 构建 → 打包 → 安装 的顺序定位，不要用"提交产物"来保留上一次能跑的状态。
+5. **仓库只存源码**：`lib/`（`tsc` 产物）和 `dist/`（`pnpm pack` 产物）都不入库，由 `node tool/dev.mjs build`、`node tool/dev.mjs pack` 生成。出问题按 构建 → 打包 → 安装 的顺序定位，不要用"提交产物"来保留上一次能跑的状态。
 
 ## 4. 插件形态
 
@@ -118,9 +119,9 @@ dsh-plugin/
 
 - `surfaces` 是精确集合：`["desktop"]`（桌面）、`["web"]`（仅 Web 形态）、`["desktop","web"]`（通用）。`web` **不表示**“Web UI 插件”：桌面内嵌同一套 Web UI，纯 Client 插件如果桌面里也能渲染，必须同时写 `desktop` 和 `web`。
 - `platforms` 是精确集合：`["windows"]`、`["mac"]`、`["linux"]`、`["linux","mac","windows"]`（通用平台）。
-- `linux` 已启用；`headless` 仍为保留值，当前 `node scripts/dev.mjs check-targets` 不接受。
+- `linux` 已启用；`headless` 仍为保留值，当前 `node tool/dev.mjs check-targets` 不接受。
 - 一个 bundle 只承载一个场景 envelope；混合就拆包。
-- 声明由 `node scripts/dev.mjs check-targets` 校验，`build` 会调用；`CATALOG.md` 由 `node scripts/dev.mjs catalog` 生成，不要手改。
+- 声明由 `node tool/dev.mjs check-targets` 校验，`build` 会调用；`CATALOG.md` 由 `node tool/dev.mjs catalog` 生成，不要手改。
 - 安装过滤与运行时守卫都以 `dsh.targets` 为目标声明，不得另写一份平台支持清单。语义见 [docs/plugin-targets.md](docs/plugin-targets.md)。
 
 ## 5. 文件模板
@@ -134,7 +135,7 @@ dsh-plugin/
 - Host 的 `exports["."].types` 指向 `lib/index.d.ts`，`default` 指向 `lib/index.js`；**不要**把入口指回 `src/`。
 - UI 插件另声明 `exports["./client"]: "./lib/client.js"` 和 `dsh.client`；`dsh.client.inject` 决定 Client 模块的激活顺序，不是 npm 依赖声明。
 - `files` 必须覆盖所有交付文件：`lib` 产物、bundle patch、locale、图标、README 及下面的默认配置文件。新增模块或资源时同步更新，本地链接安装不能代替 tarball 内容检查。
-- **接入本仓库安装器必须声明** `dshPlugin.profileDefaults: "./profile.defaults.patch.yml"` 并将该文件打包。无默认配置时内容为 `[]`；有配置时使用本插件的 `id`、`name`、`config` 行。具体约束见 [默认配置解析](scripts/src/core/profile-patch.ts)。
+- **接入本仓库安装器必须声明** `dshPlugin.profileDefaults: "./profile.defaults.patch.yml"` 并将该文件打包。无默认配置时内容为 `[]`；有配置时使用本插件的 `id`、`name`、`config` 行。具体约束见 [默认配置解析](tool/install/profile-patch.ts)。
 - 类型包放在 `devDependencies`，DSH 包版本与仓库声明的宿主精确对齐。类型增强用到的包也必须声明，例如监听 `approval/*` 时依赖 `@deepseek-ai/dsh-user-approval`，不要依赖 workspace 偶然提升的包。
 - 运行时零外部依赖是默认目标；需要保留的运行时代码由构建内联，不能误以为 `devDependencies` 中的普通运行时 import 会自动擦除。
 
@@ -210,7 +211,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 - 只拒绝而不改写用 `ctx.tools.guard()`；只隐藏工具用对应 agent 上下文上的 `ctx.tools.restrict()`；观察最终结果用 `tools/result`，不要用 `tools/post-execute` 单纯观察。
 - 不要在 import 时做网络/磁盘/时间敏感操作；启动路径保持轻量。
 - **场景守卫**：`apply` 第一行调用包内 `src/targets.ts` 的 `assertTarget(ctx, name)`；不匹配直接抛错，不要静默 return。守卫必须在任何注册表/命令/文件副作用之前。`detectEnvironment` 的判定是：`process.versions.electron` → `desktop`；否则 `profileContext.startedBundles` 含 `@deepseek-ai/dsh-web-app`（或以 `/dsh-web-app` 结尾）→ `web`；否则 `headless`。**不要用 `webServer`/`webStartup`**：它们在插件 `apply` 时尚未就绪。
-- **不要手改 `lib/`**：它是 `tsc` 的产物，不入库；链接安装和打包前先跑 `node scripts/dev.mjs build` 生成。
+- **不要手改 `lib/`**：它是 `tsc` 的产物，不入库；链接安装和打包前先跑 `node tool/dev.mjs build` 生成。
 
 ### 5.4 Client 源码与 Web UI 入口
 
@@ -271,7 +272,7 @@ window.__ModuleLoader__.load({
   - surface：`桌面`/`Desktop`、`Web`/`Web`、`通用`/`Universal`；
   - platform：`Windows`/`Windows`、`macOS`/`macOS`、`Linux`/`Linux`、`通用平台`/`All platforms`；
   - 组合成 `【桌面 · Windows】`、`【通用 · 通用平台】`，英文用 `[Desktop · Windows]`。
-  `node scripts/dev.mjs check-targets` 会检查。
+  `node tool/dev.mjs check-targets` 会检查。
 - 图标：`icon.svg`（或 png/jpeg/webp），**必须放在包内**，≤ 256 KiB；自定义或确认可再分发，保留必要的署名。不要留模板占位图。
 - 插件管理器与设置页在没有激活插件的情况下读取这些元数据，所以 `meta.title` / `meta.description` 要写真实内容。
 
@@ -288,11 +289,17 @@ window.__ModuleLoader__.load({
 5. **性能**：不要轮询 `agent/status`，等待 `turn/end`、`tool/result` 等持久事件；派生状态放投影单元；计时器要能被清理。
 6. **UI 即宿主 UI**：一个应用只有一个视觉体系，插件必须沿用宿主的主题 token、locale、间距和排版；先确定渲染位置（slot），再写视图。
 
-## 7. 安装、重载与验证
+## 7. 开发、验证与交付
 
-### 7.1 安装
+### 7.1 开发调试（按需）
 
-内部开发使用 `node scripts/dev.mjs dev-install`，仅安装到受管开发 home。外部 Web profile 使用 `node scripts/install.mjs install --profile NAME`，优先执行 `--dry-run` 检查目标、兼容性和配置计划；状态查询使用同入口的 `status --profile NAME`。
+```sh
+node tool/dev.mjs dev-web init            # 首次准备持久开发环境
+node tool/dev.mjs dev-install notify-web  # 构建并链接；--dry-run 只预览
+node tool/dev.mjs dev-web --no-open       # 前台启动，访问地址不要入库
+```
+
+开发使用 workspace DSH 和 `.local/dsh-dev/`，不指向日常 profile。用 `dev-web status` 核对实例，`dev-web stop` 只停自己启动的实例。`dev-web reset` 默认预览，用户明确要求删除开发数据后才可加 `--yes`。验证不依赖这个实例，不必为了跑测试重置环境。
 
 单包调试也可在 Plugins 页面填写已构建插件目录的绝对路径；启用了 `plugin_manager` 时，可经用户授权调用 `install_bundle`。这类目录安装不会替你构建，也不执行仓库安装器的归档与默认配置补全流程。
 
@@ -313,36 +320,41 @@ window.__ModuleLoader__.load({
       root: ['<repo>']
   ```
 
-### 7.3 验证清单
+### 7.3 按改动选择验证入口
 
-1. `node scripts/dev.mjs build --check` 通过（先跑场景与目录清单检查，为共享库生成声明，再对插件执行 `tsc --noEmit`，含真实 DSH 类型）。
-2. `node scripts/dev.mjs build` 重新生成 `lib/`，且 `lib/` 由当前 `src/` 生成（产物不入库，但安装 / 打包前必须是最新的）。
-3. `package.json`、`locale/*.json` 能解析（JSON 不允许注释和尾逗号）。
-4. 安装结果里 `application: applied`、`warnings` 为空；行状态 `enabled`，没有 `overridden` / `failed`。
-5. 实际触发一次插件能力（调用工具、看 UI 渲染），而不是只看安装成功。
-6. UI 改动：确认控制台没有 `slot entry crashed`，浅色/深色主题都正常。
-7. 视觉验证受限时（没有浏览器控制），只报告"已注册、未做视觉验证"，不要声称"看起来正常"。
-8. 场景过滤：开发上下文固定 Web，`dev-install --dry-run` 应跳过仅桌面插件；`node scripts/install.mjs status --profile <名称>` 显示 `skip`。开发 Web 使用 workspace 普通 Node DSH（需先冻结安装 workspace 依赖），不匹配的 guard 应让该行 `failed` 而不是静默无操作。surface 判定读 `profileContext.startedBundles`，不要用 `webServer`（`apply` 时未就绪）；详见 [docs/plugin-targets.md](docs/plugin-targets.md) §5。
-9. 测试：`node scripts/dev.mjs test`（L1–L3，先构建再 `tsc -p test/tsconfig.json` + `node --test`）通过；改动安装/加载/Web 服务时再跑 `node scripts/dev.mjs l4`（一次性 profile + 真实 `dsh web`，默认清理临时目录，`--keep` 保留日志）。
-10. 固定 tarball 验收对 Host-only 包必须执行已登记的能力契约；缺适配器、空实现或缺能力证据不能标 passed。Web Host-only 的 role-agent 已登记 role-agent-v1 作用域／工具执行契约，合成协议证据不等于真实语义／成长效果通过；未知 Host-only 包仍拒绝验收，桌面仍待验。Web/Client 改动再跑 `node scripts/dev.mjs l5 --suite <功能>`：自动构建并启动一次性 Web profile，用 Playwright 验证独立基线、实际 slot/交互、主题/locale、真实 SSE 通知。默认使用系统 Chrome；CI 用 `DSH_E2E_BROWSER=chromium`。报告、截图和 trace 保存在 `.tmp/l5/`，不自动上传；L4 的 `--home` 仅接受 `.tmp` 内新目录。可用功能用 `l5 --list` 查询；不提供 --all。详情见 `test/README.md` 与 `docs/testing-plan.md` §19。
+下表命令均接在 `node tool/dev.mjs` 后面，**按需选择，不是顺序执行的流水线**。`ID` 是插件目录名。
 
-**排障顺序**：先看 `build`（类型 / 编译错误），再看 `pack`（`pnpm pack --dry-run` 对比 `exports` 与包内容），最后看 `install` 之后 profile 里的加载结果。三段互相隔离，定位到哪段就修哪段，不要靠提交构建产物来保留上一次能跑的状态。
+| 改动或目的 | 入口 | 验证边界 |
+|---|---|---|
+| 普通文档 | 检查链接、示例与 `git diff --check` | 随包 README 属于交付内容，不按普通文档处理 |
+| 类型、构建或包内容 | `build --check`、`build` 或 `pack plugin ID` | 局部排障可用 `build plugin ID --check`；构建和打包不证明功能通过 |
+| 单插件纯逻辑 | `test unit ID` | 类型检查、必要构建、单测；不启动 Web |
+| Host、Client、混合改动 | `test real ID` | 已含单测，再验证固定包的加载、Host 能力及适用的全部浏览器组 |
+| 工具、共享库、多处变更 | `ci --base SHA --plan` 后 `ci --base SHA` | 预览范围和 `needsBrowser`；实跑重新取并集，不能用预览替代 |
+| 全仓回归 | `test all` | 公共检查、全部活跃插件单测、当前平台兼容的真实验证、同实例协作 |
 
-### 7.4 内部开发测试与外部安装
+- **比较基准**：验证本轮未提交修改可用 `git rev-parse HEAD`；覆盖整个分支可用 `git merge-base HEAD origin/main`。传入实际的非零提交 SHA。前者不包含已提交批次。本地还纳入未忽略的新文件，CI 比较基准与检出提交。缺失基准或无法归类时先修正，不缩小范围绕过失败。依赖升级、协作用例或专属输入变化自动选全仓。
+- **真实能力**：所选单测全部完成后才准备固定包；在一次性 Web profile 内按包名去重安装，不为每组用例重复启动整轮。Host-only 仍须验证能力；UI 核查交互、控制台及浅深色主题。合成契约不证明真实语义效果。需外部服务、凭据或付费的手动专项不自动执行。未做视觉、平台或远程 CI 验证时明确说明。
+- **结果判定**：以本次 v3 报告为准。登记正式包后看 `dist/verification/<run>/report.json`，其余看 `.tmp/tests/<run>/report.json`。先查首个失败项及 `diagnostics`。缺项、重复、`not-run`、中断、清理或写报告失败均不能报通过；`not-applicable` 即使退出 0 也只是无适用检查。
+
+### 7.4 临时资源与收尾（含 Agent 手工实验）
+
+- **创建前**：所有自建临时仓库、冷暖对照、测试宿主、虚拟 home、日志和辅助脚本都放在当前工作树 `.tmp/` 内。需要隔离时用 `mktemp -d "$PWD/.tmp/<任务>-XXXXXXXX"`（先确认 `.tmp/` 位于仓库内并已创建）。记录路径、用途和归属。不要在父目录、旁边的项目或系统临时目录另起副本；遇到路径或模块解析问题先定位原因。
+- **执行中**：优先使用现有测试入口。必须独立检出时只建必要副本，能串行复用就不批量克隆。手工实验由创建者负责收尾，不依赖 Git 钩子兜底。不要改写系统包管理器配置、清空共享缓存或读取日常凭据。
+- **结束时**：确认本次进程已退出，核对临时路径的绝对位置、归属和未保存改动；提取必要的脱敏记录后，只回收本次拥有且无需保留的副本及依赖。失败或中断需保留时，交代位置、原因和后续清理条件。不得按前缀、时间或忽略规则批量删除，不整体清空 `.tmp/`、`.local/` 或 `dist/`。
+- **受管测试现场**：`.tmp/tests/<run>/work/` 成功自动回收。`node tool/dev.mjs test-env-clean` 默认预览，`--apply` 和推送前钩子只回收已登记且满七天的普通失败工作目录。保留报告、正式包、备份和未确认退出的现场；锁占用时核实状态，不按 PID 抢锁。
+
+### 7.5 正式安装（仅在明确授权后）
+
+从当前 Node 环境解析与根声明精确匹配的外部 DSH；home 按 `--home`、`DSH_HOME`、`~/.dsh` 选择。指定已有 Web profile，平台默认当前系统。先核对目标、版本和预览范围：
 
 ```sh
-node scripts/dev.mjs dev-install
-node scripts/dev.mjs dev-web --no-open
-node scripts/dev.mjs ci --suite notify-web --integration
-node scripts/dev.mjs l6 --test-browser chromium
-node scripts/dev.mjs pack
-node scripts/dev.mjs verify-artifacts --manifest dist/batches/<批次>/manifest.json --suite <功能>
-node scripts/install.mjs install --profile my-web --dry-run
-node scripts/install.mjs install --profile my-web
-node scripts/install.mjs status --profile my-web
+node tool/install.mjs status --profile my-web
+node tool/install.mjs notify-web --profile my-web --dry-run
+node tool/install.mjs notify-web --profile my-web
 ```
 
-内部 link 仅进入受管开发 home；测试在一次性 profile 验证 tarball。外部 install 要求已有 profile，先检查宿主版本/路径/兼容性，再按缓存决定复用、构建或打包，不自动启动完整功能验收。profile 必填；`--dsh-cli` / `--home` 可覆盖解析结果，`--platform` 只能显式确认当前系统，不能选择其他平台；固定 Web，无 `--surface` / `--target`。
+预览不写目标或归档。批量 `install` 不带 `--only` 会选择全部兼容插件，不能用来代替单包操作。安装器先核对全部所选包的身份、正式批次和同平台同 DSH 最近登记的 v3 验收，不构建、打包、补测或回退旧成功。缺证据时停止，提示 `test real ID`。实装后查 `dist/consumption/<run>/report.json` 和外部回执。
 
 安装使用 add/update 覆盖，不通过 remove 删除 link 依赖；Windows pnpm 可能沿链接删除源码。文件、加载和能力结果分别报告；替换已加载包仍需用户重启。安装不自动回滚或重启。
 
@@ -352,29 +364,25 @@ node scripts/install.mjs status --profile my-web
 
 - **运行时零依赖**是默认目标：Host 侧只用 `ctx` 提供的服务与 Node 内置模块；Client 侧用浏览器模块表里的 React。这样插件被链接进 profile 后不需要额外安装步骤。
 - **类型依赖**放在 `devDependencies`，版本与运行时对齐（`@deepseek-ai/dsh-*` 用 `0.3.0-rc.2`，cordis 用 `4.2.0`，TypeScript 固定 `7.0.2`）。它们不会进入运行时产物。
-- **场景门禁**：`build` 先跑 `check-targets` 校验 `dsh.targets`、locale 前缀和 README 场景，再跑 `catalog --check`；`CATALOG.md` 由 `catalog` 生成，不要手改。实现都在 `scripts/src/commands/`，统一通过 `node scripts/dev.mjs <command>` 调用。
-- **构建**：`src/*.ts` → `lib/*.js` + `lib/*.d.ts`，产物**不入库**（`.gitignore` 忽略 `lib/`）。直接通过宿主安装目录不会编译；本仓库 `dev-install`（非 dry-run）与 `pack` 默认先构建，`--skip-build` 跳过后仍检查必要产物，pack 另验证成功构建记录。构建命令：
-  - `node scripts/dev.mjs build` 重新构建；仅完整成功后写入源码及 lib 哈希构建记录，`pack --skip-build` 必须匹配该记录
-  - `node scripts/dev.mjs build --check` 检查插件类型，允许生成共享库声明；不生成插件 JS bundle，也不写成功构建记录
-  - `node scripts/dev.mjs ci --suite <功能>` 运行完整本地检查（独立环境 all → 类型检查 → L1–L3 → L4 → 所选 L5；--integration 追加 L6），失败即停止；无适用 L5 时显式填写 --no-l5-reason；不能与 --suite 同用。汇总在 `.tmp/ci/last-report.json`，引用本次独立报告并校验完整结果。需要 workspace 开发 DSH、已准备 pnpm 和冻结安装所需网络；不接受 `--dsh-cli` / `DSH_CLI` 重定向。该入口不提交、推送或上传产物。
-  - `node scripts/dev.mjs test-env --suite fast` 独立验证 CFG/TOOL/DEV/ISO/ART/TGT；当前共 28 项，不要求本机配置、真实 DSH 或插件 build。`--suite real` 自动解析 pnpm，验证冻结安装、真实开发/测试生命周期、固定产物与独立外部 profile 安装；当前共 14 项（ART-04-real/06 需要已准备好的测试浏览器）。`all` 共 42 项；`--only ID,ID` 定向选择已实现用例。报告在 `.tmp/environment-tests/`，不代替未执行的平台或桌面验收。
-  - macOS/Linux 的 TGT-04/TGT-05-real/TGT-06-real 共用 `.local/environment-tests/host` 中的独立测试 DSH，并持有组级使用锁；输入指纹（含实际 pnpm 安装配置及 hook 文件）、宿主文件与版本检查通过时跨次复用，不按天数失效。安装先在本次 run 的唯一目录完成，再经独立复制和摘要校验发布，防止旧安装进程按原目录延迟写入共享宿主；无法确认所拥有进程组停止时保锁并失败。Windows 尚无同等进程树控制，保持逐用例独立宿主，报告 `isolated`，不宣称共享通过。各用例 home/profile 仍独立，成功清理 fixture 不删除共享宿主。TOOL-04 保持独立冷安装；不自动扫描或回收历史现场。遗留锁须核实持有者及子进程后处理，不按 PID 自动抢占。
-  - 历史临时数据清理：根 postinstall 自动注册原生 pre-push（手动修复 `node scripts/git-hooks.mjs setup`），普通 git push 在推送前尝试清理，失败/dry-run 也可能已清理；无专用 push 包装器。hook 使用已准备的编译输出，不运行 tsc；缺输出/Node 或清理失败只提示，不阻断本次推送，不覆盖其他安全 hook 的拒绝。注册保留 core.hooksPath 与其他 hook；linked worktree 按发起工作树清理。`test-env-clean`/`--dry-run` 预览，`test-env-clean --apply` 主动执行。测试与清理共用 `.tmp/test-work.lock`，测试占用时清理跳过，清理占用时测试等待，异常锁不按 PID 抢占。成功剩余数据可清理，普通失败保留 7 天，keep/中断/未确认退出/旧格式跳过；报告日志、清单、固定产物、共享宿主与系统 store 不删。--no-verify 或禁用 hook 会跳过自动清理；不在测试前后扫历史，不自动清理旧目录。
-  - L4/L5/L6 的编排、断言、插件探针和一次性 DSH 生命周期在 `test/src/`，`scripts/src/commands/{l4,l5,l6,ci,verify-artifacts}.ts` 只适配调用。测试命令先编译 `test/tsconfig.runtime.json` 到 `test/.runtime/`；浏览器入口由 L5 的 `test/tsconfig.browser.json` 按需编译到同一输出，fast 环境测试不编译浏览器代码。L4/L5 共用一次性 DSH 生命周期，包管理配置及缓存/store/状态沿用系统；成功只清理本次 home/shim/workspace，保留报告与日志，失败或 `--keep` 保留现场。显式 `l4 --home` 也遵守该规则。可处理中断关闭自己的进程树及已知端口；缺证据、skip、清理/报告写入失败不得报通过。详见 [v2 协议](docs/configuration-v2.md)。
-  - `node scripts/dev.mjs test` 先构建，再编译并运行 L1–L3；`node scripts/dev.mjs l4` 跑真实 `dsh web` 的 L4 harness（慢、需要本机 DSH）
-  - 普通终端且 `node` 在 PATH 上时，也可以用根 `package.json` 的 `pnpm build` / `pnpm check` / `pnpm catalog` / `pnpm status --profile NAME` / `pnpm test`；**DSH 沙箱内不要用 `pnpm run`**（它会用管道 spawn 子进程，被沙箱拒绝后会卡住），直接用 `node scripts/dev.mjs <cmd>`。
-  - 脚本层自身也会先被编译到 `scripts/.build/`（不入库）；`scripts/dev.mjs` / `scripts/install.mjs` 为薄入口，`scripts/launch.mjs` 共享编译启动逻辑
-- **workspace 共享库**：`plugins/common/*` 下的私有包（如 `@mbda9091/notify-core`、`@mbda9091/notify-host`）不是插件，没有 `dsh.bundle`/`dsh.targets`，不进 CATALOG。`build` 会先按目录名排序用 `tsc` 构建共享库，再构建插件；当前不是通用依赖拓扑排序器。插件通过根 `devDependencies` 或 workspace 链接在构建期引用它们；**不要**把它们写成插件的 `dependencies`（link 安装不会装，tarball 会要求分发）。
+- **场景门禁**：`build` 先跑 `check-targets` 校验 `dsh.targets`、locale 前缀和 README 场景，再跑 `catalog --check`；`CATALOG.md` 由 `catalog` 生成，不要手改。校验和目录生成实现在 `tool/repo/`，统一通过 `node tool/dev.mjs <command>` 调用。
+- **构建**：`src/*.ts` → `lib/*.js` + `lib/*.d.ts`，产物**不入库**。只从根目录调用 `node tool/dev.mjs` 或根脚本（如 `node --run build -- plugin notify-web`），不要直接运行插件包内的 Wireit 任务。入口持工作锁、隔离环境并解析工具。Wireit 只管理本地构建、检查、候选包；新增输入、资源或跨包依赖时同步更新任务声明。
+  - `node tool/dev.mjs build` 准备全仓输出；仅完整成功后写入源码及 lib 哈希构建记录，`pack --skip-build` 必须匹配该记录。`pack plugin ID` 仅准备所选包，不接受 `--skip-build`。
+  - v2 正式清单按范围发布，保留 `published.sha256` 与对应 tgz。同名同版本跨范围也不能交付不同字节。`pack` 只产包。禁止用 Wireit 恢复正式发布目录、验收报告或 profile。
+  - `node tool/dev.mjs build --check` 检查插件类型，允许生成共享库声明；不生成插件 JS bundle，也不写成功构建记录
+  - 临时资源与现场回收遵守 §7.4。用例、夹具及手动专项约定见[测试指南](test/README.md)。
+  - 测试和清理共用工作锁，验收和实装按工作锁、批次锁的顺序加锁。退出未确认时保锁，不按 PID 自动抢占。进程、端口、目录仅清理本次拥有的资源。详见[测试指南](test/README.md)。
+  - 脚本层自身也会先被编译到 `tool/.build/`（不入库）；`tool/dev.mjs` / `tool/install.mjs` 为薄入口，`tool/launch.mjs` 共享编译启动逻辑
+- **workspace 共享库**：`plugins/common/*` 下的私有包（如 `@mbda9091/notify-core`、`@mbda9091/notify-host`）不是插件，没有 `dsh.bundle`/`dsh.targets`，不进 CATALOG。通过根 `devDependencies` 或 workspace 链接在构建期引用，在 Wireit 任务中显式声明用到的共享库构建依赖。**不要**把它们写成插件的 `dependencies`（link 安装不会装，tarball 会要求分发）。
 - **`build.json` 与 esbuild**：需要 import 共享库或多文件的插件，在包根放 `build.json` 声明 `host`/`client` 入口；声明了 `host` 时 Host 的 `tsc` 只产出声明，否则仍由 `tsc` 生成 Host JS，Client 的独立 tsconfig 仅检查类型；`build` 用平台自带的 esbuild 可执行文件（`spawnSync` + `stdio: 'inherit'`）生成 `lib/index.js`（ESM）和 `lib/client.js`（IIFE）。esbuild 不做类型检查；`--check` 检查 Host tsconfig 及存在的 Client tsconfig。原生 esbuild 的 JS wrapper 会启动管道式子进程，在 DSH 沙箱里会 `EPERM`，所以直接调用 `@esbuild/<platform>/esbuild(.exe)`。
 - **共享库必须被内联**：`@mbda9091/notify-core`、`@mbda9091/notify-host` 这类构建期库由 esbuild bundle 进插件产物，profile 不需要安装；`files` 里不要列它们，也不要让运行时 `import '@mbda9091/notify-*'` 残留。
-- **脚本层约定**（`scripts/src/`）：
-  - 业务逻辑只写 TypeScript，入口 mjs 只负责启动，launch.mjs 只负责编译和加载；不要引入 `tsx`/`ts-node`。
+- **工具层约定**（`tool/`）：
+  - 公开命令的业务逻辑只写 TypeScript，根目录的 mjs 入口只负责启动，`launch.mjs` 只负责编译和加载；不要引入 `tsx`/`ts-node`。
   - 子进程必须 `stdio: 'inherit'`：DSH 沙箱会拒绝管道式子进程 stdio（`EPERM`）；需要捕获输出时写临时文件再读，不要用 pipe。
-  - 不要在 `scripts/` 下建 `lib/` 目录：`.gitignore` 的 `lib/` 规则会把它连同源码一起忽略；共享代码放 `scripts/src/core/`。
-  - 发现插件必须走 `dsh.bundle` 清单判断，不能只看"目录有 `tsconfig.json`"，否则 `scripts/` 自己会被当成插件编译。
-  - 测试源码在 `test/src/common/` 和 `test/src/plugins/<id>/`，先按归属再按层级；共用 harness 在 common/harness，L4 探针和 L5 浏览器脚本在插件 l4/l5，独立验收在 acceptance。L1–L3 由 `test/tsconfig.json` 编译到 `test/.build`，环境套件到 `.build-env`，测试执行器到独立 `.runtime`，彼此不清空输出；测试 import 插件**已构建**的入口（`@mbda9091/*` → `lib/index.js`），所以要先构建。不要手改 `test/.build/`。
-  - 仓库 `.ps1` 兼容入口已移除；所有业务与参数解析都在 TypeScript。不要新增 shell 转发层或另一套工具定位。
-- **新增插件**：复制一个现有插件的 `tsconfig.json`、`package.json` 的 `scripts`/`devDependencies` 起步；写好 `dsh.targets` 后运行 `node scripts/dev.mjs catalog` 更新 `CATALOG.md`；`build` 按 `dsh.bundle` 清单发现插件（不只看 `tsconfig.json`），新目录只要声明了 bundle 就会被构建。
+  - 不要在 `tool/` 下建 `lib/` 目录：`.gitignore` 的 `lib/` 规则会把它连同源码一起忽略。跨流程基础能力放 `tool/shared/`，不可反向导入具体流程。
+  - 发现插件必须走 `dsh.bundle` 清单判断，不能只看"目录有 `tsconfig.json`"，否则 `tool/` 自己会被当成插件编译。
+  - `tool/test/` 负责执行与环境管理，`test/tool/` 测工具本身。新增插件在 `test/plugins/<id>/` 下提供 `unit/**/*.test.ts`、`real/host.ts`；有 Client 时还要提供 `real/cases.json` 与对应浏览器用例。同类插件按目录发现，不在通用执行器新增 ID 分支。手动专项场景在 `acceptance/`，启动与汇总在 `tool/test/acceptance/`。不要手改生成目录。
+  - 仓库 `.ps1` 和旧脚本入口已移除；不要新增 shell 转发层或另一套工具定位。`pre-push` 直接调用 `tool/git-hooks.mjs`，已有克隆重跑 `sh tool/init.sh` 迁移旧注册。旧本机配置不读取、不清理。
+- **新增插件**：复制一个现有插件的 `tsconfig.json`、`package.json` 的 `scripts`/`devDependencies` 起步；写好 `dsh.targets` 后运行 `node tool/dev.mjs catalog` 更新 `CATALOG.md`；`build` 按 `dsh.bundle` 清单发现插件（不只看 `tsconfig.json`），新目录只要声明了 bundle 就会被构建。
 - **确需运行时依赖时**：优先打包进 `lib/`；否则要保证依赖能从插件真实路径解析（解析基准受 Node 符号链接选项影响，必须在实际链接安装和 tarball 环境中验证，不能假定总从仓库或 profile 解析）。
 - **安装**：只有 `devDependencies` 变化时才需要 `pnpm install`。DSH 沙箱会拒绝 pnpm 替换/清理包目录（`EPERM`），这一步需要一次沙箱外批准，或在 DSH 外的普通终端执行。这是沙箱的设计边界，不要为了绕过它去手工删 ACL。
 - **不要**提交 `node_modules`、`.pnpm-store`、`lib/`、`dist/`；**不要**手改 `lib/`。
@@ -382,13 +390,15 @@ node scripts/install.mjs status --profile my-web
 
 ## 9. Git 约定
 
-- 安全扫描使用 my-py-utils 提供并入库的脚本，要求 **Git 2.54.0 及以上**和 **uv**：根 `postinstall` 自动执行 `.security/setup.sh`，安装工具并通过 Git 原生 `hook.repo-security` 注册 `pre-commit`，无需全局 `repo-security`。配置失败使依赖安装返回失败；手动修复用 `.security/setup.sh`，更新标准脚本可选用 `repo-security setup .`。使用 `--ignore-scripts` 会跳过自动配置；见[安全扫描说明](docs/repo-security.md)。
+- 安全扫描使用 my-py-utils 提供并入库的脚本。`sh tool/init.sh` 在冻结安装后调用 `.security/setup.sh`，安装工具并通过 Git 原生 `hook.repo-security` 注册 `pre-commit`，无需全局 `repo-security`。扫描异常、违规或工具未就绪均阻断提交。初始化失败修复后重跑；普通 `pnpm install` 不配置钩子。见[安全扫描说明](docs/repo-security.md)。
+
 
 - 当前输入规则见 [环境输入](docs/configuration-v2.md)。开发与安装分别读取必要参数，不读取旧 JSON/迁移状态，也不创建旧式本机目标配置；外部安装补全插件默认配置的行为见 §4。只有安装读取 DSH_HOME 并要求 --profile；内部始终使用受管数据目录。pnpm/测试浏览器允许明确列出的环境覆盖。旧配置和备份不删除，不提交机器路径或凭据。Node 由调用方选择，DSH_NODE 不参与启动。
 
 - 主分支 `main`，提交保持可读历史。
 - 提交信息：`feat(<plugin>): ...`、`fix(<plugin>): ...`、`docs: ...`、`chore: ...`；一个插件的完整改动尽量放在一个提交里。
-- 提交前：`git status` 确认没有 `node_modules/`、临时文件、凭据；`.credentials.yaml` 之类永远不要入库。
+- 提交前用 `git status -sb` 核对范围，按文件或区块暂存本批修改，检查 `git diff --cached` 和 `git diff --cached --check`。不得夹带用户改动、临时文件或凭据。安全扫描失败时修复后重试，不跳过钩子。
+- 提交和推送分开授权。要求分批时逐批验证、修复、复测再提交；要求推送时核对目标分支，正常推送后核实远端提交。不要把本地通过写成远端 CI 通过。
 - 不提交 `lib/`、`dist/`（除非该插件明确以产物交付并在 README 说明）。
 
 ### 9.1 插件版本管理（必须）
@@ -424,13 +434,13 @@ node scripts/install.mjs status --profile my-web
 - [ ] `locale/en.json`、`locale/zh.json` 有真实的 `meta.title` / `meta.description`，且描述以场景前缀开头
 - [ ] Host 入口的 `apply` 第一行有 `assertTarget(ctx, name)`，不匹配时抛错
 - [ ] `icon.svg` 合法、在包内、≤ 256 KiB、非占位图
-- [ ] `node scripts/dev.mjs build --check` 通过；JSON 可解析
-- [ ] `node scripts/dev.mjs test` 通过（L1/L2 契约会检查本插件的 `lib` 入口、`files`、locale 前缀）
-- [ ] `node scripts/dev.mjs build` 已重建 `lib/`（产物不入库，但装 / 打包前必须最新）
+- [ ] `node tool/dev.mjs build --check` 通过；JSON 可解析
+- [ ] `node tool/dev.mjs test all` 覆盖新插件的打包契约、单测和适用的 Web 真实验证；不能用单测证明 Host 或 UI 功能
+- [ ] `node tool/dev.mjs build` 已重建 `lib/`（产物不入库，但装 / 打包前必须最新）
 - [ ] 需要共享库/多文件 Client 的插件已声明 `build.json`，`lib/client.js` 由 esbuild 产出且不含运行时 `@mbda9091/*` import
 - [ ] 安装后行 `enabled`、无 `error`，能力实际可用
 - [ ] README 写清用途、**适用场景**、配置、安装、限制
-- [ ] `node scripts/dev.mjs catalog` 已生成 `CATALOG.md`（`build --check` 会校验）
+- [ ] `node tool/dev.mjs catalog` 已生成 `CATALOG.md`（`build --check` 会校验）
 - [ ] `git status` 干净，提交信息符合约定
 
 ## 12. 方案与迭代文档

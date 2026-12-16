@@ -1,49 +1,61 @@
-# 测试目录
+# 测试指南
 
-使用普通 Node 26.15.0、pnpm 11.28.5 和 workspace DSH 0.3.0-rc.2。先运行 `pnpm install --frozen-lockfile`。当前 L5、L6 与固定包 v2 报告要求精确的 `v26.15.0`；旧 v1 只供历史核验。
+在 Linux 或 macOS 的仓库根目录执行。先按[环境输入](../docs/configuration-v2.md)运行 `sh tool/init.sh`；有界面检查时准备测试浏览器。真实验证需要本地端口，安装依赖可能需要网络。开发实例可以保持运行，测试不使用开发或日常 profile。
 
-先按归属找目录，再按测试层级找文件。
+## 选入口
 
-| 目录 | 测什么 |
+| 命令 | 范围 |
 |---|---|
-| `src/common/l1/` | 脚本、配置、宿主复用、清理、Git hook 等通用逻辑 |
-| `src/common/l2/` | 独立发现全部活跃插件，逐包检查打包契约 |
-| `src/runner/` | L4/L5/L6、CI 和固定包验证的测试阶段编排 |
-| `src/integration/l6/` | 同一 profile／Web／浏览器里的插件组合场景 |
-| `src/common/l4/` | 安装／加载／认证 HTTP 公共断言及 Host 能力分派 |
-| `contracts/` | 由安装与测试共同读取的受信覆盖策略；当前为 v1，报告不能自定检查清单 |
-| `src/common/l3/` | 构建、安装、报告与测试生命周期的集成行为 |
-| `src/common/environment/` | fast/real 环境套件，含真实冷安装和目标隔离 |
-| `src/common/harness/` | 共用的 fixture、模拟 Context、打包和进程辅助工具 |
-| `src/plugins/notify-web/` | 通知插件及通知共享库；内部为 l1、l3、l4、l5 |
-| `src/plugins/codex-login/` | 登录与额度；内部为 l3、l4、l5 |
-| `src/plugins/role-agent/` | 角色插件；内部为 l3、l4、acceptance |
-| `fixtures/common/` | Web 基线和场景不匹配等通用素材，不是正式插件 |
-| `fixtures/plugins/role-agent/contract/` | 角色插件真实能力契约素材 |
+| `node tool/dev.mjs test unit notify-web` | 目标插件类型检查、必要构建和单测；不打交付包、不启 Web |
+| `node tool/dev.mjs test real codex-login` | 先完成该插件单测，再验收固定包的加载、Host 能力和适用的全部界面功能（此例包括登录和额度） |
+| `node tool/dev.mjs test all` | 公共检查、全部活跃插件单测、当前平台兼容的 Web 插件真实验证和同实例协作检查 |
 
-停更插件的旧测试留在 `archive-plugins/<id>/tests/`，不进入当前测试集合。
+用插件目录名替换示例 ID。根脚本等价写法：`node --run test -- real role-agent`。`role-agent` 只验证 Host 能力，无需浏览器；隔离契约不证明真实语义记忆或成长效果。需要独立服务与凭据的专项验收不随上述命令自动运行。
 
-在仓库根执行，命令不因目录整理而改变：
+所有目标单测完成后才准备真实验证包。Wireit 可以复用构建和候选包，但每次都实际执行所选测试。目标插件与辅助包按包名去重，在一次性 Web profile 中各安装一次。浏览器用例分开上下文和会话，共享服务端状态；协作检查不重装、不重复配置登录路由。
+
+## 按变更验证
 
 ```sh
-node scripts/dev.mjs test                     # 全部 L1–L3
-node scripts/dev.mjs test --only l1           # 通用和插件专属的全部 L1
-node scripts/dev.mjs test --only l2,l3
-node scripts/dev.mjs l4                     # 一次性 profile 的安装／加载与能力契约
-node scripts/dev.mjs l5 --suite codex-quota --test-browser chromium
-node scripts/dev.mjs l5 --list
-node scripts/dev.mjs l6 --test-browser chromium # 当前目标兼容插件统一安装后的集成验证
-node scripts/dev.mjs test-env --suite fast
-node scripts/dev.mjs ci --suite notify-web --integration # 环境 all → 类型 → L1–L3 → L4 → 明确选择的 L5 → L6
+base=$(git merge-base HEAD origin/main)
+node tool/dev.mjs ci --base "$base" --plan
+node tool/dev.mjs ci --base "$base"
 ```
 
-L4/L5/L6 的实现均位于 test/。`scripts/src/commands/{l4,l5,l6,ci,verify-artifacts}.ts` 保留薄适配，通过 `core/test-entry.ts` 编译并动态加载 `src/runner/` 中的入口；上下文在同一进程传递。开发／安装共用的进程、工具链、资源锁、脱敏和通用证据读取继续位于 scripts/core。
+- `--plan` 只输出范围和 `needsBrowser`，不运行测试。实跑重新计算范围。基准须为可解析的非零提交 SHA；若缺历史，先获取对应提交。
+- 本地比较工作树，包含未忽略的新文件；CI 比较检出的提交。PR 取与目标分支的合并基点，主分支推送取事件的 `before`。
+- 按改动取并集。纯逻辑和插件单测通常只跑单测；混合职责、Host、界面和真实测试改动还跑真实验证。共享库追踪使用方。仓库流程跑对应公共检查。无法归属时报错，不猜测范围。
+- 依赖升级或 `test/integration/` 下协作用例及专属输入的增删改触发全仓验证。仅影响多个插件不等于全仓，不额外执行协作。无适用检查时 `not-applicable` 退出 0，不算通过。
 
-测试命令自动准备编译输出，不要求先运行其他测试。`tsconfig.runtime.json` 把执行器、探针和公共设施编译到 `.runtime/`；L5 再用 `tsconfig.browser.json` 编译通知浏览器入口到同一输出。普通 build／install／status／help 不编译测试，fast 环境测试不编译浏览器入口。L1–L3 与环境套件保留各自的编译／发现流程，分别使用 `.build/`、`.build-env/`，不会清空 `.runtime/`。
+## 查结果
 
-角色插件 acceptance 是需相应服务／凭据的独立验收脚本，不随 node:test 自动执行；它会先准备脚本和测试运行模块，产品 lib 仍需预先构建，见该目录 README。全部生成目录不手改、不提交，报告与临时环境仍存入仓库 `.tmp/`。
+以命令输出的本次报告为准。v3 报告列出范围和每项结果；首次失败停止后续步骤，未到达项为 `not-run`。缺项、重复、清理或写报告失败都不能通过。
 
-L5 已按 `notify-web`、`codex-login`、`codex-quota` 拆分；裸 l5 返回选择提示，多项需重复 --suite，不提供 --all。额度只安装 codex-login 与最小 web-ui-support，不执行通知／登录业务用例。报告 v2 保存各 suite 的独立 home、实际自定义 bundle、浏览器检查与清理。L6 独立执行 I1–I4，共同安装所有目标兼容的活跃插件；它不循环独立 L5。固定批次必须含完整组合与精确 tools.dsh，旧／错 host 批次不能用于 L6。实施与验收见 [功能隔离方案](../docs/archive/l5-feature-isolation-plan.md)。
+- 登记正式包后的报告：`dist/verification/<run>/report.json`。其余报告：`.tmp/tests/<run>/report.json`。
+- 工作目录：`.tmp/tests/<run>/work/`。成功即清理；失败按报告中的 `diagnostics` 定位日志和可用的 trace。不要提交或公开认证信息、截图和 trace。
+- 普通失败保留七天后，推送前钩子可清理已登记的 `work/`。`node tool/dev.mjs test-env-clean` 预览，追加 `--apply` 才执行。报告、正式包、未确认退出的现场不清理。不要按 PID 自动删除遗留锁。
+- `pack` 只产包；单测或纯打包不会刷新验收。真实验证登记后即使失败或中断，也不回退旧成功。验证结束不会向用户环境安装。另见[严格安装](../docs/profile-install.md)。
 
+## 给插件添加用例
 
-CI 的 `--integration` 单独请求 L6；无适用 L5 时用 `--no-l5-reason <原因>`，报告记不适用及原因，不生成 L5 通过证据。固定包 `verify-artifacts --manifest <清单> --suite <功能>` 只运行所选 L5；完整兼容批次自动执行 L6，部分批次不能声明组合通过。显式 `--integration` 拒绝部分批次。报告 v2 分列 featureCoverage、包 coverage 和 integration：仅额度通过时，同包登录仍未覆盖。旧 v1 仅供历史核验，不能作为当前安装覆盖证据。`--check` 必须重复相同的显式功能范围。
+在 `test/plugins/<id>/` 下按以下约定添加文件，不用在执行器中登记插件 ID。停更插件的历史用例不参与执行。
+
+1. `unit/**/*.test.ts`：用 `node:test` 编写单测，辅助模块不加 `.test.ts` 后缀。单测不应依赖已启动的服务或个人配置。
+2. `real/host.ts`：导出异步 `check(url, cookie, signal)`，用真实能力断言证明结果，失败抛错。需要启动前配置时再导出同步 `prepare(all)`，返回 `{ fixtures, patch }`。参见 [角色 Host 契约](plugins/role-agent/real/host.ts)。不要记录认证信息。
+3. 有 Client 时在 `real/cases.json` 声明浏览器组，入口与清单同目录。Host-only 不建空清单。以下为单组格式示例：
+
+```json
+[
+  { "entry": "browser.ts", "checks": ["opens-panel", "shows-status"] }
+]
+```
+
+`entry` 只写 `.ts` 或 `.mjs` 文件名，`checks` 是预先确定的非空检查 ID 列表，同一插件内不得重复。浏览器入口复用 [浏览器辅助函数](../tool/test/harness/browser-results.ts)，每个断言通过后才记录对应 ID。可参考[登录双组清单](plugins/codex-login/real/cases.json)和[压缩次数用例](plugins/compaction-count/real/browser.ts)。若必须在无会话时执行，声明 `requiresEmptySession: true`；整轮仅允许一组，排在其他浏览器组前面。
+
+`prepare` 和浏览器组的 `fixtures` 填仓库相对目录，如 `test/plugins/role-agent/fixtures/contract` 或 `test/fixtures/web-hello`。模拟包需有 `package.json`；同一包不能对应多个来源。专属素材留在本插件的 `fixtures/`，多处共用才提至 `test/fixtures/`。用例负责场景状态恢复，不自行启动另一轮验证。
+
+## 工具、协作与专项验收
+
+- `test/tool/<流程>/**/*.test.ts` 测工具本身。`real/` 下的用例进入公共后置，其余进入前置。`build`、`pack` 对应构建组，`dev`、`install` 对应安装组，`test` 对应测试组，`repo` 按初始化、构建和共享依赖分组。工具测试可以直接调用被测模块；测试执行、环境管理和清理在 [tool/test](../tool/test/)，见[工具指南](../tool/README.md)。
+- [协作清单](integration/cases.json)和[协作用例](integration/browser.mjs)只在全仓验证中运行，沿用主验证的服务。关闭服务后核验安装字节，再执行公共后置。
+- 专项场景放在 `test/plugins/<id>/acceptance/`，启动和汇总入口在 `tool/test/acceptance/`。这些场景不随 `test all` 或 CI 执行。涉及账户、付费调用、外部服务或桌面操作时，先核对授权和前置条件，见[通知人工验收](plugins/notify-web/acceptance/README.md)与[角色专项验收](plugins/role-agent/acceptance/README.md)。

@@ -10,7 +10,7 @@
 
 - 上游：[调研依据](role-agent-research.md)，说明证据与推论边界。
 - 下游：[初步落地方案](role-agent-initial-plan.md)，选择本轮范围、实现方式、成本与验收。
-- 术语：[CONTEXT.md](../../CONTEXT.md)，只维护定义，避免三份文档重复解释。
+- 术语：[CONTEXT.md](../../plugins/role-agent/CONTEXT.md)，只维护定义，避免三份文档重复解释。
 
 ## 2. 目标与体验标准
 

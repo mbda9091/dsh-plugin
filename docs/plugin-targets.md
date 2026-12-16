@@ -6,7 +6,7 @@
 > `dsh.client.platform` 只用于 Client bundle 且只接受 `"web"`。
 > 所以适用场景由本仓库自己声明、校验和展示，dsh 不参与解释。
 
-> **阶段 1 已落地**：`dsh.targets` 声明、`node scripts/dev.mjs check-targets` 校验、`CATALOG.md` 目录。
+> **阶段 1 已落地**：`dsh.targets` 声明、`node tool/dev.mjs check-targets` 校验、`CATALOG.md` 目录。
 > **阶段 2 已落地**：安装过滤（`dev-install` / `install` / `status`）与运行时守卫（各插件的 `src/targets.ts`）。
 > **阶段 3（可选）**：插件管理器里的 UI 徽章 / 按场景页面；当前不做。
 
@@ -79,12 +79,12 @@ locale 的 `meta.description` 必须以对应场景前缀开头，方便在内�
 [Universal · All platforms] ...
 ```
 
-前缀由 `node scripts/dev.mjs check-targets` 和 `dsh.targets` 交叉校验，防止元数据和描述漂移。
+前缀由 `node tool/dev.mjs check-targets` 和 `dsh.targets` 交叉校验，防止元数据和描述漂移。
 
 ## 4. 校验
 
 ```sh
-node scripts/dev.mjs check-targets
+node tool/dev.mjs check-targets
 ```
 
 检查内容：
@@ -96,7 +96,7 @@ node scripts/dev.mjs check-targets
 - `locale/zh.json`、`locale/en.json` 的 `meta.description` 以场景前缀开头；
 - `README.md` 有 `## 适用场景` 一节。
 
-`node scripts/dev.mjs build`（包括 `--check`）会先调用它，再检查 `CATALOG.md` 是否最新，最后才跑 `tsc`。
+`node tool/dev.mjs build`（包括 `--check`）会先调用它，再检查 `CATALOG.md` 是否最新，最后才跑 `tsc`。
 
 ## 5. 运行时判定
 
@@ -132,7 +132,7 @@ node scripts/dev.mjs check-targets
 - **不要用 `ctx.get('webServer')` 判断 web**：`webServer` 服务在插件 `apply` 执行时还没有就绪（实测 `apply` 时 `false`、约 1.5 s 后为 `true`），此前按它判断会把 Web Host 误判成 `headless`；桌面 Host 同样有 `webServer`，因此也不能用它区分 desktop；
 - **不要用 `ELECTRON_RUN_AS_NODE` 环境变量判断桌面**：它会泄漏到子进程；在 Host 进程内用 `process.versions.electron`；
 - Web 判定使用 profile 组合后的 `startedBundles`：`dsh web` 会加载 `@deepseek-ai/dsh-web-app`，该列表在插件激活时已可用。自定义 Web bundle 名只要以 `/dsh-web-app` 结尾也能识别；
-- **用默认 Node 的 `dsh web` 启动 Web**：桌面安装自带的 CLI 把 Host 跑在 Electron 引擎里，`process.versions.electron` 仍存在，会被判为 `desktop`。仓库 `dev-web` 与 L4/L5 固定使用 workspace 精确声明的普通 Node DSH，不从日常目标或 PATH 切换宿主；日常启动由用户负责，仓库 `web` 入口已移除；
+- **用普通 Node 的 `dsh web` 启动 Web**：桌面安装自带的 CLI 把 Host 跑在 Electron 引擎里，`process.versions.electron` 仍存在，会被判为 `desktop`。仓库开发与真实验证固定使用 workspace 精确声明的普通 Node DSH，日常启动由用户负责；
 - Client 侧不要用 `navigator` 猜平台；由 Host 判定并通过服务或首屏数据告知 Client。
 
 ## 6. 安装过滤与自由组合
@@ -140,8 +140,8 @@ node scripts/dev.mjs check-targets
 组合的单位是 bundle。dsh 已经支持任意启用/停用 bundle，不需要发明新的组合格式；只需要按目标过滤：
 
 - `dev-install` 固定使用受管开发 home、Web surface 和当前平台，不接受正式目标参数；默认跳过不兼容插件。
-- `node scripts/install.mjs install|status --profile NAME` 从当前 Node/DSH 环境解析目标，可显式覆盖 CLI、home 和平台；仅支持本机 Web，不接受 `--target` 或 `--surface`。
-- install 按声明筛选插件，保留缓存复用和必要时构建打包；不要求固定包验收记录。内部 `verify-artifacts` 负责固定包验收。
+- `node tool/install.mjs ID --profile NAME` 和 `node tool/install.mjs status --profile NAME` 从当前 Node/DSH 环境解析目标，可显式覆盖 CLI、home 和平台；仅支持本机 Web，不接受 `--target` 或 `--surface`。
+- 安装按声明筛选插件，只接受本机 Linux/macOS Web 对应的已验收正式包，不自动构建或打包。插件声明支持 Windows 不等于仓库提供该平台的验收或安装流程。
 - `dev-install --all` 仅绕过开发安装筛选，运行时场景守卫仍会拒绝不匹配插件，不代表获得跨场景支持。外部 install 不提供 `--all`。
 - desktop/web 声明与实际宿主形态、平台均须匹配；脚本不提供 desktop 安装入口。
 - `status --profile NAME` 展示插件声明及兼容/跳过结果，不负责卸载不兼容插件。配置生成方式见[安装指南](profile-install.md)。
@@ -154,6 +154,8 @@ node scripts/dev.mjs check-targets
 
 | 插件 | surfaces | platforms | 原因 |
 |---|---|---|---|
+| `@mbda9091/codex-login` | `["web"]` | `["linux","mac"]` | 订阅登录与额度显示 |
+| `@mbda9091/compaction-count` | `["web"]` | `["linux","mac"]` | 会话压缩计数 |
 | `@mbda9091/notify-web` | `["web"]` | `["linux","mac","windows"]` | Host 统一判断并通过认证 SSE 投递，浏览器 `Notification` 展示 |
 | `@mbda9091/role-agent` | `["desktop","web"]` | `["linux","mac","windows"]` | Host 角色 preset、记忆及成长能力 |
 
@@ -170,9 +172,9 @@ node scripts/dev.mjs check-targets
 
 ## 9. 相关文件
 
-- [`node scripts/dev.mjs check-targets`](../scripts/src/commands/check-targets.ts)：声明校验；
-- [`node scripts/dev.mjs catalog`](../scripts/src/commands/catalog.ts)：生成 [`CATALOG.md`](../CATALOG.md)；
-- [`node scripts/dev.mjs dev-install`](../scripts/src/commands/install.ts)、[`node scripts/install.mjs install`](../scripts/src/commands/profile-install.ts)：按目标过滤安装；
-- [`node scripts/install.mjs status`](../scripts/src/commands/status.ts)：显示声明目标与当前兼容性；
-- [`node scripts/dev.mjs build`](../scripts/src/commands/build.ts)：构建入口，串联上述检查；
+- [`node tool/dev.mjs check-targets`](../tool/repo/check-targets.ts)：声明校验；
+- [`node tool/dev.mjs catalog`](../tool/repo/catalog.ts)：生成 [`CATALOG.md`](../CATALOG.md)；
+- [`node tool/dev.mjs dev-install`](../tool/dev/link.ts)、[`node tool/install.mjs ID --profile NAME`](../tool/install/profile-install.ts)：按目标过滤安装；
+- [`node tool/install.mjs status --profile NAME`](../tool/install/status.ts)：显示声明目标与当前兼容性；
+- [`node tool/dev.mjs build`](../tool/build/build.ts)：构建入口，串联上述检查；
 - [`AGENTS.md`](../AGENTS.md)：插件开发规则与检查清单。
