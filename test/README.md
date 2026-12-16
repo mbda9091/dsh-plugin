@@ -1,6 +1,6 @@
 # 测试指南
 
-在 Linux 或 macOS 的仓库根目录执行。先按[环境输入](../docs/configuration-v2.md)运行 `sh tool/init.sh`；有界面检查时准备测试浏览器。真实验证需要本地端口，安装依赖可能需要网络。开发实例可以保持运行，测试不使用开发或日常 profile。
+在 Linux 或 macOS 的仓库根目录执行。先按[环境输入](../tool/README.md#环境输入)运行 `sh tool/init.sh`；有界面检查时准备测试浏览器。真实验证需要本地端口，安装依赖可能需要网络。开发实例可以保持运行，测试不使用开发或日常 profile。
 
 ## 选入口
 
@@ -34,7 +34,7 @@ node tool/dev.mjs ci --base "$base"
 - 登记正式包后的报告：`dist/verification/<run>/report.json`。其余报告：`.tmp/tests/<run>/report.json`。
 - 工作目录：`.tmp/tests/<run>/work/`。成功即清理；失败按报告中的 `diagnostics` 定位日志和可用的 trace。不要提交或公开认证信息、截图和 trace。
 - 普通失败保留七天后，推送前钩子可清理已登记的 `work/`。`node tool/dev.mjs test-env-clean` 预览，追加 `--apply` 才执行。报告、正式包、未确认退出的现场不清理。不要按 PID 自动删除遗留锁。
-- `pack` 只产包；单测或纯打包不会刷新验收。真实验证登记后即使失败或中断，也不回退旧成功。验证结束不会向用户环境安装。另见[严格安装](../docs/profile-install.md)。
+- `pack` 只产包；单测或纯打包不会刷新验收。真实验证登记后即使失败或中断，也不回退旧成功。验证结束不会向用户环境安装。另见[严格安装](../tool/README.md#正式安装与状态查询)。
 
 ## 给插件添加用例
 

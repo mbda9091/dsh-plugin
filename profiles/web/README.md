@@ -1,8 +1,8 @@
 # 开发与测试 Web
 
-日常启动由用户负责。将插件安装到已有 profile 并生成配置，见 [指定 profile 安装](../../docs/profile-install.md)。
+日常启动由用户负责。将插件安装到已有 profile 并生成配置，见 [指定 profile 安装](../../tool/README.md#正式安装与状态查询)。
 
-开发使用 workspace 锁定的普通 Node DSH `0.3.0-rc.3`，固定 profile `web`，可变数据在 `.local/dsh-dev/`。完整字段、目录归属和异常恢复见 [配置 v2](../../docs/configuration-v2.md)。
+开发使用 workspace 锁定的普通 Node DSH `0.3.0-rc.3`，固定 profile `web`，可变数据在 `.local/dsh-dev/`。完整字段、目录归属和异常恢复见 [配置 v2](../../tool/README.md#环境输入)。
 
 ## 准备与使用
 

@@ -10,7 +10,7 @@
 > 归档：已归档，2026-11-12；见[归档索引](README.md)。
 > 当前结论：不再实施 OpenViking 路线。2026-11-12 用户选定 Hindsight，见 [新接入方案](../companion/hindsight-companion-plan.md)。下文技术设计保留作历史参考，不授权继续安装或实施。
 > 验收基线：尚未验收。
-> 关联文档：[插件调研](../companion/virtual-companion-plugin-research.md)、[Agent 研究](../companion/virtual-companion-agent-research.md)、[方案模板](../plan-template.md)、[测试方案](../testing-plan.md)、[环境输入](../configuration-v2.md)。
+> 关联文档：[插件调研](../companion/virtual-companion-plugin-research.md)、[Agent 研究](../companion/virtual-companion-agent-research.md)、[测试方案](testing-plan.md)、[环境输入](../../tool/README.md#环境输入)。
 
 ## 1. 结论摘要
 
@@ -66,7 +66,7 @@
 | OpenViking 会话 | 提交后异步抽取、合并与更新，生成 `memory_diff.json` | 接受任务不等于更新完成；必须跟踪结果及处理更正顺序 | [Session Management](https://docs.openviking.ai/en/concepts/08-session) |
 | 官方 DSH 插件 | 自动召回、会话捕获、MCP 工具与技能接入，要求可访问服务端 | 优先复用，但控制扩展点、过滤顺序和重放一致性尚未验证 | [插件 README](https://github.com/volcengine/OpenViking/tree/main/examples/dsh-memory-plugin) |
 | 服务端与适配器 | 本体包含 Python 与原生组件，DSH 插件为 JS | 伙伴插件轻量不等于整个系统无服务依赖 | [服务端清单](https://github.com/volcengine/OpenViking/blob/main/pyproject.toml)、[插件清单](https://github.com/volcengine/OpenViking/blob/main/examples/dsh-memory-plugin/package.json) |
-| 本仓库 | 已有构建、隔离 profile、L1–L5 和 tarball 验收框架 | 复用现有入口；新增 Host-only 能力契约，不能以加载成功代替能力验收 | [仓库约定](../../AGENTS.md)、[测试方案](../testing-plan.md) |
+| 本仓库 | 已有构建、隔离 profile、L1–L5 和 tarball 验收框架 | 复用现有入口；新增 Host-only 能力契约，不能以加载成功代替能力验收 | [仓库约定](../../AGENTS.md)、[测试方案](testing-plan.md) |
 
 待验证假设：官方插件能否只对伙伴会话生效；能否禁用人格抽取和未受控写入；是否允许在模型可见前过滤被遗忘内容；是否把召回结果持久化到合法 session event；DSH 是否提供可恢复的回访入队接口。这些均是 M1 检查项，不视为现有接口承诺。
 

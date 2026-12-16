@@ -225,7 +225,7 @@ Desktop 部分为历史兼容设计，不属于当前 Web 交付的必要工作�
 
 ## 10. 实现依据
 
-仓库现状参考 [Desktop 通知入口](../../archive-plugins/desktop-notify/src/index.ts)、[Web 通知入口](../../plugins/notify-web/src/client/index.ts)、[共享文案](../../plugins/common/notify-core/src/index.ts)、[测试计划](../testing-plan.md) 与 [仓库约定](../../AGENTS.md)。
+仓库现状参考 [Desktop 通知入口](../../archive-plugins/desktop-notify/src/index.ts)、[Web 通知入口](../../plugins/notify-web/src/client/index.ts)、[共享文案](../../plugins/common/notify-core/src/index.ts)、[测试计划](testing-plan.md) 与 [仓库约定](../../AGENTS.md)。
 
 通道选择依据本机 DSH `0.2.1-rc.2` 打包的以下实现与说明，升级运行时后需要重新核对：
 
@@ -575,7 +575,7 @@ pwsh -NoProfile -File profiles/web/start.ps1 --no-open --host 127.0.0.1 --port 0
 
 提交 `d9f2a12` 的 [GitHub Actions run 41061844806](https://github.com/mbda9091/dsh-plugin/actions/runs/41061844806) 在 Windows、macOS 均通过类型检查与 L1–L5。L5 使用实际 DSH Web、Chromium、认证 SSE 和通知插件，替换操作系统 Notification API，覆盖权限请求/拒绝及中英文通知内容；这补齐了 macOS 的 Web 自动化证据。
 
-原生权限弹窗、系统通知显示、真实点击聚焦、操作系统勿扰/后台冻结仍不由该 CI 覆盖。§11.11 的人工证据限于当时 Windows Codex 内嵌浏览器；§11.14 改动后的原生权限流程、独立 Chrome/Edge 和 macOS 的人工验收仍待补。完整远端记录与当前待办见 [测试方案 §19.7、§20](../testing-plan.md#197-远端-ci-验收2026-10-30)。
+原生权限弹窗、系统通知显示、真实点击聚焦、操作系统勿扰/后台冻结仍不由该 CI 覆盖。§11.11 的人工证据限于当时 Windows Codex 内嵌浏览器；§11.14 改动后的原生权限流程、独立 Chrome/Edge 和 macOS 的人工验收仍待补。完整远端记录与当前待办见 [测试方案 §19.7、§20](testing-plan.md#197-远端-ci-验收2026-10-30)。
 
 ### 11.16 当前 Web 功能确认与文档收敛（2026-11-07）
 

@@ -6,7 +6,7 @@
 > 实现 commit：`dcfff6c1f72220de31c0cd26d0ab27bd8392f1c9`；本次提交对账见第 9.9 节。
 > 调研基线：`bd43b4b593cfae04a6e2bbe427508fc9aefc587c`，调研开始时工作区干净。
 > 验收基线：当前实现提交 `dcfff6c1f72220de31c0cd26d0ab27bd8392f1c9` 与最终 2.2.0 固定包对账；历史批次保留追溯：固定批次 `7f6b4d98-078f-4036-9c63-c049bb21fe01`，2.1.0 首轮固定包见第 9.2 节；2.1.1 修正结果见第 9.4 节；历史 2.1.2 固定批次为 1a9b44ae-e5c9-4205-9a51-c76bcce076ff，升级防护与验证见第 9.6 节。当前 2.2.0 固定批次为 3b5d6f25-b04e-4226-b7d7-757ce9bfeafb，见第 9.7 节。
-> 关联：[现有通知设计与历史验收](archive/notification-host-design.md)、[测试方案](testing-plan.md)、[notify-web 使用说明](../plugins/notify-web/README.md)。
+> 关联：[现有通知设计与历史验收](archive/notification-host-design.md)、[测试方案](archive/testing-plan.md)、[notify-web 使用说明](../plugins/notify-web/README.md)。
 
 ## 1. 结论摘要
 

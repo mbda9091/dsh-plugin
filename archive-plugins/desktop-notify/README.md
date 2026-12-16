@@ -84,7 +84,7 @@ Web UI 左侧 **Plugins（插件）** 页 → 安装 → 填本目录的绝对�
 
 `dev-install` 固定面向 Web，会跳过本桌面插件；桌面开发安装沿用上方宿主入口，替换 Host 代码后需重启。
 
-`node scripts/dev.mjs pack` 构建并生成 `dist/batches/<批次>/*.tgz`。当前 install/status 仅支持 Web，不提供桌面脚本安装；桌面使用宿主插件管理器。内部 Web 验收不能冒充桌面能力证据。详见[配置 v2](../../docs/configuration-v2.md)。
+`node scripts/dev.mjs pack` 构建并生成 `dist/batches/<批次>/*.tgz`。当前 install/status 仅支持 Web，不提供桌面脚本安装；桌面使用宿主插件管理器。内部 Web 验收不能冒充桌面能力证据。详见[配置 v2](../../tool/README.md#环境输入)。
 
 ## 限制
 

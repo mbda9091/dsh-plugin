@@ -28,7 +28,7 @@
 | B. 依赖与锁文件 | [根包](../../package.json)、四个插件、[notify-host](../../plugins/common/notify-host/package.json)和其他共享库的 Node 类型、Cordis、DSH 包需对齐；[web-hello](../../test/fixtures/common/web-hello/package.json)与 [web-ui-support](../../test/fixtures/common/web-ui-support/package.json) 不在 workspace 匹配范围 | 逐包核对 RC 是否发布及子路径导出，替换旧 PTC 包，统一 Node 26 类型和第 1 节版本。先更新清单再生成[锁文件](../../pnpm-lock.yaml)，干净环境冻结重装；单独验证夹具安装解析的版本，不依赖 hoist 碰巧成功。交付包的元数据变更也计入对应插件升版。 |
 | C. 报告校验 | [L5](../../scripts/src/core/l5-contract.ts#L31)、[L6](../../scripts/src/core/l6-contract.ts#L59)、[当前固定包报告](../../scripts/src/core/verification-contract.ts#L129)均只接受 `v24.*`，会拒绝新运行时产生的正确结果 | 当前证据统一比较精确 `v26.15.0`，保留 Node 前缀和清单、子报告、平台、宿主、时间、摘要的一致性检查。单独保留 [v1 历史读取](../../scripts/src/core/verification-contract.ts#L68-L73)的旧规则；不得让历史报告证明当前覆盖。不可将全仓 `v24` 一律改成 `v26`。 |
 | D. 测试基准与夹具 | [L6 样本](../../test/src/common/harness/l6-report.ts#L16)、[报告测试](../../test/src/common/l3/verification-reports.test.ts#L70-L71)、[真实通知驱动](../../test/src/plugins/notify-web/acceptance/live.ts#L36)固定旧宿主或 SDK；公共 Web 夹具用旧 `PtcExecutor` | 正例从目标基准生成，故意错版的反例保留并加入同主版本错补丁、报告与清单不一致用例。M0 负责夹具依赖、加载和 PTC 调用路径；M1 负责通知语义。SDK 驱动只核对版本和启动契约，不在 M0 调真实账号。 |
-| E. 当前使用说明 | [仓库规则](../../AGENTS.md)、[开发入口](../../README.md)、[Web 模板说明](../../profiles/web/README.md)、[安装说明](../profile-install.md)、[测试说明](../../test/README.md) | 同步启动条件、CI、冻结安装、版本拒绝提示和验证入口；历史报告、归档方案与旧环境对照记录保持原值。生成目录不手改。 |
+| E. 当前使用说明 | [仓库规则](../../AGENTS.md)、[开发入口](../../README.md)、[Web 模板说明](../../profiles/web/README.md)、[安装说明](../../tool/README.md#正式安装与状态查询)、[测试说明](../../test/README.md) | 同步启动条件、CI、冻结安装、版本拒绝提示和验证入口；历史报告、归档方案与旧环境对照记录保持原值。生成目录不手改。 |
 
 ### 2.2 先回归，有差异再适配
 

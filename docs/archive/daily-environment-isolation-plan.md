@@ -12,7 +12,7 @@
 > 当前结论：新终端的 `dshweb` 直接调用仓库外启动器，日常 `notify-web` 使用外部固定 tarball，沿用原 home/profile。用户已确认原历史列表、系统通知及点击返回正常。
 > 本轮基线：`d62a0d1` 加既有工作区修正与冷安装测试超时调整。完整 CI `.tmp/ci/run-roLUMK/report.json` 通过，117 个源码指纹逐一匹配；固定包验收、实际迁移及人工 A9 证据见 §9.4。§9.2/§9.3 保留历史结果，不替代本轮验收。
 > S4 复核：2026-11-01 未发现阻断验收的问题；本机只读检查、类型检查及 DLY 快速回归通过，见 §9.5。仍有系统工具生命周期耦合和恢复成本两项运维风险；旧批次已因文档变化触发源码门禁，当前工作区不能直接重装。
-> 关联文档：[方案模板](../plan-template.md)、[开发环境统一与隔离方案](../development-environment-plan.md)、[当前配置协议](../configuration-v2.md)、[测试计划](../testing-plan.md)、[仓库约定](../../AGENTS.md)。
+> 关联文档：[开发环境统一与隔离方案](../development-environment-plan.md)、[当前配置协议](../../tool/README.md#环境输入)、[测试计划](testing-plan.md)、[仓库约定](../../AGENTS.md)。
 
 ## 1. 结论摘要
 
@@ -63,7 +63,7 @@
 | 日常快捷入口 | PowerShell `dshweb` 调用 `<repo>/scripts/bootstrap.mjs web` | 每次先编译脚本层；源码错误、仓库依赖缺失或仓库不可用会阻断启动 | 本机 shell 函数；[bootstrap.mjs](../../scripts/bootstrap.mjs) |
 | 日常管理配置与状态 | 读取仓库 `local.json`，管理文件在 `.local/dsh-daily/<name>`，pnpm 对照仓库根版本 | 日常启动、状态和恢复仍受开发仓库变化影响 | `scripts/src/commands/daily-web.ts`（历史文件，见 `d62a0d1`；当前已删除）、[工具校验](../../scripts/src/core/toolchain.ts) |
 | 日常插件 | `@mbda9091/notify-web` 的 spec 是 `link:<repo>/plugins/notify-web`，实际也是源码 junction，bundle 已启用 | 构建改变日常随后加载的代码；删除源码可使插件失效 | `status --target daily` 输出 `link (dev)`；profile manifest 与 junction 只读核查 |
-| 固定包安装来源 | 当前正式安装从 `dist/consumption/run-*/inputs` 的固定副本安装 | 已安装文件可独立，但仓库清理后再次解析/维护依赖可能找不到 tarball；必须保留外部来源 | [当前 M5/M6 协议](../configuration-v2.md) |
+| 固定包安装来源 | 当前正式安装从 `dist/consumption/run-*/inputs` 的固定副本安装 | 已安装文件可独立，但仓库清理后再次解析/维护依赖可能找不到 tarball；必须保留外部来源 | [当前 M5/M6 协议](../../tool/README.md#环境输入) |
 | 开发/测试隔离 | 开发 `.local/dsh-dev/home`；测试 `.tmp` 新目录；清理 DSH 变量并检查路径交叠 | 可复用，当前无需重做生命周期和测试框架 | [命令上下文](../../scripts/src/core/command-context.ts)、[测试隔离](../../test/src/common/harness/isolation-paths.ts) |
 | 日常运行记录 | `web status` 返回进程身份无法验证，磁盘记录标记 `running` | 无法凭记录确认实例仍存活或已停止；可能有残留记录，原因未确认 | 本轮命令输出，未删除记录、未发送停止信号 |
 
@@ -142,7 +142,7 @@
 
 ### 4.4 接口、配置与使用方式
 
-以下已有命令保持当前语义，实施前仍以 [配置 v2](../configuration-v2.md) 为准：
+以下已有命令保持当前语义，实施前仍以 [配置 v2](../../tool/README.md#环境输入) 为准：
 
 ```text
 node scripts/bootstrap.mjs web status

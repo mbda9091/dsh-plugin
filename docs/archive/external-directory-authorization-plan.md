@@ -19,7 +19,7 @@
 > 更新日期：2026-11-03（Asia/Shanghai）。
 > 当前结论：已实现 profile 内授权文件、project/permanent 精确规则、即时重读、持久次数、独立审批的管理工具及默认脱敏审计。不修改 DSH 内部协议/UI，不支持 session；一次性批准仍由原沙箱执行。真实 Web/macOS 探针已通过，包含工具执行、审批对、provider denial、持久回读和默认清理，未用类型检查替代真实证据。
 > 验收基线：本 worktree 未提交改动，workspace DSH 0.2.1-rc.2、Node 24.16.0、macOS。单测/真实探针结果见第 8、9.2 节；不涉及日常 profile 或当前 3080 服务。
-> 关联文档：[方案与迭代记录模板](../plan-template.md)、[测试与 Web L5 方案](../testing-plan.md)、[dsh 插件开发：概念、安装与配置](../dsh-concepts.md)。
+> 关联文档：[测试与 Web L5 方案](testing-plan.md)、[dsh 插件开发：概念、安装与配置](../../plugins/README.md#宿主机制)。
 
 ## 1. 结论摘要
 

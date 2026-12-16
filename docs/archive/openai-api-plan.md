@@ -48,5 +48,4 @@
 
 ## 关联
 
-- 通用规则：[dsh-concepts.md](../dsh-concepts.md) §4.6
-- 方案模板：[plan-template.md](../plan-template.md)
+- 通用规则：[宿主机制](../../plugins/README.md#宿主机制)中的 Web 设置说明

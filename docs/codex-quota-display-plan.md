@@ -10,7 +10,7 @@
 > 当前结论：三项审查问题均已修复，证据见 §9.4；移除加载占位的历史版本见 §9.5。重新加载保留上次显示的实现及日常同步见 §9.6，实际提交和验证对账见 §9.7。真实账号和完整面板仍未验，整份方案保持完成“否”。
 > 调研基线：`4ca197f55d83640d03209a3697b5690de442f9b3`；DSH `0.2.2-rc.5`、Cordis `4.1.0`、codex-login `0.1.0`。
 > 验收基线：实现 commit `e9045deba953438035e54fdec560d2f40b916c69`；自动化在同一份代码提交前执行，提交后核对未改变实现，见第 8、9 节。没有读取日常凭据或查询真实账号额度；当前日常安装记录见 §9.6。
-> 关联文档：[订阅登录方案](codex-subscription-login-plan.md)、[插件说明](../plugins/codex-login/README.md)、[测试方案](testing-plan.md)。
+> 关联文档：[订阅登录方案](codex-subscription-login-plan.md)、[插件说明](../plugins/codex-login/README.md)、[测试方案](archive/testing-plan.md)。
 
 ## 1. 结论摘要
 

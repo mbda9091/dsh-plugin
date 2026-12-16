@@ -318,4 +318,4 @@ flowchart LR
 | macos-web 已安装，用户本地初验通过 | 实现 SHA 已对账 `f6303f5` | 不自动重启或读取日常会话 |
 | 安全工具已恢复就绪，提交扫描通过 | 无遗留阻塞 | 第 9.5 节；原有 hook 和规则保留 |
 
-相关：[历史通知记录](archive/notification-host-design.md) · [测试方案](testing-plan.md)。
+相关：[历史通知记录](archive/notification-host-design.md) · [测试方案](archive/testing-plan.md)。

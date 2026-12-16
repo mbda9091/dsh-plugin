@@ -1,34 +1,36 @@
 # 测试与 Web L5 方案（v0.1）
 
-**当前入口**：从仓库根目录运行 `node tool/dev.mjs test unit ID` 做单测，或用 `node tool/dev.mjs test real ID` 执行单测及固定包真实验证。全仓回归用 `node tool/dev.mjs test all`。按变更验证、报告和隔离规则见[测试指南](../test/README.md)，入口演变见[三轮重构记录](README.md#工程重构三轮记录)。
+> 2026-12-17 归档：旧测试体系已由 `c92a494`、`f33b483` 的按变更验证与工具目录重构取代。各轮实施和验收结果保留，§20 不作为当前待办，未验收项不补记通过。
 
-**下文为历史记录**，包括各轮次所称的“当前”入口、插件、平台与 §20 的待办。旧基线不代表本次实现或平台已通过。独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](archive/l5-feature-isolation-plan.md)（2026-12-05）。当时 M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。
+**当前入口**：从仓库根目录运行 `node tool/dev.mjs test unit ID` 做单测，或用 `node tool/dev.mjs test real ID` 执行单测及固定包真实验证。全仓回归用 `node tool/dev.mjs test all`。按变更验证、报告和隔离规则见[测试指南](../../test/README.md)，入口演变见[三轮重构记录](../README.md#工程重构三轮记录)。
 
-> 当前目录（2026-11-26）：活跃插件位于 `plugins/<id>/`，共享库位于 `plugins/common/`，停更源码位于 `archive-plugins/`；通用测试位于 `test/src/common/`，插件专属测试位于 `test/src/plugins/<id>/`。下文历史轮次中的 `packages/` 等旧路径保留当时语境；当前目录与本轮验收见[目录整理方案](repository-layout-plan.md)，各测试目录职责见[test/README](../test/README.md)。
+**下文为历史记录**，包括各轮次所称的“当前”入口、插件、平台与 §20 的待办。旧基线不代表本次实现或平台已通过。独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](l5-feature-isolation-plan.md)（2026-12-05）。当时 M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。
+
+> 当前目录（2026-11-26）：活跃插件位于 `plugins/<id>/`，共享库位于 `plugins/common/`，停更源码位于 `archive-plugins/`；通用测试位于 `test/src/common/`，插件专属测试位于 `test/src/plugins/<id>/`。下文历史轮次中的 `packages/` 等旧路径保留当时语境；当前目录与本轮验收见[目录整理方案](../repository-layout-plan.md)，各测试目录职责见[test/README](../../test/README.md)。
 
 > 2026-11-25 宿主共用 M1：macOS/Linux 的三个真实 TGT 用例接入独立共享宿主及跨次有效性检查，home/profile 仍独立；Windows 保持逐用例独立宿主。补入有效安装配置/hook 摘要、进程组退出证明与 staging 独立复制发布，冷安装和既有现场收尾保持。实现与修复验证记录见[宿主共用方案](environment-test-storage-plan.md#95-cr-修复与回归2026-11-25)，不将本轮定向验证等同于完整 CI 或其他平台通过。
 
-> 当前插件集合（2026-11-24）：notify-web、role-agent。desktop-notify 与 app-restart 的源码及专属测试已[归档停更](../archive-plugins/README.md)，不再参与 workspace、测试或打包；下方涉及它们的轮次保留为历史事实。各轮验证分别见[desktop-notify 归档记录](desktop-notify-archive-plan.md)与[app-restart 归档记录](app-restart-archive-plan.md)。
+> 当前插件集合（2026-11-24）：notify-web、role-agent。desktop-notify 与 app-restart 的源码及专属测试已[归档停更](../../archive-plugins/README.md)，不再参与 workspace、测试或打包；下方涉及它们的轮次保留为历史事实。各轮验证分别见[desktop-notify 归档记录](../desktop-notify-archive-plan.md)与[app-restart 归档记录](../app-restart-archive-plan.md)。
 
-> 当前入口调整：开发测试使用 scripts/dev.mjs，安装使用 scripts/install.mjs；不要求 config init 或命名目标，旧 bootstrap/stable-install 不再执行。下文各历史轮次的命令与验收记录保留，不作为当前操作指南；当前规则见[环境输入](configuration-v2.md)，本轮结果见[分离方案](development-delivery-separation-plan.md)。
+> 当前入口调整：开发测试使用 scripts/dev.mjs，安装使用 scripts/install.mjs；不要求 config init 或命名目标，旧 bootstrap/stable-install 不再执行。下文各历史轮次的命令与验收记录保留，不作为当前操作指南；当前规则见[环境输入](../../tool/README.md#环境输入)，本轮结果见[分离方案](../development-delivery-separation-plan.md)。
 
 > 2026-11-06 轮次扫描：本文是按版本追加的测试建设与验收记录，M1–M5/P0 的历史完成、按需 M6、环境扩展及宿主升级分别判断。§19.10 的 DSH 0.2.2-rc.1 改动随后提交为 `7011a6b53a65b62254dc5ad21a16611f88500d41`；该提交补齐版本落点，但正文原报告来自提交前工作区，不自动变成提交后重新验收。本次不重跑历史 CI，不将早期测试数量/平台结论用于最新版本。
 
 > 当前范围（2026-11-06）：审批白名单插件、专属探针和 ART-07 已移除；下文涉及它的验收记录仅为历史事实。当前插件为 app-restart、desktop-notify、notify-web，Web L4 的 link/tarball 对象为 notify-web。历史成功不代表本次变更已验收。
 
-> 2026-10-31 环境 M4：L4/L5 已统一全新测试 home/profile 和进程树清理；包管理配置、缓存/store/状态按用户确认沿用系统（最新修正见环境方案 §9.12）；成功保留报告/日志、删除可变数据，失败或 `--keep` 保留现场。`ci` 新顺序为环境 all → 类型检查 → L1–L3 → L4 → L5，核验本次独立报告，缺项/skip/清理或报告写入失败均不通过。ISO-01–06 实现及当前平台证据见[开发环境计划 §9.8](development-environment-plan.md#98-m4-测试隔离与-ci-证据门禁2026-10-31)。这里的环境 M4 与本文历史测试 M4 是不同编号。
+> 2026-10-31 环境 M4：L4/L5 已统一全新测试 home/profile 和进程树清理；包管理配置、缓存/store/状态按用户确认沿用系统（最新修正见环境方案 §9.12）；成功保留报告/日志、删除可变数据，失败或 `--keep` 保留现场。`ci` 新顺序为环境 all → 类型检查 → L1–L3 → L4 → L5，核验本次独立报告，缺项/skip/清理或报告写入失败均不通过。ISO-01–06 实现及当前平台证据见[开发环境计划 §9.8](../development-environment-plan.md#98-m4-测试隔离与-ci-证据门禁2026-10-31)。这里的环境 M4 与本文历史测试 M4 是不同编号。
 
-> 2026-10-31 环境 M1/M2：已交付独立 `test-env --suite fast/real/all`。M1 `ff461e0` 的 Windows/macOS 配置 fast 均通过，功能 CI 均在过渡 DSH 准备步骤失败；M2 `8478d76` 的 Windows CFG/TOOL、L1–L4 及单独复验 L5 通过，尚无远端运行记录。提交、job 链接、失败及复验证据见[开发环境计划 §9.5](development-environment-plan.md#95-m1m2-提交后-ci-核查与-windows-复验2026-10-31)。当前配置/参数适用范围以[配置 v2](configuration-v2.md)为准；环境 M1/M2 与本文历史测试里程碑分别编号。
+> 2026-10-31 环境 M1/M2：已交付独立 `test-env --suite fast/real/all`。M1 `ff461e0` 的 Windows/macOS 配置 fast 均通过，功能 CI 均在过渡 DSH 准备步骤失败；M2 `8478d76` 的 Windows CFG/TOOL、L1–L4 及单独复验 L5 通过，尚无远端运行记录。提交、job 链接、失败及复验证据见[开发环境计划 §9.5](../development-environment-plan.md#95-m1m2-提交后-ci-核查与-windows-复验2026-10-31)。当前配置/参数适用范围以[配置 v2](../../tool/README.md#环境输入)为准；环境 M1/M2 与本文历史测试里程碑分别编号。
 
 > 状态：M1–M5 已完成；提交 `d9f2a12` 的 Windows/macOS 远端 CI 全部通过（§19.7）。更新日期：2026-10-30（Asia/Shanghai）。
 > 本文保留历史实施记录；原远端基线见 §19.7，P0 本机及 Windows/macOS 远端验收见 §7.5（2026-10-31 补验），未完成事项与范围边界集中在 §20。M6 等首个真实 UI 组件需要时再启动。
-> 历史日志中的机器路径已脱敏；`<repo>`、`%USERPROFILE%`、`%LOCALAPPDATA%` 为路径占位符。当前配置入口见 [配置 v2](configuration-v2.md)；原方案已废弃，历史见 [本机配置方案](archive/local-configuration-design.md)，L4/L5 不读取日常 Web 本机 patch。
-> TS 脚本收尾已实现；后续环境统一与开发隔离见[独立规划](development-environment-plan.md)。以下历史通过记录不代表 P1–P4 已实现。
-> 环境配置的新增测试另见[环境方案 §4.7](development-environment-plan.md#47-验证设计独立环境配置测试)：包含独立入口、36 组场景及逐步交付安排；CFG/TOOL/DEV/ISO/ART/TGT 均已实现。它验证配置迁移、宿主选择、目录/进程隔离和交付一致性，与本文插件 L1–L5 分别报告。
+> 历史日志中的机器路径已脱敏；`<repo>`、`%USERPROFILE%`、`%LOCALAPPDATA%` 为路径占位符。当前配置入口见 [配置 v2](../../tool/README.md#环境输入)；原方案已废弃，历史见 [本机配置方案](local-configuration-design.md)，L4/L5 不读取日常 Web 本机 patch。
+> TS 脚本收尾已实现；后续环境统一与开发隔离见[独立规划](../development-environment-plan.md)。以下历史通过记录不代表 P1–P4 已实现。
+> 环境配置的新增测试另见[环境方案 §4.7](../development-environment-plan.md#47-验证设计独立环境配置测试)：包含独立入口、36 组场景及逐步交付安排；CFG/TOOL/DEV/ISO/ART/TGT 均已实现。它验证配置迁移、宿主选择、目录/进程隔离和交付一致性，与本文插件 L1–L5 分别报告。
 
 ## 1. 结论摘要
 
-- **开发完成标准（2026-11-05）**：环境由调用方准备，业务代码不绑定个人环境；完成约定功能并在约定平台通过完整 `ci` 门禁即可视为开发完成，无需先部署到日常环境。工具预装、系统包管理配置共享和 L5 的系统 Notification API 替换均是预期边界，不是架构缺口。现行依赖分工与适用范围见[内部开发测试](configuration-v2.md#内部开发测试)。
+- **开发完成标准（2026-11-05）**：环境由调用方准备，业务代码不绑定个人环境；完成约定功能并在约定平台通过完整 `ci` 门禁即可视为开发完成，无需先部署到日常环境。工具预装、系统包管理配置共享和 L5 的系统 Notification API 替换均是预期边界，不是架构缺口。现行依赖分工与适用范围见[内部开发测试](../../tool/README.md#内部开发测试)。
 - **L5 先只做 Web**，使用真实 `dsh web` + Playwright；桌面端 L5 延期。
 - **`app-restart`、`desktop-notify` 不适配 Web**，保持 desktop-only；Web L5 已覆盖 fixture 和真实 `notify-web`，后续 Web/UI 插件复用该 harness。
 - **Web profile 由官方 shipped `web` 初始化**，不手工拼配置；已初始化并验证，测试使用独立的 workspace-local `DSH_HOME`。
@@ -85,9 +87,9 @@
 
 ### 与环境配置测试的分工
 
-现有配置、命令上下文和 harness 回归测试可复用于[环境测试方案](development-environment-plan.md#472-测试入口隔离设施与证据)，但 L1–L5 通过不能替代配置迁移、错误宿主、路径越界、故障恢复等场景的证据。新增环境测试采用独立的 `test-env` 入口和报告（已实现），快速组不要求先构建插件或准备健康的本机配置，真实组在隔离目录中使用真实 DSH。
+现有配置、命令上下文和 harness 回归测试可复用于[环境测试方案](../development-environment-plan.md#472-测试入口隔离设施与证据)，但 L1–L5 通过不能替代配置迁移、错误宿主、路径越界、故障恢复等场景的证据。新增环境测试采用独立的 `test-env` 入口和报告（已实现），快速组不要求先构建插件或准备健康的本机配置，真实组在隔离目录中使用真实 DSH。
 
-环境测试随[六步建设](development-environment-plan.md#58-环境测试逐步接入与判定完成)逐步加入：第 1 步先交付配置测试与快速入口，第 2–3 步加入真实工具/开发环境，第 4 步接入完整两平台 CI，第 5–6 步验证产物与正式目标。插件功能检查仍由本文 L1–L5 承担；验收包时，应将结果关联到指定 tarball 的哈希，不能内部重打包后将另一份文件的结果记到该包上。
+环境测试随[六步建设](../development-environment-plan.md#58-环境测试逐步接入与判定完成)逐步加入：第 1 步先交付配置测试与快速入口，第 2–3 步加入真实工具/开发环境，第 4 步接入完整两平台 CI，第 5–6 步验证产物与正式目标。插件功能检查仍由本文 L1–L5 承担；验收包时，应将结果关联到指定 tarball 的哈希，不能内部重打包后将另一份文件的结果记到该包上。
 
 ### 具体测什么
 
@@ -288,7 +290,7 @@ node test/src/plugins/notify-web/e2e/web-l5.mjs
 
 ### 5.6 审批白名单（已移除）
 
-2026-11-06 删除插件及专属验收；历史设计见 [已废弃方案](archive/external-directory-authorization-plan.md)。当前由宿主处理审批。
+2026-11-06 删除插件及专属验收；历史设计见 [已废弃方案](external-directory-authorization-plan.md)。当前由宿主处理审批。
 
 ### 5.7 审批通知与 allowlist 的顺序问题
 
@@ -610,7 +612,7 @@ P1–P4 的工具/环境隔离、配置 repair/migrate 尚未实现。
 - DSH 的 workspace-write 下无法启动 Chrome：Playwright `spawn EPERM`；`Start-Process chrome.exe` 报 crashpad/mojo `Access denied`。`danger-full-access` 下可启动，因此需要 allowlist 或手动审批。
 - `dsh web` 使用真实 `$DSH_HOME` 会重写 `cordis.yml`；workspace-local `DSH_HOME` 已规避审批。
 - pnpm 在沙箱内仍可能因目录修改或 symlink 权限报 `EPERM`；workspace-local `DSH_HOME` 并不能隔离 pnpm 的所有 store 写入。§14 的 fixture 安装在沙箱内失败、沙箱外通过。
-- 此前沙箱外的 `ENOENT scandir ..._tmp_.../node_modules` 已通过隔离对照定位到 HMR：Windows 反斜杠导致默认忽略规则未匹配，监听器持有依赖目录句柄，使 pnpm 移动失败。仓库 Web patch 已收窄监听到插件 `lib/` 并补充 Windows 忽略规则；须重启使用该 patch 的 Web 服务后重试。证据和步骤见 [Web profile README](../profiles/web/README.md)。不再将该错误统一归因于沙箱 ACL 或记为“根因未知”。
+- 此前沙箱外的 `ENOENT scandir ..._tmp_.../node_modules` 已通过隔离对照定位到 HMR：Windows 反斜杠导致默认忽略规则未匹配，监听器持有依赖目录句柄，使 pnpm 移动失败。仓库 Web patch 已收窄监听到插件 `lib/` 并补充 Windows 忽略规则；须重启使用该 patch 的 Web 服务后重试。证据和步骤见 [Web profile README](../../profiles/web/README.md)。不再将该错误统一归因于沙箱 ACL 或记为“根因未知”。
 - Web profile 与官方模板可能随 DSH 升级漂移，需要记录版本/生成方式。
 - workspace-local `DSH_HOME` 不包含用户的凭据/设置；需要真实模型回合的测试要单独提供测试凭据，或避免调用模型。不要把用户凭据复制进测试 home。
 - Playwright 浏览器依赖、端口、进程清理在 Windows/macOS 上不同；`taskkill` 可能对已退出子进程打印 `Access denied`。
@@ -1088,7 +1090,7 @@ node scripts/bootstrap.mjs l5
 
 ### 19.6 本机配置第二阶段（2026-10-30）
 
-首次运行前先安装 workspace 依赖，再执行 `config init`。构建、打包、安装、状态和测试共用 `core/command-context.ts`；PowerShell 入口只负责 Node 启动与参数转发。`DSH_CLI` / `DSH_PNPM` / `DSH_E2E_BROWSER` / `CHROME_PATH` 继续兼容，优先级低于命令行、高于本机 JSON；详见 [配置方案 §12](archive/local-configuration-design.md#12-第二阶段实现与使用)。
+首次运行前先安装 workspace 依赖，再执行 `config init`。构建、打包、安装、状态和测试共用 `core/command-context.ts`；PowerShell 入口只负责 Node 启动与参数转发。`DSH_CLI` / `DSH_PNPM` / `DSH_E2E_BROWSER` / `CHROME_PATH` 继续兼容，优先级低于命令行、高于本机 JSON；详见 [配置方案 §12](local-configuration-design.md#12-第二阶段实现与使用)。
 
 L4/L5 从本机 JSON 取工具和测试参数，始终使用一次性 home/profile 和测试 patch；包管理配置、缓存/store/状态沿用系统。`test.timeoutMs` 控制外部操作与浏览器场景的截止时间；不读取个人 Web YAML。CI 在 runner 内通过 example 初始化，不依赖开发者的本机配置。
 
@@ -1154,18 +1156,18 @@ L4/L5 从本机 JSON 取工具和测试参数，始终使用一次性 home/profi
 
 ## 20. 当前未完成事项
 
-历史记录（2026-11-06 已移除日常启动器，当前数量见 §19.8）：2026-10-31 日常隔离 S1–S3 新增 Windows `DLY-01/02/03/04/06` 快速用例及 `DLY-05` 真实用例，纳入 `test-env` 和 `ci`。Windows fast/real/all 为 33/16/49 项；其他平台仍为 28/15/43 项，不宣称日常启动器支持 macOS。DLY 覆盖仓库移走、工具漂移、部署中断/恢复、外部归档碰撞/lockfile、真实 link 覆盖、三环境并发及失败清理。报告纳入启动器源码指纹；本轮结果和证据以 [日常隔离方案 §9.2](archive/daily-environment-isolation-plan.md#92-s1s3-实现与回归2026-10-31) 为准。
+历史记录（2026-11-06 已移除日常启动器，当前数量见 §19.8）：2026-10-31 日常隔离 S1–S3 新增 Windows `DLY-01/02/03/04/06` 快速用例及 `DLY-05` 真实用例，纳入 `test-env` 和 `ci`。Windows fast/real/all 为 33/16/49 项；其他平台仍为 28/15/43 项，不宣称日常启动器支持 macOS。DLY 覆盖仓库移走、工具漂移、部署中断/恢复、外部归档碰撞/lockfile、真实 link 覆盖、三环境并发及失败清理。报告纳入启动器源码指纹；本轮结果和证据以 [日常隔离方案 §9.2](daily-environment-isolation-plan.md#92-s1s3-实现与回归2026-10-31) 为准。
 
 基础构建、配置第一/二阶段、L1–L5 已完成。P0 已移除 PowerShell 入口，并通过 Windows 独立验收及迁移提交的 Windows/macOS 远端 CI（§7.5）。以下区分待实现、按需建设和验收边界。
 
 | 事项 | 当前状态与下一步 | 依据 |
 |---|---|---|
-| TS 脚本收尾与 PS 退场 | **已完成**：Node/TS 主入口、帮助/文档/调用方迁移，移除 PS 入口；Windows 本机 252 项测试与真实 L4/L5 通过，迁移提交 `ab745e9` 的 Windows/macOS CI 均通过 | 本文 §7.5、[本机配置方案 §14.10](archive/local-configuration-design.md#1410-powershell-兼容层移除计划) |
-| 环境统一与开发隔离 | **环境 M1–M6 已实现**：固定产物 ART 与正式目标 TGT 纳入 CI，环境 fast/real/all 为 28/14/42 项，真实产物验证复用 L4/L5；平台与桌面覆盖边界见实施记录 | [开发环境方案 §9.11](development-environment-plan.md#911-m6-目标管理与逐包交付2026-10-31) |
-| 本机配置第三阶段 | **已废弃（2026-11-07）**：完整 repair/HMR 接管/Web 模板升级与相关补验收不再实施；最小 JSON 迁移的已交付事实保留 | [本机配置方案 §14](archive/local-configuration-design.md#14-第三阶段具体设计修复与格式升级) |
+| TS 脚本收尾与 PS 退场 | **已完成**：Node/TS 主入口、帮助/文档/调用方迁移，移除 PS 入口；Windows 本机 252 项测试与真实 L4/L5 通过，迁移提交 `ab745e9` 的 Windows/macOS CI 均通过 | 本文 §7.5、[本机配置方案 §14.10](local-configuration-design.md#1410-powershell-兼容层移除计划) |
+| 环境统一与开发隔离 | **环境 M1–M6 已实现**：固定产物 ART 与正式目标 TGT 纳入 CI，环境 fast/real/all 为 28/14/42 项，真实产物验证复用 L4/L5；平台与桌面覆盖边界见实施记录 | [开发环境方案 §9.11](../development-environment-plan.md#911-m6-目标管理与逐包交付2026-10-31) |
+| 本机配置第三阶段 | **已废弃（2026-11-07）**：完整 repair/HMR 接管/Web 模板升级与相关补验收不再实施；最小 JSON 迁移的已交付事实保留 | [本机配置方案 §14](local-configuration-design.md#14-第三阶段具体设计修复与格式升级) |
 | M6 / UI 组件测试 | **条件性待建设**：首个真实 React/JSX UI 组件需要时，引入 `src/client.tsx` 构建和 Vitest 组件测试，并复用现有 Playwright L5；不为了完成里程碑而新增插件或迁移全部 Host 测试 | 本文 §8、§10 |
-| 插件场景 UI 徽章/页面 | **可选、暂不实施**：场景元数据、目录、安装过滤、运行时守卫已完成；将来有展示需求时再做插件管理器伴生 UI | [插件场景方案](plugin-targets.md) 阶段 3 |
-| 原生通知与日常使用验收 | **当前 Web 功能已完成**：2026-11-07 用户确认已打通并完成人工验证，通知记录已归档。完整浏览器/平台矩阵不作为本次完成条件，也不据此标为全部通过；历史 Windows Codex 内嵌浏览器证据保留 | [通知记录 §11.16](archive/notification-host-design.md#1116-当前-web-功能确认与文档收敛2026-11-07) |
+| 插件场景 UI 徽章/页面 | **可选、暂不实施**：场景元数据、目录、安装过滤、运行时守卫已完成；将来有展示需求时再做插件管理器伴生 UI | [插件场景方案](../../plugins/README.md#适用场景) 阶段 3 |
+| 原生通知与日常使用验收 | **当前 Web 功能已完成**：2026-11-07 用户确认已打通并完成人工验证，通知记录已归档。完整浏览器/平台矩阵不作为本次完成条件，也不据此标为全部通过；历史 Windows Codex 内嵌浏览器证据保留 | [通知记录 §11.16](notification-host-design.md#1116-当前-web-功能确认与文档收敛2026-11-07) |
 | 桌面端 L5 与更深的恢复场景 | **当前延期/未覆盖**：Electron 壳、真实重启、Toast/声音不进现有 Web CI；Host 重启后跨进程恢复待审批、后台冻结/勿扰等场景需要另定需求和验收方案，不能因 CI 通过而视为已覆盖 | 本文 §2、§4、§18；通知方案 §11.11 |
 
 P0 与环境 M1–M6 已实现；当前双平台及后续提交 CI 状态见 §19.8，各阶段分别验收。本文 M6 的 UI 组件测试仍按真实 UI 需求安排，与环境 M6 正式目标交付是不同里程碑；`headless` / Linux 当前是保留场景。

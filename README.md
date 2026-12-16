@@ -23,11 +23,11 @@
 
 - DeepSeek Harness：当前开发与类型依赖版本为 **`0.3.0-rc.3`**，开发宿主由 workspace 冻结安装，无需全局 DSH；正式桌面应用单独管理。
 - Node.js **26.15.0**、pnpm **11.28.5**；下面的依赖安装命令要求 pnpm 在 PATH 中可用。
-- **Git ≥ 2.54.0、uv ≥ 0.13.0**。初始化脚本冻结安装依赖、准备安全扫描并注册提交和推送钩子。单独 `pnpm install` 不配置钩子；初始化失败时修复原因后重跑，见[安全扫描说明](docs/repo-security.md)。
+- **Git ≥ 2.54.0、uv ≥ 0.13.0**。初始化脚本冻结安装依赖、准备安全扫描并注册提交和推送钩子。单独 `pnpm install` 不配置钩子；初始化失败时修复原因后重跑，见[安全扫描说明](#安全扫描)。
 
 2026-12-17 查询 npm `latest` 得到 `0.3.0-rc.3`，仓库使用该精确版本及锁文件保证可复现安装。宿主、插件类型包和真实环境测试版本同步；未来升级仍先解析 `latest` 再更新精确版本。`pnpm-workspace.yaml` 允许新增 WebSocket 原生依赖构建；可选 Kerberos 模块默认不构建，因为其 node-gyp 在带空格的用户目录下编译失败。普通 Web 与代理功能不依赖它；需要 Negotiate/SPNEGO 代理认证时，须在支持的本机环境单独启用并验证 Kerberos 构建。
 
-上一版接口迁移与验证边界见 [RC.2 适配归档](docs/archive/dsh-0.3.0-rc.2-plan.md#rc2-close)。普通 Node 26.15.0 需要在 PATH 中，或使用绝对路径启动脚本。无需 config init 或 local.json；工具按命令需要解析。pnpm 默认自动发现，支持 npm 与 Corepack 安装，不需要手填绝对路径；`--pnpm-script` 仅保留为可选覆盖。详见[环境输入](docs/configuration-v2.md)。
+上一版接口迁移与验证边界见 [RC.2 适配归档](docs/archive/dsh-0.3.0-rc.2-plan.md#rc2-close)。普通 Node 26.15.0 需要在 PATH 中，或使用绝对路径启动脚本。无需 config init 或 local.json；工具按命令需要解析。pnpm 默认自动发现，支持 npm 与 Corepack 安装，不需要手填绝对路径；`--pnpm-script` 仅保留为可选覆盖。详见[环境输入](tool/README.md#环境输入)。
 
 ```sh
 git clone https://github.com/mbda9091/dsh-plugin.git
@@ -41,7 +41,7 @@ sh tool/init.sh
 
 ## 安装插件
 
-先准备[测试浏览器](docs/configuration-v2.md)、与仓库版本一致的外部普通 Node 版 DSH 和已有 Web profile。将 `notify-web` 换成插件 ID，`my-web` 换成实际 profile 名称：
+先准备[测试浏览器](tool/README.md#测试浏览器)、与仓库版本一致的外部普通 Node 版 DSH 和已有 Web profile。将 `notify-web` 换成插件 ID，`my-web` 换成实际 profile 名称：
 
 ```sh
 node tool/dev.mjs test real notify-web
@@ -51,7 +51,7 @@ node tool/install.mjs notify-web --profile my-web
 node tool/install.mjs status --profile my-web
 ```
 
-预览和实装都要求当前包最近登记的真实验证通过，不代跑测试、不构建或打包。预览不写目标或归档。实装从仓外归档安装同一份包，保留已有配置，不启动日常 DSH。批量安装和配置加载见[指定 profile 安装](docs/profile-install.md)。
+预览和实装都要求当前包最近登记的真实验证通过，不代跑测试、不构建或打包。预览不写目标或归档。实装从仓外归档安装同一份包，保留已有配置，不启动日常 DSH。批量安装和配置加载见[指定 profile 安装](tool/README.md#正式安装与状态查询)。
 
 通过宿主 Plugins 页面安装本地目录时，先构建对应插件并填写目录绝对路径；这种方式不归档安装包，也不补全默认配置。替换已加载的 Host 代码或安装包后按宿主提示重启；更新 Client 代码后刷新页面。
 
@@ -76,7 +76,7 @@ node tool/dev.mjs dev-web reset
 
 开发只使用 workspace 锁定的普通 Node DSH。缺依赖时先冻结安装，不接受 `--dsh-cli` 或日常环境变量重定向。`dev-web` 默认使用随机空闲端口，可用 `--port 0` 选择空闲端口；重复启动或端口占用会报错。
 
-日常启动入口已移除；安装及配置加载见 [指定 profile 安装](docs/profile-install.md)。开发仍使用 `dev-web`，测试仍使用独立临时 home/profile。
+日常启动入口已移除；安装及配置加载见 [指定 profile 安装](tool/README.md#正式安装与状态查询)。开发仍使用 `dev-web`，测试仍使用独立临时 home/profile。
 
 浏览器通知需要允许站点通知权限，并保持标签页打开。完整参数、配置层序和 Windows 排障见 [Web 配置与启动说明](profiles/web/README.md)。
 
@@ -106,11 +106,40 @@ node tool/dev.mjs test all              # 全仓检查，含插件协作
 
 本地和 CI 共用 `node tool/dev.mjs ci --base SHA` 按变更验证；追加 `--plan` 可预览范围和浏览器需求。真实测试使用一次性环境，不占用开发或日常 profile。报告、失败现场和清理见[测试指南](test/README.md)。
 
+## 安全扫描
+
+初始化先检查工具版本，再执行 `pnpm install --frozen-lockfile`，最后注册并核对两个本地钩子。提交前安全扫描失败阻断提交；推送前只尝试清理过期现场，失败告警。注册失败恢复原钩子配置，修复原因后重跑初始化。单独运行 `pnpm install` 不会注册或修复钩子。
+
+已有克隆升级后，请在首次推送前重跑 `sh tool/init.sh`。初始化会将仓库原有的 `scripts/git-hooks.mjs pre-push` 注册迁移到 `tool/git-hooks.mjs pre-push`，不覆盖自定义命令。旧入口已删除，未迁移时推送不会执行清理。
+
+GitHub Actions 在初始化前准备 uv 并检查、按需升级 Git。无 Git 元数据源码副本的冻结安装只验证依赖隔离，不代表钩子验收。
+
+安装脚本会按锁文件准备 Python 3.13、Semgrep 和 Presidio，并校验固定版本 Gitleaks 的下载摘要。首次安装可能需要联网，重复执行脚本会校验并复用本地工具。工具及本机安装记录保存在 `.security/.venv/`、`.security/bin/` 和 `.security/install-manifest.json`，不入库。
+
+安装脚本在仓库本地 Git 配置中注册 `hook.repo-security.command = ./.security/hooks/pre-commit`、`hook.repo-security.event = pre-commit`。提交时自动扫描本次暂存变更，发现问题或安装未就绪时阻止提交。不创建 `.git/hooks/pre-commit` 分发器或 `pre-commit.d/10-security` 链接。
+
+需要单独修复扫描环境时，也可以直接运行 `.security/setup.sh`；此入口不更新仓库中的安装代码。需要更新或重装标准文件时，可选用全局 `repo-security setup .`；完整诊断可选用 `repo-security doctor .`。
+
+手动扫描命令：
+
+```sh
+# 本次暂存变更
+.security/run staged
+
+# 当前提交
+.security/run head
+
+# 所有本地引用可达的提交历史
+.security/run history
+```
+
+Gitleaks 检查密钥，Semgrep 使用本地规则检查代码，Presidio 检查个人信息。规则分别位于 `.security/gitleaks.toml`、`.security/semgrep.yml` 和 `.security/policy.json`。仓库原有自定义规则由安装记录保留；推送前不自动扫描安全问题，完整历史检查需手动执行。
+
 ## 文档
 
 - [插件目录与适用场景](CATALOG.md)
-- [DSH 的 bundle、patch 与 profile](docs/dsh-concepts.md)
-- [插件场景声明与运行时守卫](docs/plugin-targets.md)
+- [DSH 的 bundle、patch 与 profile](plugins/README.md#宿主机制)
+- [插件场景声明与运行时守卫](plugins/README.md#适用场景)
 - [通知机制与设计记录](docs/archive/notification-host-design.md)
 - [仓库开发约定](AGENTS.md)
 

@@ -12,7 +12,7 @@
 > 当前结论：已实现 `codex-login` 0.1.0，首版仅支持 Linux Web，复用原生 Codex 订阅授权，不修改 DSH 内部实现。类型、L1–L3、隔离 L4/L5 及授权契约检查通过；用户已确认开发预览登录正常，现已仅将本插件安装到日常 `mbda9091-lab`，未迁移开发授权或启动／重启日常 DSH。真实推理、自然刷新及其他未覆盖边界仍待验收。取消和本地退出沿用宿主能力，极端竞争按用户决定暂缓。实现与交付记录见 §9.5、§9.6，整体保持未完成。
 > 调研代码基线：`63206f698c646e7f0672f896a06253acce3ed864`；编写前工作区干净。宿主声明为 DSH `0.2.2-rc.5`，本机解析出的 pi-ai 为 `1.4.0`。
 > 验收基线：自动化运行于 `ae45edab99c757550591b42d6f14daf03b34831b` 加本轮实现工作区，代码现已提交为 `35c4086868b68733a99b675016f06a72789bc3c5`；逐批证据见 §9.5–§9.7。用户确认预览登录正常，真实推理和刷新仍缺在线证据，不以提交或自动化通过替代完整验收。
-> 关联文档：[项目约定](../AGENTS.md)、[方案模板](plan-template.md)、[插件概念](dsh-concepts.md)、[指定 profile 安装](profile-install.md)、[测试方案](testing-plan.md)、[已有 OpenAI API 接入记录](archive/openai-api-plan.md)。
+> 关联文档：[项目约定](../AGENTS.md)、[插件概念](../plugins/README.md#宿主机制)、[指定 profile 安装](../tool/README.md#正式安装与状态查询)、[测试方案](archive/testing-plan.md)、[已有 OpenAI API 接入记录](archive/openai-api-plan.md)。
 
 ## 1. 结论摘要
 
@@ -186,7 +186,7 @@ attemptId、promptId 均为不可预测句柄。所有写请求携带 epoch；be
 - 开发用受管 `.local/dsh-dev/home`，测试用新建 `.tmp` home/profile；测试不得复制日常 home 的授权或会话。
 - 冻结依赖保持不变，不因旧显示名自动升级 pi-ai 或 DSH。运行时缺 flow／接口则提示不兼容，不改内部代码绕过。
 - 实现完成后才运行 `node scripts/dev.mjs build --check`、`build`、`test`、`pack`、`l4`、`l5` 及固定包验证；新增插件能力要接入 L4/L5 实际交互检查，不能只验证已有插件。
-- 开发安装仍用 `dev-install`；外部安装以 [profile 安装指南](profile-install.md) 为准，目标 profile 显式指定，使用 `--only @mbda9091/codex-login`。本包已实现，该命令已用于 §9.6 的日常安装。
+- 开发安装仍用 `dev-install`；外部安装以 [profile 安装指南](../tool/README.md#正式安装与状态查询) 为准，目标 profile 显式指定，使用 `--only @mbda9091/codex-login`。本包已实现，该命令已用于 §9.6 的日常安装。
 - Host 代码更新需要重启时交由用户处理；不自动启动、停止或重启日常 DSH。
 - 回退通过正常插件管理器停用／移除本插件；不手工改 profile 的 `package.json`，不在 profile 内运行 pnpm，不自动删除模型路由或凭证。
 

@@ -7,7 +7,7 @@
 > 当前源码核对及真实沙箱验证基线：`a88d7ac5e8ecc288ab22242592feca00df2d2a1b`（仅本文有未提交修改）。已有 macOS 完整 CI 基线：`4049f6fa5e57802c64ff0b6fd5cee9bfa99d42a9`，相关代码树一致。本次新增 workspace-write 沙箱实测：基础回归与 L4 通过；外部安装完成磁盘交付，但 pnpm store 回退警告导致退出 1 / needs-attention，不能记为完整通过。见 §8.3、§9.10。
 > 当前结论：外部仅使用 `node scripts/install.mjs install|status --profile NAME`；安装负责匹配产物、必要时构建打包、安装和默认配置，不自动启动宿主或执行功能验收。内部开发测试使用 `dev.mjs`。`stable-install`、命名目标和本机配置前置已在后续明确取消。
 > 阅读边界：§1–§4 描述当前有效行为；§5 保留原阶段并补当前对账，§6 保留决定演进，§8.1 与 §9.1–§9.8 保留历史验收。原始调研基线 `10e42df0ac08360cc6d31177795d40dd33b30639` 不作为当前实现验收基线。
-> 关联文档：[模板](plan-template.md)、[配置协议](configuration-v2.md)、[开发环境方案](development-environment-plan.md)、[入口分离轮次](development-delivery-separation-plan.md)、[插件概念](dsh-concepts.md)、[平台声明](plugin-targets.md)。
+> 关联文档：[配置协议](../tool/README.md#环境输入)、[开发环境方案](development-environment-plan.md)、[入口分离轮次](development-delivery-separation-plan.md)、[插件概念](../plugins/README.md#宿主机制)、[平台声明](../plugins/README.md#适用场景)。
 
 ## 1. 结论摘要
 
@@ -59,7 +59,7 @@
 | `dev-web` / `dev-install` | 独立开发 home、归属标记、开发 link、HMR | 应完整保留，不能因名称含 web 被误删 | `commands/web.ts`、`commands/install.ts`、`core/development.ts` |
 | `pack` / `stable-install` | 固定 tarball 批次、哈希、目标筛选、逐包报告及安装校验 | 可复用安装底层，但当前没有默认配置补入功能 | `commands/pack.ts`、`commands/install-artifacts.ts` |
 | bundle patch | 注册插件行，部分包含默认 config | 不能直接复制为 profile patch，否则可能重复 insert | 各插件 `cordis.patch.yml` |
-| 用户 patch | profile patch 晚于 bundle，单行 config 整体替换 | 直接覆盖或字段补齐可能改变既有语义 | `docs/dsh-concepts.md`、DSH 当前实现 |
+| 用户 patch | profile patch 晚于 bundle，单行 config 整体替换 | 直接覆盖或字段补齐可能改变既有语义 | [宿主机制](../plugins/README.md#宿主机制)、DSH 当前实现 |
 | 测试与 CI | 既有 L1–L5、环境测试、固定产物测试 | 删除日常功能时需要调整专属用例，其他覆盖不得一起移除 | `commands/ci.ts`、`test/src/common/environment/` |
 
 - 已有可复用能力：平台过滤、普通 Node/DSH 解析、目标身份检查、系统 pnpm 配置、tarball 内容校验和安装报告。
@@ -397,7 +397,7 @@ D1–D9 为原轮次决定；D10/D11 记录已包含的后续调整，冲突处�
 - 在任务目录下独立临时 clean-home 做真实直接安装及重复安装，均成功；重复输出 reuse-tarball。手改配置为 false 后再次安装，根 patch 和命名空间 patch 的哈希均不变，显式 --patch 的 dump-config 确认生效。没有修改用户日常 profile。
 - real 全套已结束：11 通过、4 失败。ART-04-real / ART-06 因首轮未提供测试浏览器路径失败，补充 Chrome 路径后两项均通过。TGT-04 / TGT-05-real 仍超时；未确认根因，不通过放宽超时掩盖。TGT-06-real 的部分失败交付与 TOOL-04 冷启动冻结安装通过。
 - 证据：fast .tmp/environment-tests/run-PgwClU/report.json；real 首轮 run-21sl5z/report.json、浏览器重试 run-fvfd12/report.json（同一 environment-tests 目录）；L4 .tmp/l4/run-K7nsCF/report.json；L5 .tmp/l5/run-hfSVYe/report.json；直接安装 dist/consumption/run-4LA0dg/report.json 和 run-JAmpXz/report.json。这些生成目录可清理，关键结果另存任务根目录验收记录。
-- Windows Web 缺少当前实机环境，未执行；不将 macOS 结果视作 Windows 通过。使用步骤见 [指定 profile 安装](profile-install.md)。
+- Windows Web 缺少当前实机环境，未执行；不将 macOS 结果视作 Windows 通过。使用步骤见 [指定 profile 安装](../tool/README.md#正式安装与状态查询)。
 
 ### 9.6 超时用例定向重跑（2026-11-06）
 

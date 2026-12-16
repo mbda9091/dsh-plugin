@@ -6,11 +6,11 @@
 > 更新日期：2026-11-26（Asia/Shanghai）。
 > 完成日期：2026-11-26（Asia/Shanghai）。
 > 实现 commit：M1 为 `911d6de6410f927ab86a7e486405deef34166071`，文档对账为 `9e45130`；M2/M3 交付实现为 `d19adc399f906d71da14ed75d1425a4bb18a845d`；v0.6 为 `ba0388986a4d8322b98469cf6601c30604b4588c`，证据与提交对账见第 9.13、9.14 节。
-> 归档：未归档。
+> 归档：2026-12-17 已归档。以下为当轮记录，现行清理规则见[测试指南](../../test/README.md)。
 > 当前结论：已接入原生 pre-push，普通 git push 无需专用入口；推送前尝试清理，失败/dry-run 也可能已清理。推送不重编译，使用已准备的输出；注册不覆盖其他 hook。v0.5 完整 CI 与产物证据保留，v0.6 验证结果见第 9.13 节。
 > 调研基线：M1 原始基线为 `63206f698c646e7f0672f896a06253acce3ed864`；M2 文档基线为 `9e45130`。已有 Codex 登录方案及导航改动保留。
 > 验收基线：M1 为 `911d6de6410f927ab86a7e486405deef34166071`，证据见第 9.5、9.6 节；M2 的 S1–S5、M3 的 S6 本地通过并与 `d19adc3` 源码对账，详见第 9.11、9.12 节。v0.6 基线与结果见第 9.13 节，不将 v0.5 的 push 包装器验收当作 hook 验收。
-> 关联文档：[环境输入](configuration-v2.md)、[测试方案](testing-plan.md)、[开发交付分离轮次](development-delivery-separation-plan.md)。
+> 关联文档：[环境输入](../../tool/README.md#环境输入)、[测试方案](testing-plan.md)、[开发交付分离轮次](../development-delivery-separation-plan.md)。
 
 ## 1. 结论摘要
 

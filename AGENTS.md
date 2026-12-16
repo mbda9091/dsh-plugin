@@ -10,7 +10,7 @@
 4. **收尾**：按 §7.4 回收本次创建的临时资源，核对最终差异，说明验证范围、未覆盖项和保留现场。**不要在仓库父目录创建测试副本。**
 5. **默认止于验证**：只有用户明确要求安装，才按 §7.5 操作指定的外部目标。日常启动及旧 `@local` 包由用户自行管理。
 
-查阅：[工具指南](tool/README.md) · [测试指南](test/README.md) · [环境输入](docs/configuration-v2.md) · [宿主概念](docs/dsh-concepts.md) · [指定 profile 安装](docs/profile-install.md)。
+查阅：[工具指南](tool/README.md) · [测试指南](test/README.md) · [环境输入](tool/README.md#环境输入) · [宿主概念](plugins/README.md#宿主机制) · [指定 profile 安装](tool/README.md#正式安装与状态查询)。
 
 ## 1. 仓库定位
 
@@ -35,7 +35,7 @@
 
 本机可能同时存在普通 Node 和 Electron 版 `dsh`。**Web 必须用普通 Node 版**。开发 Web 与 真实验证 只取 workspace 精确声明的开发 DSH；依赖缺失时停止并提示冻结安装。外部安装 `--dsh-cli` / `--home` 可覆盖环境解析值；只要求 --profile，固定 Web；`DSH_CLI` 不覆盖选择。Web、安装及 真实验证 都用临时 PATH shim 保证 DSH 内部 pnpm 使用选定脚本与当前 Node。
 
-日常启动入口已移除；安装及配置加载见 [指定 profile 安装](docs/profile-install.md)。开发仍使用 `dev-web`，测试仍使用独立临时 home/profile。
+日常启动入口已移除；安装及配置加载见 [指定 profile 安装](tool/README.md#正式安装与状态查询)。开发仍使用 `dev-web`，测试仍使用独立临时 home/profile。
 
 先准备普通 Node 26.15.0、`packageManager` 指定的 pnpm 11.28.5、Git ≥ 2.54.0 和 uv ≥ 0.13.0，再运行 `sh tool/init.sh`。编译器、pnpm 和开发 DSH 的 Node 入口统一使用 `process.execPath`；pnpm 脚本必须属于对应版本包的 `bin/pnpm.cjs`，不自动下载或扫描私有 runtime。需要 pnpm 的命令自动发现 npm/Corepack 安装；Corepack 通过离线 exec 返回实际入口，无需手填绝对路径。`--pnpm-script` 或 `DSH_PNPM` 仅作可选覆盖。以下命令假定 Node 在 PATH 中；否则使用已安装 Node 的绝对路径调用 dev.mjs/install.mjs，不能依赖已移除的 `.ps1` 或 `DSH_NODE` 自动定位：
 
@@ -73,7 +73,7 @@ dsh-plugin/
 │   ├── integration/                 # 同一实例内的跨插件协作
 │   ├── tool/                        # 按流程测试仓库工具本身
 │   └── fixtures/                    # 共用测试素材
-└── docs/                            # 使用指南与方案；docs/archive 为文档归档
+└── docs/                            # 方案与迭代记录；docs/archive 为文档归档
 ```
 
 
@@ -99,9 +99,9 @@ dsh-plugin/
 
 **禁用：用 configuration-only bundle 承载 profile 配置。**
 
-原因：dsh 的 patch 层序是 **bundle 层 → profile 层 → home 层 → `--patch`**，profile 的 `cordis.patch.yml` **永远晚于所有 bundle**。所以 bundle 里的同 id 配置只有两种结局：被 profile 静默覆盖而失效；或者为了生效而清空 profile，让本机失去覆盖手段。详见 [docs/dsh-concepts.md](docs/dsh-concepts.md) §2.1 与 §4.4。
+原因：dsh 的 patch 层序是 **bundle 层 → profile 层 → home 层 → `--patch`**，profile 的 `cordis.patch.yml` **永远晚于所有 bundle**。所以 bundle 里的同 id 配置只有两种结局：被 profile 静默覆盖而失效；或者为了生效而清空 profile，让本机失去覆盖手段。详见 [宿主机制](plugins/README.md#宿主机制)。
 
-本机配置使用用户授权的 profile patch 或显式 `--patch`，改动前备份为同目录 `.bak`。本仓库安装器只生成或补全 `<profile>/mbda9091/cordis.patch.yml`，不会重写 profile 根 patch，也不会自动加载该子目录；由用户在启动时显式引用。默认行来自各插件的 `profile.defaults.patch.yml`，已有配置（含禁用状态）保留。纯配置 bundle 只允许用于 `insert` 新行（如接 MCP）等不与 profile 冲突的场景，详见 [指定 profile 安装](docs/profile-install.md)。
+本机配置使用用户授权的 profile patch 或显式 `--patch`，改动前备份为同目录 `.bak`。本仓库安装器只生成或补全 `<profile>/mbda9091/cordis.patch.yml`，不会重写 profile 根 patch，也不会自动加载该子目录；由用户在启动时显式引用。默认行来自各插件的 `profile.defaults.patch.yml`，已有配置（含禁用状态）保留。纯配置 bundle 只允许用于 `insert` 新行（如接 MCP）等不与 profile 冲突的场景，详见 [指定 profile 安装](tool/README.md#正式安装与状态查询)。
 
 ### 4.1 适用场景（必填）
 
@@ -122,7 +122,7 @@ dsh-plugin/
 - `linux` 已启用；`headless` 仍为保留值，当前 `node tool/dev.mjs check-targets` 不接受。
 - 一个 bundle 只承载一个场景 envelope；混合就拆包。
 - 声明由 `node tool/dev.mjs check-targets` 校验，`build` 会调用；`CATALOG.md` 由 `node tool/dev.mjs catalog` 生成，不要手改。
-- 安装过滤与运行时守卫都以 `dsh.targets` 为目标声明，不得另写一份平台支持清单。语义见 [docs/plugin-targets.md](docs/plugin-targets.md)。
+- 安装过滤与运行时守卫都以 `dsh.targets` 为目标声明，不得另写一份平台支持清单。语义见 [适用场景](plugins/README.md#适用场景)。
 
 ## 5. 文件模板
 
@@ -390,10 +390,10 @@ node tool/install.mjs notify-web --profile my-web
 
 ## 9. Git 约定
 
-- 安全扫描使用 my-py-utils 提供并入库的脚本。`sh tool/init.sh` 在冻结安装后调用 `.security/setup.sh`，安装工具并通过 Git 原生 `hook.repo-security` 注册 `pre-commit`，无需全局 `repo-security`。扫描异常、违规或工具未就绪均阻断提交。初始化失败修复后重跑；普通 `pnpm install` 不配置钩子。见[安全扫描说明](docs/repo-security.md)。
+- 安全扫描使用 my-py-utils 提供并入库的脚本。`sh tool/init.sh` 在冻结安装后调用 `.security/setup.sh`，安装工具并通过 Git 原生 `hook.repo-security` 注册 `pre-commit`，无需全局 `repo-security`。扫描异常、违规或工具未就绪均阻断提交。初始化失败修复后重跑；普通 `pnpm install` 不配置钩子。见[安全扫描说明](README.md#安全扫描)。
 
 
-- 当前输入规则见 [环境输入](docs/configuration-v2.md)。开发与安装分别读取必要参数，不读取旧 JSON/迁移状态，也不创建旧式本机目标配置；外部安装补全插件默认配置的行为见 §4。只有安装读取 DSH_HOME 并要求 --profile；内部始终使用受管数据目录。pnpm/测试浏览器允许明确列出的环境覆盖。旧配置和备份不删除，不提交机器路径或凭据。Node 由调用方选择，DSH_NODE 不参与启动。
+- 当前输入规则见 [环境输入](tool/README.md#环境输入)。开发与安装分别读取必要参数，不读取旧 JSON/迁移状态，也不创建旧式本机目标配置；外部安装补全插件默认配置的行为见 §4。只有安装读取 DSH_HOME 并要求 --profile；内部始终使用受管数据目录。pnpm/测试浏览器允许明确列出的环境覆盖。旧配置和备份不删除，不提交机器路径或凭据。Node 由调用方选择，DSH_NODE 不参与启动。
 
 - 主分支 `main`，提交保持可读历史。
 - 提交信息：`feat(<plugin>): ...`、`fix(<plugin>): ...`、`docs: ...`、`chore: ...`；一个插件的完整改动尽量放在一个提交里。
@@ -445,8 +445,7 @@ node tool/install.mjs notify-web --profile my-web
 
 ## 12. 方案与迭代文档
 
-- 新增方案和迭代记录遵循 [方案与迭代记录模板](docs/plan-template.md)：结论摘要 → 范围 → 现状 → 具体方案 → 里程碑 → 决策记录 → 风险与开放问题 → 验收状态 → 实施结果与修正 → 当前未完成事项与下一步。按规模简写，具体方案可拆成多个专题章节。
-- 同一轮次内的实施与修正回写原方案；新的建设、调整或删除另建完整轮次文档，链接只供追溯。每份文档独立记录使命、范围、实现 commit、验收基线和当轮结果，不依赖后续文档补全。避免仅为套模板重排历史章节或破坏链接。
+- 同一轮次内的实施与修正回写原方案；新的建设、调整或删除另建完整轮次文档，链接只供追溯。每份文档独立记录使命、范围、实现 commit、验收基线和当轮结果，不依赖后续文档补全。保留历史章节和链接。
 - 前部方案与状态在本文轮次内保持一致；历史完成不因后续功能调整或删除而撤销。核验当前代码先查目标分支已包含的后续 commit，排除主动变更后才能判定缺损，不据旧方案自动恢复功能。事实更正注明依据与日期。
 - 用户明确废弃时标记“已废弃”，记录日期、原因与决定来源，保留原完成范围；剩余事项关闭为“不再实施”，不记为验收通过。已废弃方案可归档，不自动卸载用户环境或删除数据。
 - 分开记录已决定、已实现和已验收。完成结论须关联版本、环境、日期与证据，明确未执行、失败、受阻、跳过及覆盖边界，不能用历史或局部通过代替当前完整验收。

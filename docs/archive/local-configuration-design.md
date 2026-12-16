@@ -12,11 +12,11 @@
 > 决定来源：2026-11-07 本次会话，用户要求按已讨论的分离思路编写方案，并将旧文档标记废弃、说明原因。
 > 代码删除 commit：不适用，本次只更新文档，不移除已有代码或用户数据。历史实现与验收继续保留；新的独立调整轮次见[开发测试与交付分离方案](../development-delivery-separation-plan.md)，该链接不改变本轮完成事实。
 
-> 2026-12-10 后续清理：提交 `08ba3b8037eab20d3d322a62030d92624d77aedd`（已推送）已移除旧配置初始化、迁移和命名目标实现及 schema/example，用户配置、备份和旧事务现场不删除。下方相关历史源码链接固定到清理前提交；本档案的原轮次结果不变，不据此恢复旧业务。当轮结果见[清理记录](../legacy-configuration-cleanup.md)，现行处理见[环境协议](../configuration-v2.md#旧配置)。
+> 2026-12-10 后续清理：提交 `08ba3b8037eab20d3d322a62030d92624d77aedd`（已推送）已移除旧配置初始化、迁移和命名目标实现及 schema/example，用户配置、备份和旧事务现场不删除。下方相关历史源码链接固定到清理前提交；本档案的原轮次结果不变，不据此恢复旧业务。当轮结果见[清理记录](../legacy-configuration-cleanup.md)，现行处理见[环境协议](../../tool/README.md#旧配置)。
 
 ## 0. 实现对账与废弃记录（2026-11-06 对账，2026-11-07 关闭待办）
 
-本次按模板补齐状态、范围、实现提交、验收和遗留，不重排旧章节及锚点。§1–12 保留第一、二阶段的设计与实施历史，**其中 v1 字段、旧 `web` 命令、个人 patch 配对初始化及环境覆盖规则不能作为当前使用说明**。§14 保留第三阶段设计，当前可复用部分与未实现部分以下表为准。当前操作协议见 [配置 v2](../configuration-v2.md)，安装见 [指定 profile 安装](../profile-install.md)。
+本次按模板补齐状态、范围、实现提交、验收和遗留，不重排旧章节及锚点。§1–12 保留第一、二阶段的设计与实施历史，**其中 v1 字段、旧 `web` 命令、个人 patch 配对初始化及环境覆盖规则不能作为当前使用说明**。§14 保留第三阶段设计，当前可复用部分与未实现部分以下表为准。当前操作协议见 [配置 v2](../../tool/README.md#环境输入)，安装见 [指定 profile 安装](../../tool/README.md#正式安装与状态查询)。
 
 ### 0.1 已做、未做与有意调整
 
@@ -449,16 +449,16 @@ CI 的顺序为：安装工具链 → 安装 workspace 依赖 → `config init -
 ### 第二阶段远端验收补充（2026-10-30）
 
 - 基线提交：`d9f2a1253150a147ecd11d533fb333cc3f2cd2f0`；[GitHub Actions run 41061844806](https://github.com/mbda9091/dsh-plugin/actions/runs/41061844806)，`windows-latest`、`macos-latest` 均为 `success`，整体于 21:28:15（Asia/Shanghai）完成。
-- 两个平台均完成冻结 lockfile 安装、runner 内 `config init`、Chromium 安装，以及同一 `ci --keep` 入口的类型检查、L1–L3、真实 L4 和 L5。详细修复与边界见 [测试方案 §19.7](../testing-plan.md#197-远端-ci-验收2026-10-30)。
+- 两个平台均完成冻结 lockfile 安装、runner 内 `config init`、Chromium 安装，以及同一 `ci --keep` 入口的类型检查、L1–L3、真实 L4 和 L5。详细修复与边界见 [测试方案 §19.7](testing-plan.md#197-远端-ci-验收2026-10-30)。
 - 这确认了 macOS runner 上的配置初始化、普通 Node 版 DSH Web 与浏览器自动化；不代表 macOS 日常 `start.ps1` / 系统默认浏览器启动或原生通知人工验收，也不替代 Windows 本地同一 profile 的 link → tarball → link 切换记录。
 - 第一、二阶段及远端 CI 验收完成；第三阶段具体设计见 §14，显式 repair、格式/模板版本迁移及其验收仍待实现。
 
 ## 13. 相关文件
 
 - [仓库工作约定](../../AGENTS.md)
-- [DSH 概念与配置层序](../dsh-concepts.md)
+- [DSH 概念与配置层序](../../plugins/README.md#宿主机制)
 - [当前 Web 启动与配置说明](../../profiles/web/README.md)
-- [测试与 Web L5 方案](../testing-plan.md)
+- [测试与 Web L5 方案](testing-plan.md)
 - [插件开发环境统一与隔离规划](../development-environment-plan.md)
 
 ## 14. 第三阶段具体设计：修复与格式升级
@@ -674,7 +674,7 @@ HMR 采用**整个 root 列表归属**，不猜测其中某一项是否仍可管
 
 ### 14.10 PowerShell 兼容层移除计划
 
-本计划已完成代码迁移：仓库 11 个 `.ps1` 入口与兼容专属测试已删除，帮助、报错、文档、package scripts 和本机已知 `dshweb` 调用已改为 Node CLI。Windows 默认浏览器通过系统 URL handler 打开，不再启动 PowerShell。当前验证范围与证据见[测试方案 §7.5](../testing-plan.md#75-p0-脚本收尾2026-10-30)。以下保留退场步骤与验收要求；后续环境统一和 repair/migrate 不在此次实现范围内。
+本计划已完成代码迁移：仓库 11 个 `.ps1` 入口与兼容专属测试已删除，帮助、报错、文档、package scripts 和本机已知 `dshweb` 调用已改为 Node CLI。Windows 默认浏览器通过系统 URL handler 打开，不再启动 PowerShell。当前验证范围与证据见[测试方案 §7.5](testing-plan.md#75-p0-脚本收尾2026-10-30)。以下保留退场步骤与验收要求；后续环境统一和 repair/migrate 不在此次实现范围内。
 
 1. **冻结兼容层并迁移调用方**：盘点 `scripts/*.ps1`、`profiles/web/start.ps1` 的文档、测试、package scripts、CI 及已知本地启动调用；逐个映射到现有 Node CLI 子命令。新增功能只进入 TS；更新 AGENTS.md、使用说明和报错指引，以 Node CLI 为默认。历史验收记录保留原命令并标明历史性质。
 2. **验证完全独立的 Node 路径**：Node 已在 PATH 和以绝对路径调用两种方式均覆盖；从其他工作目录、含空格/中文路径启动仍定位正确仓库。Windows/macOS 验证初始化、检查、构建、打包、安装/状态、测试及 Web 启停；已实现的 repair/migrate 同样走 Node。业务测试不得间接启动 `.ps1`；过渡期只保留独立的兼容参数/退出码测试。

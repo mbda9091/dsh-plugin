@@ -9,7 +9,7 @@
 > 宿主基线：DSH `0.2.2-rc.5`；workspace 的 pi-ai 为 `1.4.0`，当前运行安装的 pi-ai 为 `1.6.1`，两者不混用验收结论。
 > Codex 参考基线：官方提交 `57a86aa4a619b4df16421777106c529f88d16776`；未核查用户本机 Codex CLI 版本。
 > 验收基线：尚未建立；本次未调用真实模型接口、安装插件或修改 profile。
-> 关联文档：[仓库约定](<../AGENTS.md>)、[订阅登录方案](<codex-subscription-login-plan.md>)、[额度展示方案](<codex-quota-display-plan.md>)、[测试方案](<testing-plan.md>)。
+> 关联文档：[仓库约定](<../AGENTS.md>)、[订阅登录方案](<codex-subscription-login-plan.md>)、[额度展示方案](<codex-quota-display-plan.md>)、[测试方案](<archive/testing-plan.md>)。
 
 ## 1. 结论摘要
 
