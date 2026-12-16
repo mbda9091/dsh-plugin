@@ -1,17 +1,28 @@
 # 文档导航与迭代顺序
 
-本次扫描日期为 2026-11-07，对照提交 `981f1ba58d722c43dabc28298f096afe305e506c`。每份方案独立记录其使命与当轮结果；导航只说明版本顺序，不充当验收证据，也不设置接替关系。日期或文件排列不能代替 Git 祖先关系。已完成工作后来被调整或删除，不撤销原完成。
+日常操作以使用指南为准。各轮方案记录当时的实现和验收边界，不作为当前命令参考。首次文档盘点基线为 2026-11-07 的 `981f1ba58d722c43dabc28298f096afe305e506c`，后续变更按各轮提交追溯。
 
 ## 当前使用与约定
 
-- [初始化与安全扫描](repo-security.md)、[环境输入](configuration-v2.md)、[开发 Web](../profiles/web/README.md)、[测试指南](../test/README.md)、[指定 profile 安装](profile-install.md)：操作指南，按当前实现维护。
+- [工具指南](../tool/README.md)：从仓库根目录运行 `node tool/dev.mjs` 开发和验证；仅在明确要求安装时使用 `node tool/install.mjs` 向指定的外部 Web profile 交付已验收的正式包。
+- [初始化与安全扫描](repo-security.md)、[环境输入](configuration-v2.md)、[开发 Web](../profiles/web/README.md)、[测试指南](../test/README.md)、[指定 profile 安装](profile-install.md)。
 - [插件概念](dsh-concepts.md)、[适用场景](plugin-targets.md)：机制与约定；文中注明的旧宿主版本是原调研基线，未因此宣称新版本全部重新核验。
 - [方案模板](plan-template.md)、[归档索引](archive/README.md)：按轮次填写与归档，保留真实 commit 和证据边界。
 - 各插件与共享包 README：用途、配置、安装及限制；生成的 [CATALOG](../CATALOG.md) 不手工修改。
 
 ## 建设与维护主线
 
-实施中：[工程工具与测试用例分离](tool-and-test-layout-plan.md)（当前命令仍见上方使用指南）。
+### 工程重构三轮记录
+
+| 轮次 | 主要变化 | 实施与验收状态 |
+|---|---|---|
+| [第一轮：研发流程轻量化](archive/scripts-refactoring-plan.md) | 单插件研发与安装、Wireit 增量执行、CI 去重 | 2026-12-15 已归档。macOS、Ubuntu Web 通过，范围见[当轮验收记录](archive/scripts-refactoring-plan.md#wireit-close) |
+| [第二轮：工程维护轻量化](engineering-maintainability-plan.md) | 按变更选择验证范围，正式安装与开发验证分离 | 四批已实施（第四批 `c92a494`）。Linux 结果见 §6，macOS 待验收 |
+| [第三轮：工程工具与测试用例分离](tool-and-test-layout-plan.md) | 工程入口和执行器归入 `tool/`，按被测对象组织 `test/` | M1–M4 已实施（M4 `f33b483`）。Linux 全仓与差异验证各 79/79，macOS 和远程 CI 未实跑 |
+
+第三轮之后，`ee65441` 移除了旧 `scripts/` 转发入口。旧检出升级后，首次推送前重跑 `sh tool/init.sh`，将推送前钩子迁移到 `tool/git-hooks.mjs`。详见[钩子迁移说明](repo-security.md)。
+
+### 其他基础设施记录
 
 | 文档 | 本文使命与主分支落点 | 当轮结果/边界 |
 |---|---|---|
@@ -37,9 +48,6 @@
 本次扫描只核对文档、Git 和相关源码入口；不产生新的功能验收通过结论。尚未核实的历史基线、原始报告以及当前外部归档专项覆盖各自记录，不能互相替代，也不因此重开已完成轮次。已将三份明确废弃的方案及当轮已完成的日常独立运行方案移入 archive，原路径保留跳转；Web 通知、OpenAI API Key 接入也已按用户确认的完成结果归档；其他文档仍在原位置。
 
 ## 当前独立调整
-
-- [第一轮：研发流程轻量化](archive/scripts-refactoring-plan.md)：2026-12-15 已完成并归档。单插件研发与安装、Wireit 增量执行、CI 去重；§9–10 记录 A1–A8 与双平台验收。
-- [第二轮：工程维护轻量化](engineering-maintainability-plan.md)：实施中，分批迁移初始化、插件级验证和独立安装。公开测试入口在第四批统一切换。
 
 - [已下线配置系统清理](<legacy-configuration-cleanup.md>)：2026-12-10 已完成，清理实现 `08ba3b8` 已推送；旧初始化、迁移、命名目标管理及静态 schema/example 已删除，现用安全检查和用户数据保留。Linux 类型/构建、L1–L3（509 通过、1 项平台跳过）、fast 28 项、真实 L4 11 步及独立审查通过；完整 CI/L5/L6 未执行。
 
