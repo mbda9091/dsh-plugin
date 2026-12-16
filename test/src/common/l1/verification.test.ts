@@ -6,6 +6,20 @@ import { pass } from '../harness/artifacts.js'
 const owner = 'codex-login'
 const scope: Scope = { all: false, repo: [], unit: [owner], real: [owner] }
 
+it('keeps public environment checks distinct from the plugin verification session', () => {
+  const selected = { all: false, repo: repoChecks, unit: [], real: [] }
+  const ids = (input: Scope) => plannedChecks(input).map(c => c.id)
+  const publicOnly = ids(selected)
+  assert.deepEqual(publicOnly.filter(id => id.startsWith('environment-')),
+    ['environment-init', 'environment-install', 'environment-test'])
+  assert.ok(!publicOnly.includes('real-start'))
+  const combined = ids({ ...scope, repo: repoChecks })
+  assert.equal(combined.filter(id => id === 'real-start').length, 1)
+  assert.deepEqual(combined.slice(-6), ['verify-artifacts', 'environment-init', 'environment-build',
+    'environment-install', 'environment-test', 'cleanup'])
+  assert.ok(!combined.includes('I1'))
+})
+
 it('V9: only the full run needs same-host integration; neither individual probes nor duplicate outcomes suffice', () => {
   assert.deepEqual(browserSuites(owner).map(s => s.entry.split('/').at(-1)), ['login.mjs', 'quota-entry.mjs'])
   assert.deepEqual(browserSuites('role-agent'), [])
