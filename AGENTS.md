@@ -48,7 +48,7 @@ node scripts/dev.mjs build --check
 
 ```text
 dsh-plugin/
-├── AGENTS.md / README.md / CONTEXT.md / CATALOG.md
+├── AGENTS.md / README.md / CATALOG.md
 ├── package.json / pnpm-workspace.yaml / pnpm-lock.yaml
 ├── plugins/                         # 活跃插件；一个目录一个独立 bundle
 │   ├── common/                      # 私有共享库，非插件；含 notify-core、notify-host
@@ -56,6 +56,7 @@ dsh-plugin/
 │   ├── compaction-count/
 │   ├── notify-web/
 │   └── role-agent/
+│       └── CONTEXT.md               # 角色成长领域术语
 ├── archive-plugins/                 # 停更插件及专属历史测试，不参与 workspace/构建/安装
 │   ├── app-restart/
 │   └── desktop-notify/
