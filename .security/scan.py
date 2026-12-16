@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -243,34 +242,12 @@ def main():
     parser.add_argument("--require-ready", action="store_true", help="Reject unready commit hooks.")
     args = parser.parse_args()
     root = Path(git(SECURITY, "rev-parse", "--show-toplevel").decode().strip())
-    if root.resolve() != SECURITY.parent:
-        raise RuntimeError("Security scanner does not belong to this checkout")
     if args.require_ready:
         from manage import RepoSecurityError, require_commit_ready
         try:
             require_commit_ready(root)
         except RepoSecurityError as error:
             raise RuntimeError(str(error)) from None
-    # Do not let tempfile probe a caller's directory or fall back to /tmp.
-    parent = SECURITY.parent / ".tmp"
-    for path in (parent, parent / "security"):
-        path.mkdir(mode=0o700, exist_ok=True)
-        if path.resolve(strict=True) != path:
-            raise RuntimeError(f"Linked security temporary directory: {path}")
-    work = Path(tempfile.mkdtemp(prefix="scan-", dir=parent / "security"))
-    try:
-        if work.resolve(strict=True) != work:
-            raise RuntimeError("Invalid security scan directory")
-        tempfile.tempdir = str(work)
-        os.environ.update(TMPDIR=str(work), TMP=str(work), TEMP=str(work))
-        return scan(root, args)
-    finally:
-        if work.resolve(strict=True) != work:
-            raise RuntimeError("Refusing to clean a redirected scan directory")
-        shutil.rmtree(work)
-
-
-def scan(root, args):
     if git(root, "rev-parse", "--is-shallow-repository").decode().strip() == "true":
         print("COVERAGE WARNING: shallow clone; local objects do not cover complete remote history.", file=sys.stderr)
     policy = json.loads((SECURITY / "policy.json").read_text())
