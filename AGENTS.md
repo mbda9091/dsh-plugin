@@ -1,13 +1,16 @@
 # AGENTS.md
 
-从仓库根目录运行 `node tool/dev.mjs` 开发测试，`node tool/install.mjs ID --profile NAME` 安装单个插件，`node tool/install.mjs status --profile NAME` 只读查询。无参数显示各自帮助。安装从当前 Node 环境解析外部 DSH，home 为显式参数 / DSH_HOME / ~/.dsh，profile 必填、固定 Web、platform 默认当前系统。安装只接受通过真实验收的正式包，不构建、打包或代跑测试；目标 DSH 精确匹配根声明。日常启动及旧 @local 包由用户自行管理。
+## 开始工作前
 
+从仓库根目录执行命令。`node tool/dev.mjs` 负责开发、构建和验证；`node tool/install.mjs` 负责外部 Web profile 的查询与安装。两个入口均可无参数查看帮助。
 
-本文件是本仓库的工作约定，供在本仓库中工作的 agent 与开发者阅读。**所有自定义 DeepSeek Harness (dsh) 插件都在这里实现，每个活跃插件单独放在 `plugins/<插件 id>/`。**
+1. **确认范围**：先看 `git status -sb` 和现有差异，区分本次任务与用户改动。新检出或升级旧钩子时运行 `sh tool/init.sh`，不需要初始化本机目标配置。
+2. **按职责修改**：插件在 `plugins/<id>/`，工程工具在 `tool/`，用例在 `test/`。影响插件交付内容时，在同一提交升版并检查目录清单（§9.1）。
+3. **按改动验证**：从 §7.3 选择入口。每批改动都要检查结果、修复失败、重跑受影响项；只在授权范围内提交或推送。不要把开发链接、打包成功或历史报告当作本次验收。
+4. **收尾**：按 §7.4 回收本次创建的临时资源，核对最终差异，说明验证范围、未覆盖项和保留现场。**不要在仓库父目录创建测试副本。**
+5. **默认止于验证**：只有用户明确要求安装，才按 §7.5 操作指定的外部目标。日常启动及旧 `@local` 包由用户自行管理。
 
-> 概念与机制（bundle / patch / profile 的定义、安装与配置流程）见 [docs/dsh-concepts.md](docs/dsh-concepts.md)。本文件只讲规则，那份文档解释"为什么"。
-
-> 内部开发/测试使用 workspace DSH 和受管 home，不读取日常目标；安装独立解析用户环境。不再读取 local.json，不要求 config init/target bind；旧配置初始化/迁移、命名目标管理实现及 `config` / `stable-install` package scripts 已移除。字段和命令见[环境输入](docs/configuration-v2.md)和[工具指南](tool/README.md)。固定包验收由真实验证完成。
+查阅：[工具指南](tool/README.md) · [测试指南](test/README.md) · [环境输入](docs/configuration-v2.md) · [宿主概念](docs/dsh-concepts.md) · [指定 profile 安装](docs/profile-install.md)。
 
 ## 1. 仓库定位
 
@@ -286,11 +289,17 @@ window.__ModuleLoader__.load({
 5. **性能**：不要轮询 `agent/status`，等待 `turn/end`、`tool/result` 等持久事件；派生状态放投影单元；计时器要能被清理。
 6. **UI 即宿主 UI**：一个应用只有一个视觉体系，插件必须沿用宿主的主题 token、locale、间距和排版；先确定渲染位置（slot），再写视图。
 
-## 7. 安装、重载与验证
+## 7. 开发、验证与交付
 
-### 7.1 安装
+### 7.1 开发调试（按需）
 
-开发链接用 `node tool/dev.mjs dev-install [ID]`，仅进入受管开发 home。外部 Web profile 先用 `node tool/install.mjs notify-web --profile NAME --dry-run` 预览，不打包、不写目标。旧 `install --only @mbda9091/notify-web` 仍可用；旧 `install` 省略 `--only` 安装全部兼容插件。不要将位置参数 ID 与 `--only` 混用。
+```sh
+node tool/dev.mjs dev-web init            # 首次准备持久开发环境
+node tool/dev.mjs dev-install notify-web  # 构建并链接；--dry-run 只预览
+node tool/dev.mjs dev-web --no-open       # 前台启动，访问地址不要入库
+```
+
+开发使用 workspace DSH 和 `.local/dsh-dev/`，不指向日常 profile。用 `dev-web status` 核对实例，`dev-web stop` 只停自己启动的实例。`dev-web reset` 默认预览，用户明确要求删除开发数据后才可加 `--yes`。验证不依赖这个实例，不必为了跑测试重置环境。
 
 单包调试也可在 Plugins 页面填写已构建插件目录的绝对路径；启用了 `plugin_manager` 时，可经用户授权调用 `install_bundle`。这类目录安装不会替你构建，也不执行仓库安装器的归档与默认配置补全流程。
 
@@ -311,34 +320,41 @@ window.__ModuleLoader__.load({
       root: ['<repo>']
   ```
 
-### 7.3 验证清单
+### 7.3 按改动选择验证入口
 
-1. `node tool/dev.mjs build --check` 通过（先跑场景与目录清单检查，为共享库生成声明，再对插件执行 `tsc --noEmit`，含真实 DSH 类型）。
-2. `node tool/dev.mjs build` 准备与当前输入一致的 `lib/`，允许复用或恢复有效输出。局部反馈用 `build plugin ID [--check]`，不代替全仓检查。
-3. `package.json`、`locale/*.json` 能解析（JSON 不允许注释和尾逗号）。
-4. 安装结果里 `application: applied`、`warnings` 为空；行状态 `enabled`，没有 `overridden` / `failed`。
-5. 实际触发一次插件能力（调用工具、看 UI 渲染），而不是只看安装成功。
-6. UI 改动：确认控制台没有 `slot entry crashed`，浅色/深色主题都正常。
-7. 视觉验证受限时（没有浏览器控制），只报告"已注册、未做视觉验证"，不要声称"看起来正常"。
-8. 场景过滤：开发上下文固定 Web，`dev-install --dry-run` 应跳过仅桌面插件；`node tool/install.mjs status --profile <名称>` 显示 `skip`。开发 Web 使用 workspace 普通 Node DSH（需先冻结安装 workspace 依赖），不匹配的 guard 应让该行 `failed` 而不是静默无操作。surface 判定读 `profileContext.startedBundles`，不要用 `webServer`（`apply` 时未就绪）；详见 [docs/plugin-targets.md](docs/plugin-targets.md) §5。
-9. 纯逻辑用 `test unit ID`；Host、UI 或混合改动用 `test real ID`，先单测再用固定包验证加载和实际能力。Host-only 包必须有能力契约，不能用合成结果声称真实语义或成长效果。界面用例按插件执行完整功能，不做未安装对照。不得复用历史通过替代本次执行。
-10. `ci --base SHA` 按差异取并集，`--plan` 只预览。依赖升级、协作用例或专属输入变化、明确 `test all` 时执行全仓检查和同实例协作。新插件与辅助包各安装一次；不要嵌套整轮验收。缺项、失败、中断或清理失败不能报通过，无适用项也不算通过。
+下表命令均接在 `node tool/dev.mjs` 后面，**按需选择，不是顺序执行的流水线**。`ID` 是插件目录名。
 
-**排障顺序**：先看 `build`（类型 / 编译错误），再看 `pack`（`pnpm pack --dry-run` 对比 `exports` 与包内容），最后看 `install` 之后 profile 里的加载结果。三段互相隔离，定位到哪段就修哪段，不要靠提交构建产物来保留上一次能跑的状态。
+| 改动或目的 | 入口 | 验证边界 |
+|---|---|---|
+| 普通文档 | 检查链接、示例与 `git diff --check` | 随包 README 属于交付内容，不按普通文档处理 |
+| 类型、构建或包内容 | `build --check`、`build` 或 `pack plugin ID` | 局部排障可用 `build plugin ID --check`；构建和打包不证明功能通过 |
+| 单插件纯逻辑 | `test unit ID` | 类型检查、必要构建、单测；不启动 Web |
+| Host、Client、混合改动 | `test real ID` | 已含单测，再验证固定包的加载、Host 能力及适用的全部浏览器组 |
+| 工具、共享库、多处变更 | `ci --base SHA --plan` 后 `ci --base SHA` | 预览范围和 `needsBrowser`；实跑重新取并集，不能用预览替代 |
+| 全仓回归 | `test all` | 公共检查、全部活跃插件单测、当前平台兼容的真实验证、同实例协作 |
 
-### 7.4 内部开发测试与外部安装
+- **比较基准**：验证本轮未提交修改可用 `git rev-parse HEAD`；覆盖整个分支可用 `git merge-base HEAD origin/main`。传入实际的非零提交 SHA。前者不包含已提交批次。本地还纳入未忽略的新文件，CI 比较基准与检出提交。缺失基准或无法归类时先修正，不缩小范围绕过失败。依赖升级、协作用例或专属输入变化自动选全仓。
+- **真实能力**：所选单测全部完成后才准备固定包；在一次性 Web profile 内按包名去重安装，不为每组用例重复启动整轮。Host-only 仍须验证能力；UI 核查交互、控制台及浅深色主题。合成契约不证明真实语义效果。需外部服务、凭据或付费的手动专项不自动执行。未做视觉、平台或远程 CI 验证时明确说明。
+- **结果判定**：以本次 v3 报告为准。登记正式包后看 `dist/verification/<run>/report.json`，其余看 `.tmp/tests/<run>/report.json`。先查首个失败项及 `diagnostics`。缺项、重复、`not-run`、中断、清理或写报告失败均不能报通过；`not-applicable` 即使退出 0 也只是无适用检查。
+
+### 7.4 临时资源与收尾（含 Agent 手工实验）
+
+- **创建前**：所有自建临时仓库、冷暖对照、测试宿主、虚拟 home、日志和辅助脚本都放在当前工作树 `.tmp/` 内。需要隔离时用 `mktemp -d "$PWD/.tmp/<任务>-XXXXXXXX"`（先确认 `.tmp/` 位于仓库内并已创建）。记录路径、用途和归属。不要在父目录、旁边的项目或系统临时目录另起副本；遇到路径或模块解析问题先定位原因。
+- **执行中**：优先使用现有测试入口。必须独立检出时只建必要副本，能串行复用就不批量克隆。手工实验由创建者负责收尾，不依赖 Git 钩子兜底。不要改写系统包管理器配置、清空共享缓存或读取日常凭据。
+- **结束时**：确认本次进程已退出，核对临时路径的绝对位置、归属和未保存改动；提取必要的脱敏记录后，只回收本次拥有且无需保留的副本及依赖。失败或中断需保留时，交代位置、原因和后续清理条件。不得按前缀、时间或忽略规则批量删除，不整体清空 `.tmp/`、`.local/` 或 `dist/`。
+- **受管测试现场**：`.tmp/tests/<run>/work/` 成功自动回收。`node tool/dev.mjs test-env-clean` 默认预览，`--apply` 和推送前钩子只回收已登记且满七天的普通失败工作目录。保留报告、正式包、备份和未确认退出的现场；锁占用时核实状态，不按 PID 抢锁。
+
+### 7.5 正式安装（仅在明确授权后）
+
+从当前 Node 环境解析与根声明精确匹配的外部 DSH；home 按 `--home`、`DSH_HOME`、`~/.dsh` 选择。指定已有 Web profile，平台默认当前系统。先核对目标、版本和预览范围：
 
 ```sh
-node tool/dev.mjs dev-install notify-web
-node tool/dev.mjs dev-web --no-open
-node tool/dev.mjs test unit notify-web
-node tool/dev.mjs test real notify-web
-node tool/dev.mjs test all
-node tool/dev.mjs ci --base SHA --plan
-node tool/dev.mjs ci --base SHA
+node tool/install.mjs status --profile my-web
+node tool/install.mjs notify-web --profile my-web --dry-run
+node tool/install.mjs notify-web --profile my-web
 ```
 
-**研发到验证结束即停止。** 只有用户主动要求安装时，才对指定的已有 Web profile 执行预览和实装。`node tool/install.mjs notify-web --profile my-web --dry-run` 仅预览，去掉 `--dry-run` 才实装。两者核对当前包身份、相同平台与 DSH 最近登记的 v3 验收报告及其正式批次，不允许回退旧成功或自动补跑。批量操作先核完全部所选包。缺证据时提示 `test real ID`，不写目标和归档。
+预览不写目标或归档。批量 `install` 不带 `--only` 会选择全部兼容插件，不能用来代替单包操作。安装器先核对全部所选包的身份、正式批次和同平台同 DSH 最近登记的 v3 验收，不构建、打包、补测或回退旧成功。缺证据时停止，提示 `test real ID`。实装后查 `dist/consumption/<run>/report.json` 和外部回执。
 
 安装使用 add/update 覆盖，不通过 remove 删除 link 依赖；Windows pnpm 可能沿链接删除源码。文件、加载和能力结果分别报告；替换已加载包仍需用户重启。安装不自动回滚或重启。
 
@@ -353,7 +369,7 @@ node tool/dev.mjs ci --base SHA
   - `node tool/dev.mjs build` 准备全仓输出；仅完整成功后写入源码及 lib 哈希构建记录，`pack --skip-build` 必须匹配该记录。`pack plugin ID` 仅准备所选包，不接受 `--skip-build`。
   - v2 正式清单按范围发布，保留 `published.sha256` 与对应 tgz。同名同版本跨范围也不能交付不同字节。`pack` 只产包。禁止用 Wireit 恢复正式发布目录、验收报告或 profile。
   - `node tool/dev.mjs build --check` 检查插件类型，允许生成共享库声明；不生成插件 JS bundle，也不写成功构建记录
-  - 只在当前工作树 `.tmp/` 下创建受管临时文件。测试使用 `.tmp/tests/<run>/work/`；成功清理，失败保留现场。推送前钩子只回收已登记、满七天的普通失败工作目录；手动 `test-env-clean` 默认预览，`--apply` 才执行。不得删除报告、正式包、共享缓存或中断现场。
+  - 临时资源与现场回收遵守 §7.4。用例、夹具及手动专项约定见[测试指南](test/README.md)。
   - 测试和清理共用工作锁，验收和实装按工作锁、批次锁的顺序加锁。退出未确认时保锁，不按 PID 自动抢占。进程、端口、目录仅清理本次拥有的资源。详见[测试指南](test/README.md)。
   - 脚本层自身也会先被编译到 `tool/.build/`（不入库）；`tool/dev.mjs` / `tool/install.mjs` 为薄入口，`tool/launch.mjs` 共享编译启动逻辑
 - **workspace 共享库**：`plugins/common/*` 下的私有包（如 `@mbda9091/notify-core`、`@mbda9091/notify-host`）不是插件，没有 `dsh.bundle`/`dsh.targets`，不进 CATALOG。通过根 `devDependencies` 或 workspace 链接在构建期引用，在 Wireit 任务中显式声明用到的共享库构建依赖。**不要**把它们写成插件的 `dependencies`（link 安装不会装，tarball 会要求分发）。
@@ -381,7 +397,8 @@ node tool/dev.mjs ci --base SHA
 
 - 主分支 `main`，提交保持可读历史。
 - 提交信息：`feat(<plugin>): ...`、`fix(<plugin>): ...`、`docs: ...`、`chore: ...`；一个插件的完整改动尽量放在一个提交里。
-- 提交前：`git status` 确认没有 `node_modules/`、临时文件、凭据；`.credentials.yaml` 之类永远不要入库。
+- 提交前用 `git status -sb` 核对范围，按文件或区块暂存本批修改，检查 `git diff --cached` 和 `git diff --cached --check`。不得夹带用户改动、临时文件或凭据。安全扫描失败时修复后重试，不跳过钩子。
+- 提交和推送分开授权。要求分批时逐批验证、修复、复测再提交；要求推送时核对目标分支，正常推送后核实远端提交。不要把本地通过写成远端 CI 通过。
 - 不提交 `lib/`、`dist/`（除非该插件明确以产物交付并在 README 说明）。
 
 ### 9.1 插件版本管理（必须）
