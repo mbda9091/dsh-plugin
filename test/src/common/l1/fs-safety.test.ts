@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { digest, safeConfigPath } from '../../../../scripts/.build/core/fs-safety.js'
+import { digest, safeConfigPath } from '../../../../scripts/.build/shared/fs-safety.js'
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 
 it('L1 filesystem safety: SHA-256 accepts both text and bytes', () => {

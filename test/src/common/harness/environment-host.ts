@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { environmentCase, sourceRoot } from './environment.js'
-import { acquireEnvironmentHost, assertEnvironmentHostEvidence, EnvironmentHostError, environmentHostCases, sharedHostCases, supportsSharedEnvironmentHost } from "../../../../scripts/.build/core/environment-host.js"
-import type { EnvironmentHostLease } from "../../../../scripts/.build/core/environment-host.js"
-import { redactLaunchTokens } from "../../../../scripts/.build/core/redaction.js"
-import { OwnedProcesses } from "../../../../scripts/.build/core/owned-processes.js"
-import { runToFilesAsync } from "../../../../scripts/.build/core/exec.js"
+import { acquireEnvironmentHost, assertEnvironmentHostEvidence, EnvironmentHostError, environmentHostCases, sharedHostCases, supportsSharedEnvironmentHost } from "../../../../scripts/.build/test/environment-host.js"
+import type { EnvironmentHostLease } from "../../../../scripts/.build/test/environment-host.js"
+import { redactLaunchTokens } from "../../../../scripts/.build/shared/redaction.js"
+import { OwnedProcesses } from "../../../../scripts/.build/shared/owned-processes.js"
+import { runToFilesAsync } from "../../../../scripts/.build/shared/exec.js"
 import { workspaceDshVersion } from './dsh-version.js'
 
 let lease: EnvironmentHostLease | undefined

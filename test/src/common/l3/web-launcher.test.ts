@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import childProcess from 'node:child_process'
 import { syncBuiltinESMExports } from 'node:module'
-import { runWeb } from "../../../../scripts/.build/commands/web.js"
+import { runWeb } from "../../../../scripts/.build/dev/web.js"
 import { runtimeFixture, developmentPatch, fakeWebServer } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 

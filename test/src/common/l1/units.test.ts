@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { globSync } from 'node:fs'
-import { plannedChecks, repoChecks } from '../../../../scripts/.build/core/verification.js'
-import { parseTestScope } from '../../../../scripts/.build/core/test-request.js'
+import { plannedChecks, repoChecks } from '../../../../scripts/.build/test/verification.js'
+import { parseTestScope } from '../../../../scripts/.build/test/test-request.js'
 import { runBeforeReal, unitFiles, publicFiles } from '../../../../test/.runtime/runner/units.js'
 import { repoRoot, makeTempDir, removeDir } from '../harness/tmp.js'
 

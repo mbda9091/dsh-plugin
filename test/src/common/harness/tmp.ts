@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { repoRoot } from '../../../../scripts/.build/core/repo.js'
-import { safeConfigPath } from '../../../../scripts/.build/core/fs-safety.js'
+import { repoRoot } from '../../../../scripts/.build/shared/root.js'
+import { safeConfigPath } from '../../../../scripts/.build/shared/fs-safety.js'
 
 export { repoRoot }
 

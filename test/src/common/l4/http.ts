@@ -1,4 +1,4 @@
-import { fetchPage } from '../../../../scripts/.build/core/exec.js'
+import { fetchPage } from '../../../../scripts/.build/shared/exec.js'
 
 export async function fetchHtml(url: string): Promise<string> {
   const { status, html } = await fetchPage(url)

@@ -9,10 +9,10 @@ if (!process.argv.includes('--live')) {
 } else {
   try {
     compileScripts()
-    const { prepareTestRuntime } = await import('../../../../../scripts/.build/core/test-entry.js')
+    const { prepareTestRuntime } = await import('../../../../../scripts/.build/test/test-entry.js')
     prepareTestRuntime()
-    const { withTestWorkLock } = await import('../../../../../scripts/.build/core/test-storage.js')
-    const { repoRoot } = await import('../../../../../scripts/.build/core/repo.js')
+    const { withTestWorkLock } = await import('../../../../../scripts/.build/test/test-storage.js')
+    const { repoRoot } = await import('../../../../../scripts/.build/shared/root.js')
     const { runLive } = await import('../../../../.runtime/plugins/notify-web/acceptance/live.js')
     const code = await withTestWorkLock(repoRoot, 'test', () => runLive(process.argv.slice(2)))
     process.exitCode = code ?? 1

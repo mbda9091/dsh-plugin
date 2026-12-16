@@ -3,7 +3,7 @@ import { it } from 'node:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
-import { mergeDefaults, planProfilePatch, commitProfilePatch } from "../../../../scripts/.build/core/profile-patch.js"
+import { mergeDefaults, planProfilePatch, commitProfilePatch } from "../../../../scripts/.build/install/profile-patch.js"
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 const defaults = [{ name: '@mbda9091/notify-web', rows: [{ id: 'notify-web', name: '@mbda9091/notify-web', config: { notifyOnApproval: true } }] }]
 it('L3 namespace append preserves block scalar values and document boundaries', () => {

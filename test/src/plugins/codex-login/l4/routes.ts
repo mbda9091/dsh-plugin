@@ -1,4 +1,4 @@
-import { isRecord } from '../../../../../scripts/.build/core/json.js'
+import { isRecord } from '../../../../../scripts/.build/shared/json.js'
 
 /** Read-only native-service probe: never initiates account authorization. */
 export async function checkCodexLogin(pageUrl: string, cookie: string, signal = AbortSignal.timeout(10000)): Promise<void> {

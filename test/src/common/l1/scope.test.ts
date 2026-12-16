@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { it, type TestContext } from 'node:test'
-import { runToTemporaryFiles } from '../../../../scripts/.build/core/exec.js'
-import { fullScope, needsBrowser, selectScope } from '../../../../scripts/.build/core/scope.js'
+import { runToTemporaryFiles } from '../../../../scripts/.build/shared/exec.js'
+import { fullScope, needsBrowser, selectScope } from '../../../../scripts/.build/test/scope.js'
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 
 const ids = ['compaction-count', 'notify-web', 'role-agent']

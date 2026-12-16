@@ -5,11 +5,11 @@ import { fixture, sourceRoot } from './environment.js'
 import { prepareDevelopment } from './development.js'
 import { packageFixture, tarball } from './artifacts.js'
 import { workspaceDshVersion as dsh } from './dsh-version.js'
-import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/core/artifacts.js"
-import { registerVerification, writeReport } from '../../../../scripts/.build/core/verification-store.js'
-import { plannedChecks, type Report } from '../../../../scripts/.build/core/verification.js'
-import { loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
-import type { DeliveryReport } from "../../../../scripts/.build/commands/profile-install.js"
+import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState } from "../../../../scripts/.build/pack/artifacts.js"
+import { registerVerification, writeReport } from '../../../../scripts/.build/test/verification-store.js'
+import { plannedChecks, type Report } from '../../../../scripts/.build/test/verification.js'
+import { loadCommandContext } from "../../../../scripts/.build/command-context.js"
+import type { DeliveryReport } from "../../../../scripts/.build/install/profile-install.js"
 
 // Minimal synthetic bundles, not the project's actual plugins. Exercise the
 // same evidence contract and archive path as production without starting a test run.
@@ -49,7 +49,7 @@ export function prepareTarget(f: ReturnType<typeof fixture>) {
   const cli = join(host, 'cli.cjs'), trace = join(f.root, '.target-trace'), mode = join(f.root, '.target-mode')
   const storeTrace = trace + '-stores'
   const recordStores = `fs.appendFileSync(${JSON.stringify(storeTrace)},JSON.stringify(Object.fromEntries(Object.entries(process.env).filter(([key])=>/^(npm|pnpm)_config_store_dir$/i.test(key))))+'\\n');`
-  const parser = JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/core/artifact-package.js')).href)
+  const parser = JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/pack/artifact-package.js')).href)
   writeFileSync(cli, `const fs=require('node:fs'),path=require('node:path'),args=process.argv.slice(2);
     ${recordStores}
     const mode=fs.existsSync(${JSON.stringify(mode)})?fs.readFileSync(${JSON.stringify(mode)},'utf8'):'';

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { environmentTest as it } from '../../harness/environment.js'
-import { workspaceDsh, checkNode, checkPnpm } from "../../../../../scripts/.build/core/toolchain.js"
-import { assertExternalDsh, discoverDsh } from "../../../../../scripts/.build/core/config-tools.js"
-import { configuredDsh, configuredPnpm, loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
-import { discoverPnpmScript, writePnpmShim } from "../../../../../scripts/.build/core/pnpm.js"
-import { runToFiles } from "../../../../../scripts/.build/core/exec.js"
-import { discoverPlugins } from "../../../../../scripts/.build/core/plugins.js"
-import { resolveDsh } from "../../../../../scripts/.build/core/dsh-cli.js"
+import { workspaceDsh, checkNode, checkPnpm } from "../../../../../scripts/.build/repo/toolchain.js"
+import { assertExternalDsh, discoverDsh } from "../../../../../scripts/.build/shared/config-tools.js"
+import { configuredDsh, configuredPnpm, loadCommandContext } from "../../../../../scripts/.build/command-context.js"
+import { discoverPnpmScript, writePnpmShim } from "../../../../../scripts/.build/shared/pnpm.js"
+import { runToFiles } from "../../../../../scripts/.build/shared/exec.js"
+import { discoverPlugins } from "../../../../../scripts/.build/repo/plugins.js"
+import { resolveDsh } from "../../../../../scripts/.build/shared/dsh-cli.js"
 import { environmentCase, sourceRoot } from '../../harness/environment.js'
 import { assertFileOnlyProbe } from '../../harness/file-only-probe.js'
 

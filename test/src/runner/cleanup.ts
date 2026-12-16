@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { safeConfigPath } from '../../../scripts/.build/core/fs-safety.js'
-import { errorMessage } from '../../../scripts/.build/core/json.js'
-import { readState, type CleanupState, type CleanupItem, type CleanupResult } from '../../../scripts/.build/core/test-storage.js'
+import { safeConfigPath } from '../../../scripts/.build/shared/fs-safety.js'
+import { errorMessage } from '../../../scripts/.build/shared/json.js'
+import { readState, type CleanupState, type CleanupItem, type CleanupResult } from '../../../scripts/.build/test/test-storage.js'
 
 export const FAILURE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 

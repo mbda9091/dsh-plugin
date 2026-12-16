@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../../scripts/.build/core/command-context.js"
+import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../../scripts/.build/command-context.js"
 import { childEnv } from "../../../../test/.runtime/common/harness/web.js"
-import { profileDir } from "../../../../scripts/.build/core/dsh.js"
+import { profileDir } from "../../../../scripts/.build/shared/dsh.js"
 import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 

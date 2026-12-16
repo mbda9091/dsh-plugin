@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFile
 import { dirname, join } from 'node:path'
 import { environmentCase, environmentTest as it, snapshot } from '../../harness/environment.js'
 import { prepareTarget, prepareDelivery, targetPackages, fakeAcceptance, installOptions, deliveryReport } from '../../harness/targets.js'
-import { inspectTarget } from "../../../../../scripts/.build/core/formal-target.js"
-import { resolveInstallTarget } from "../../../../../scripts/.build/core/install-target.js"
-import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
-import { runProfileInstall, deliveryDiagnostics } from "../../../../../scripts/.build/commands/profile-install.js"
-import { runStatus } from "../../../../../scripts/.build/commands/status.js"
+import { inspectTarget } from "../../../../../scripts/.build/install/formal-target.js"
+import { resolveInstallTarget } from "../../../../../scripts/.build/install/install-target.js"
+import { loadCommandContext } from "../../../../../scripts/.build/command-context.js"
+import { runProfileInstall, deliveryDiagnostics } from "../../../../../scripts/.build/install/profile-install.js"
+import { runStatus } from "../../../../../scripts/.build/install/status.js"
 
 it('TGT-01 explicit external target rejects workspace aliases and rechecks path replacement', () => environmentCase('TGT-01', f => {
   const t = prepareTarget(f), bin = join(f.root, 'node_modules/.bin'); mkdirSync(bin, { recursive: true })

@@ -5,11 +5,11 @@ import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'n
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 import { fixture, snapshot } from '../harness/environment.js'
 import { fakeAcceptance, installOptions, prepareDelivery, targetPackages } from '../harness/targets.js'
-import { checkDeliveryLock, runProfileInstall } from '../../../../scripts/.build/commands/profile-install.js'
-import { runStatus } from '../../../../scripts/.build/commands/status.js'
-import { digest } from '../../../../scripts/.build/core/fs-safety.js'
-import { writeReport } from '../../../../scripts/.build/core/verification-store.js'
-import { plannedChecks } from '../../../../scripts/.build/core/verification.js'
+import { checkDeliveryLock, runProfileInstall } from '../../../../scripts/.build/install/profile-install.js'
+import { runStatus } from '../../../../scripts/.build/install/status.js'
+import { digest } from '../../../../scripts/.build/shared/fs-safety.js'
+import { writeReport } from '../../../../scripts/.build/test/verification-store.js'
+import { plannedChecks } from '../../../../scripts/.build/test/verification.js'
 
 it('V14: latest acceptance, not publication date, authorizes the exact external archive', async () => {
   const base = makeTempDir('install-delivery'), t = prepareDelivery(fixture(base)), context = t.context()

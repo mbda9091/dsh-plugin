@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 import { packageFixture, tarball } from '../harness/artifacts.js'
-import { beginBuild, completeBuild, toolFingerprint } from '../../../../scripts/.build/core/build-record.js'
-import { newBatch, describeArtifact, publishManifest, sourceState, loadArtifacts, assertArtifactsUnchanged, copyArtifact, assertConsumed } from '../../../../scripts/.build/core/artifacts.js'
-import { publishedBatch, sameDelivery } from '../../../../scripts/.build/core/install-cache.js'
+import { beginBuild, completeBuild, toolFingerprint } from '../../../../scripts/.build/build/build-record.js'
+import { newBatch, describeArtifact, publishManifest, sourceState, loadArtifacts, assertArtifactsUnchanged, copyArtifact, assertConsumed } from '../../../../scripts/.build/pack/artifacts.js'
+import { publishedBatch, sameDelivery } from '../../../../scripts/.build/pack/install-cache.js'
 
 it('L3 delivery: fixed bytes survive source, generation and pointer changes, not corruption', () => {
   const { root } = runtimeFixture()

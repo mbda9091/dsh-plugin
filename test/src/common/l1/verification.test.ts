@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { assertComplete, browserSuites, plannedChecks, repoChecks, type Scope, type Report } from '../../../../scripts/.build/core/verification.js'
+import { assertComplete, browserSuites, plannedChecks, repoChecks, type Scope, type Report } from '../../../../scripts/.build/test/verification.js'
 import { pass } from '../harness/artifacts.js'
 
 const owner = 'codex-login'

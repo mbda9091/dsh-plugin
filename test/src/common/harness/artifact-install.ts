@@ -1,10 +1,10 @@
 import { join } from 'node:path'
-import { assertArtifactsUnchanged, assertConsumed, copyArtifact } from '../../../../scripts/.build/core/artifacts.js'
-import type { ArtifactSet } from '../../../../scripts/.build/core/artifacts.js'
-import { checkInstalledPackage, checkPackageImports } from '../../../../scripts/.build/core/artifact-package.js'
+import { assertArtifactsUnchanged, assertConsumed, copyArtifact } from '../../../../scripts/.build/pack/artifacts.js'
+import type { ArtifactSet } from '../../../../scripts/.build/pack/artifacts.js'
+import { checkInstalledPackage, checkPackageImports } from '../../../../scripts/.build/pack/artifact-package.js'
 import { ensurePnpmShim, runDsh } from './web.js'
-import type { WebHarness } from '../../../../scripts/.build/core/test-contract.js'
-import { resolveTarget, isTargetCompatible } from '../../../../scripts/.build/core/targets.js'
+import type { WebHarness } from '../../../../scripts/.build/test/test-contract.js'
+import { resolveTarget, isTargetCompatible } from '../../../../scripts/.build/repo/targets.js'
 
 export function webArtifacts(set: ArtifactSet) {
   const target = resolveTarget({ surface: 'web' })

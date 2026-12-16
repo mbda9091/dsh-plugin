@@ -12,9 +12,9 @@ import { stringify, parse } from 'yaml'
 
 if (!process.argv.includes('--live')) throw new Error('Pass --live for paid synthetic DSH conversation tests')
 compileScripts()
-const { prepareTestRuntime } = await import('../../../../../scripts/.build/core/test-entry.js')
+const { prepareTestRuntime } = await import('../../../../../scripts/.build/test/test-entry.js')
 prepareTestRuntime()
-const { loadCommandContext, configuredDsh } = await import('../../../../../scripts/.build/core/command-context.js')
+const { loadCommandContext, configuredDsh } = await import('../../../../../scripts/.build/command-context.js')
 const { ensurePnpmShim, initProfile, runDsh, serveAndCheck } = await import('../../../../.runtime/common/harness/web.js')
 const { DEFAULT_CORE } = await import('../../../../../plugins/role-agent/lib/index.js')
 const option = (name, fallback) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback

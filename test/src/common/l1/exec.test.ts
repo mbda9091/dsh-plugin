@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { it, mock } from 'node:test'
 import { join } from 'node:path'
-import { hasUnstoppedOwnedProcesses, startToFiles, stopOwnedTree, waitForExit } from "../../../../scripts/.build/core/exec.js"
+import { hasUnstoppedOwnedProcesses, startToFiles, stopOwnedTree, waitForExit } from "../../../../scripts/.build/shared/exec.js"
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 
 it('process cleanup: signal rejection during exit waits for confirmed group disappearance', { skip: process.platform === 'win32' }, async () => {

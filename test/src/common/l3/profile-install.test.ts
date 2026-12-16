@@ -6,9 +6,9 @@ import { fixture } from '../harness/environment.js'
 import { prepareTarget } from '../harness/targets.js'
 import { packageFixture } from '../harness/artifacts.js'
 import { makeTempDir, removeDir } from '../harness/tmp.js'
-import { runProfileInstall } from "../../../../scripts/.build/commands/profile-install.js"
-import { packageDefaults } from "../../../../scripts/.build/core/profile-patch.js"
-import { readPackage } from "../../../../scripts/.build/core/artifact-package.js"
+import { runProfileInstall } from "../../../../scripts/.build/install/profile-install.js"
+import { packageDefaults } from "../../../../scripts/.build/install/profile-patch.js"
+import { readPackage } from "../../../../scripts/.build/pack/artifact-package.js"
 import { tarball } from '../harness/artifacts.js'
 
 it('L3 direct install preflight: explicit Web existing profile, legacy packages and dry-run preserve target', async () => {

@@ -1,8 +1,8 @@
 import { gzipSync } from 'node:zlib'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState, type ArtifactSet } from '../../../../scripts/.build/core/artifacts.js'
-import { plannedChecks, type Report, type Scope } from '../../../../scripts/.build/core/verification.js'
+import { describeArtifact, loadArtifacts, newBatch, publishManifest, sourceState, type ArtifactSet } from '../../../../scripts/.build/pack/artifacts.js'
+import { plannedChecks, type Report, type Scope } from '../../../../scripts/.build/test/verification.js'
 
 /** Minimal real USTAR fixture: tests mutate bytes/metadata, not the validator. */
 export function tarball(files: Record<string, string | Buffer>): Buffer {

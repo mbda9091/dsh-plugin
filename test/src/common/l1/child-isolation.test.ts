@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { it } from 'node:test'
-import { commandEnv, isolatedTestEnv, loadCommandContext } from '../../../../scripts/.build/core/command-context.js'
-import { runToFiles, runToTemporaryFiles } from '../../../../scripts/.build/core/exec.js'
+import { commandEnv, isolatedTestEnv, loadCommandContext } from '../../../../scripts/.build/command-context.js'
+import { runToFiles, runToTemporaryFiles } from '../../../../scripts/.build/shared/exec.js'
 import { childEnv } from '../../../../test/.runtime/common/harness/web.js'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
@@ -94,7 +94,7 @@ it('L1 Web harness: the reserved explicit home wins over runner overlays and the
 it('L1 runtime compiler: isolated subprocess sees shared tool settings and leaves its parent unchanged', () => {
   const run = makeTempDir('compiler env-')
   try {
-    cpSync(join(repoRoot, 'scripts/.build/core'), join(run, 'scripts/.build/core'), { recursive: true })
+    cpSync(join(repoRoot, 'scripts/.build'), join(run, 'scripts/.build'), { recursive: true })
     cpSync(join(repoRoot, 'package.json'), join(run, 'package.json'))
     const tsc = join(run, 'node_modules/typescript/bin')
     mkdirSync(tsc, { recursive: true })
@@ -109,7 +109,7 @@ it('L1 runtime compiler: isolated subprocess sees shared tool settings and leave
     `)
     const result = runToFiles(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
-      import { prepareTestRuntime } from './scripts/.build/core/test-entry.js';
+      import { prepareTestRuntime } from './scripts/.build/test/test-entry.js';
       const before = { ...process.env };
       prepareTestRuntime();
       assert.deepEqual({ ...process.env }, before);

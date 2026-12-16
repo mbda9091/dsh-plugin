@@ -2,8 +2,8 @@ import { workspaceDshVersion } from './dsh-version.js'
 import assert from 'node:assert/strict'
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { repoRoot as sourceRoot } from '../../../../scripts/.build/core/repo.js'
-import { digest } from "../../../../scripts/.build/core/fs-safety.js"
+import { repoRoot as sourceRoot } from '../../../../scripts/.build/shared/root.js'
+import { digest } from "../../../../scripts/.build/shared/fs-safety.js"
 
 export { sourceRoot }
 export { it as environmentTest } from 'node:test'

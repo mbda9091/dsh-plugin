@@ -2,16 +2,16 @@ import assert from 'node:assert/strict'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { environmentTest as it } from '../../harness/environment.js'
-import { runWeb } from "../../../../../scripts/.build/commands/web.js"
-import { runInstall } from "../../../../../scripts/.build/commands/install.js"
-import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
-import { developmentPaths, verifyDevelopmentLinks } from "../../../../../scripts/.build/core/development.js"
-import { developmentStatus, stopDevelopment } from "../../../../../scripts/.build/core/development-process.js"
-import { waitForExit, waitForHttpClosed } from "../../../../../scripts/.build/core/exec.js"
-import { inspectWebPatch } from "../../../../../scripts/.build/core/web-patch.js"
+import { runWeb } from "../../../../../scripts/.build/dev/web.js"
+import { runInstall } from "../../../../../scripts/.build/dev/link.js"
+import { loadCommandContext } from "../../../../../scripts/.build/command-context.js"
+import { developmentPaths, verifyDevelopmentLinks } from "../../../../../scripts/.build/dev/development.js"
+import { developmentStatus, stopDevelopment } from "../../../../../scripts/.build/dev/web-process.js"
+import { waitForExit, waitForHttpClosed } from "../../../../../scripts/.build/shared/exec.js"
+import { inspectWebPatch } from "../../../../../scripts/.build/dev/web-patch.js"
 import { environmentCase, sourceRoot, snapshot } from '../../harness/environment.js'
 import { launchDevelopment, prepareDevelopment } from '../../harness/development.js'
-import { buildPackage } from '../../../../../scripts/.build/core/build-package.js'
+import { buildPackage } from '../../../../../scripts/.build/build/build-package.js'
 import { chromium, firefox } from 'playwright-core'
 
 type FixturePage = { devSession(path: string): Promise<string>; resumeSession(id: string): boolean }

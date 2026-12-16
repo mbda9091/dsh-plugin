@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join, matchesGlob, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { envValue } from "../../../../scripts/.build/core/config.js"
-import { checkPnpm } from "../../../../scripts/.build/core/toolchain.js"
-import { repoRoot } from "../../../../scripts/.build/core/repo.js"
-import { runToFiles } from "../../../../scripts/.build/core/exec.js"
+import { envValue } from "../../../../scripts/.build/shared/config.js"
+import { checkPnpm } from "../../../../scripts/.build/repo/toolchain.js"
+import { repoRoot } from "../../../../scripts/.build/shared/root.js"
+import { runToFiles } from "../../../../scripts/.build/shared/exec.js"
 
 /** Metadata shape already validated by the package contract suite. */
 interface Manifest {

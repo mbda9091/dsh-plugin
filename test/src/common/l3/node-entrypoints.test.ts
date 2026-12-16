@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { runToFiles } from "../../../../scripts/.build/core/exec.js"
+import { runToFiles } from "../../../../scripts/.build/shared/exec.js"
 import { runtimeFixture, developmentPatch, fakeWebServer } from '../harness/runtime-fixture.js'
 import { removeDir, repoRoot } from '../harness/tmp.js'
 

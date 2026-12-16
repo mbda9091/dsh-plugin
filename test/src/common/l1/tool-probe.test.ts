@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { join } from 'node:path'
 import { readdirSync } from 'node:fs'
-import { runToTemporaryFiles } from "../../../../scripts/.build/core/exec.js"
+import { runToTemporaryFiles } from "../../../../scripts/.build/shared/exec.js"
 import { assertFileOnlyProbe } from '../harness/file-only-probe.js'
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 

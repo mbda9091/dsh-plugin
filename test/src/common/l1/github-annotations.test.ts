@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { failureAnnotation } from "../../../../scripts/.build/core/github-annotations.js"
+import { failureAnnotation } from "../../../../scripts/.build/test/github-reporter.js"
 import { failureSummary } from '../harness/failure.js'
 
 it('L1 CI annotations preserve diagnostics while redacting tokens and escaping workflow commands', () => {

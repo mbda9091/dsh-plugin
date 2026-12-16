@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { resolveEsbuild } from '../../../../../scripts/.build/core/build-package.js'
+import { resolveEsbuild } from '../../../../../scripts/.build/build/build-package.js'
 import { makeTempDir, removeDir, repoRoot } from '../../../common/harness/tmp.js'
 
 /**

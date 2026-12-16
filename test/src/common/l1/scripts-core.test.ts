@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { join } from 'node:path'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { profileDir, profileName, readProfileManifest, resolveInstallMode } from "../../../../scripts/.build/core/dsh.js"
-import { resolveDsh } from "../../../../scripts/.build/core/dsh-cli.js"
-import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/core/json.js"
-import { compare, discoverPlugins } from "../../../../scripts/.build/core/plugins.js"
+import { profileDir, profileName, readProfileManifest, resolveInstallMode } from "../../../../scripts/.build/shared/dsh.js"
+import { resolveDsh } from "../../../../scripts/.build/shared/dsh-cli.js"
+import { errorMessage, isRecord, readJson, readText, stringArray, writeText } from "../../../../scripts/.build/shared/json.js"
+import { compare, discoverPlugins } from "../../../../scripts/.build/repo/plugins.js"
 import { discover } from '../l2/discovery.js'
 import {
   formatPluginTarget,
@@ -14,7 +14,7 @@ import {
   platformFromNode,
   resolveTarget,
   surfaceLabel,
-} from "../../../../scripts/.build/core/targets.js"
+} from "../../../../scripts/.build/repo/targets.js"
 import { withEnv } from '../harness/env.js'
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 

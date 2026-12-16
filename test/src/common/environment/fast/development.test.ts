@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { environmentTest as it } from '../../harness/environment.js'
-import { runWeb } from "../../../../../scripts/.build/commands/web.js"
-import { acquireDevelopmentLock, assertSeparatePaths, developmentEnvironment, developmentPaths, readDevelopmentOwner, recordDevelopmentLinks, validateDevelopmentPaths } from "../../../../../scripts/.build/core/development.js"
-import { developmentStatus, stopDevelopment } from "../../../../../scripts/.build/core/development-process.js"
-import { waitForExit } from "../../../../../scripts/.build/core/exec.js"
+import { runWeb } from "../../../../../scripts/.build/dev/web.js"
+import { acquireDevelopmentLock, assertSeparatePaths, developmentEnvironment, developmentPaths, readDevelopmentOwner, recordDevelopmentLinks, validateDevelopmentPaths } from "../../../../../scripts/.build/dev/development.js"
+import { developmentStatus, stopDevelopment } from "../../../../../scripts/.build/dev/web-process.js"
+import { waitForExit } from "../../../../../scripts/.build/shared/exec.js"
 import { environmentCase, snapshot, sourceRoot } from '../../harness/environment.js'
 import { launchDevelopment, prepareDevelopment } from '../../harness/development.js'
 

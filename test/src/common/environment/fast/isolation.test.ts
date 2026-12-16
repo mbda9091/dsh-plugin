@@ -5,10 +5,10 @@ import { environmentTest as it } from '../../harness/environment.js'
 import { environmentCase, snapshot, sourceRoot } from '../../harness/environment.js'
 import { isolationWorker, prepareIsolation } from '../../harness/isolation.js'
 import { freshTestHome } from "../../../../.runtime/common/harness/isolation-paths.js"
-import { runToTemporaryFiles, stopChild } from "../../../../../scripts/.build/core/exec.js"
-import { assertComplete, plannedChecks, type Report } from '../../../../../scripts/.build/core/verification.js'
-import { writeReport } from '../../../../../scripts/.build/core/verification-store.js'
-import { digest } from "../../../../../scripts/.build/core/fs-safety.js"
+import { runToTemporaryFiles, stopChild } from "../../../../../scripts/.build/shared/exec.js"
+import { assertComplete, plannedChecks, type Report } from '../../../../../scripts/.build/test/verification.js'
+import { writeReport } from '../../../../../scripts/.build/test/verification-store.js'
+import { digest } from "../../../../../scripts/.build/shared/fs-safety.js"
 
 it('ISO-01 child DSH destinations are isolated while system package settings are shared', () => environmentCase('ISO-01', async f => {
   const prepared = prepareIsolation(f), before = snapshot(prepared.development), parent = { ...process.env }

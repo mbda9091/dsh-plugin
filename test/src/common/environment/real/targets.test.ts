@@ -6,12 +6,12 @@ import { fixture } from '../../harness/environment.js'
 import { targetPackages, fakeAcceptance, installOptions, deliveryReport } from '../../harness/targets.js'
 import { prepareIsolation } from '../../harness/isolation.js'
 import { sharedEnvironmentCase, environmentTargetHost } from '../../harness/environment-host.js'
-import { loadCommandContext } from "../../../../../scripts/.build/core/command-context.js"
-import { inspectTarget } from "../../../../../scripts/.build/core/formal-target.js"
-import { checkDeliveryLock, runProfileInstall } from "../../../../../scripts/.build/commands/profile-install.js"
+import { loadCommandContext } from "../../../../../scripts/.build/command-context.js"
+import { inspectTarget } from "../../../../../scripts/.build/install/formal-target.js"
+import { checkDeliveryLock, runProfileInstall } from "../../../../../scripts/.build/install/profile-install.js"
 import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from "../../../../.runtime/common/harness/web.js"
-import type { WebHarness } from '../../../../../scripts/.build/core/test-contract.js'
-import { readPackage } from "../../../../../scripts/.build/core/artifact-package.js"
+import type { WebHarness } from '../../../../../scripts/.build/test/test-contract.js'
+import { readPackage } from "../../../../../scripts/.build/pack/artifact-package.js"
 
 async function prepare(parent: ReturnType<typeof fixture>, names: string[], id: string) {
   const f = fixture(parent.root)

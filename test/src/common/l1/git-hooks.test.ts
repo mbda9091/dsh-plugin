@@ -3,8 +3,8 @@ import { it } from 'node:test'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setupGitHooks } from "../../../../scripts/.build/git-hooks.js"
-import { runToFiles } from "../../../../scripts/.build/core/exec.js"
-import { startWork, finishWork, withTestWorkLock } from "../../../../scripts/.build/core/test-storage.js"
+import { runToFiles } from "../../../../scripts/.build/shared/exec.js"
+import { startWork, finishWork, withTestWorkLock } from "../../../../scripts/.build/test/test-storage.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 function fixture() {

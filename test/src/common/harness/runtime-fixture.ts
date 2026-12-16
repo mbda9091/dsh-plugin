@@ -1,7 +1,7 @@
 import { workspaceDshVersion } from './dsh-version.js'
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { renderWebPatch } from "../../../../scripts/.build/core/web-patch.js"
+import { renderWebPatch } from "../../../../scripts/.build/dev/web-patch.js"
 import { dirname, join } from 'node:path'
 import { makeTempDir, repoRoot } from './tmp.js'
 

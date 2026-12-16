@@ -32,7 +32,7 @@
         "../../../package.json",
         "../../../pnpm-workspace.yaml",
         "../../../scripts/src/package-work.ts",
-        "../../../scripts/src/core/**",
+        "../../../scripts/src/**/*.ts",
         "../../../scripts/tsconfig.json"
       ],
       "output": [

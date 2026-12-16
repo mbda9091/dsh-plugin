@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { environmentTest as it } from '../../harness/environment.js'
 import { environmentCase, snapshot, sourceRoot } from '../../harness/environment.js'
 import { isolationWorker, prepareIsolation } from '../../harness/isolation.js'
-import { stopChild } from "../../../../../scripts/.build/core/exec.js"
+import { stopChild } from "../../../../../scripts/.build/shared/exec.js"
 
 it('ISO-01-real locked host isolates DSH data and pnpm inherits shared system settings', { timeout: 180_000 }, () => environmentCase('ISO-01-real', async f => {
   const prepared = prepareIsolation(f, true), before = snapshot(prepared.development)

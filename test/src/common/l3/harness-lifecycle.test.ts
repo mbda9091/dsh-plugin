@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { join } from 'node:path'
 import { freshHome } from "../../../../test/.runtime/common/harness/web.js"
-import { runToFiles, startToFiles, stopChild, waitForHttp, waitForHttpClosed, waitForServerUrl } from "../../../../scripts/.build/core/exec.js"
+import { runToFiles, startToFiles, stopChild, waitForHttp, waitForHttpClosed, waitForServerUrl } from "../../../../scripts/.build/shared/exec.js"
 import { makeTempDir, removeDir, repoRoot } from '../harness/tmp.js'
 
 it('L3 harness: refuses existing or out-of-workspace homes before touching profiles', () => {

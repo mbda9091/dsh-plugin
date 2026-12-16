@@ -3,10 +3,10 @@ import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { environmentCase, environmentTest as it, sourceRoot } from '../../harness/environment.js'
 import { workspaceDshVersion } from '../../harness/dsh-version.js'
-import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from '../../../../../scripts/.build/core/artifacts.js'
-import { assertChecks, plannedChecks, type Report } from '../../../../../scripts/.build/core/verification.js'
-import { readVerifiedPackage, registerVerification } from '../../../../../scripts/.build/core/verification-store.js'
-import { isTargetCompatible, resolveTarget } from '../../../../../scripts/.build/core/targets.js'
+import { artifactLock, assertConsumed, copyArtifact, loadArtifacts } from '../../../../../scripts/.build/pack/artifacts.js'
+import { assertChecks, plannedChecks, type Report } from '../../../../../scripts/.build/test/verification.js'
+import { readVerifiedPackage, registerVerification } from '../../../../../scripts/.build/test/verification-store.js'
+import { isTargetCompatible, resolveTarget } from '../../../../../scripts/.build/repo/targets.js'
 
 // The enclosing run owns the only real installation. Reopen its published bytes,
 // never the current pointer or a previous successful report.

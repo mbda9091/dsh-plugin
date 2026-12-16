@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { it, type TestContext } from 'node:test'
-import { assertWorkspaceEdges } from '../../../../scripts/.build/core/workspace-edges.js'
+import { assertWorkspaceEdges } from '../../../../scripts/.build/repo/workspace-edges.js'
 import { makeTempDir, removeDir } from '../harness/tmp.js'
 
 function fixture(t: TestContext) {

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
 import { environmentTest as it } from '../../harness/environment.js'
-import { checkPnpm, workspaceDsh } from "../../../../../scripts/.build/core/toolchain.js"
-import { runToFiles, runToTemporaryFiles } from "../../../../../scripts/.build/core/exec.js"
-import { writePnpmShim } from "../../../../../scripts/.build/core/pnpm.js"
-import { readPackage } from "../../../../../scripts/.build/core/artifact-package.js"
+import { checkPnpm, workspaceDsh } from "../../../../../scripts/.build/repo/toolchain.js"
+import { runToFiles, runToTemporaryFiles } from "../../../../../scripts/.build/shared/exec.js"
+import { writePnpmShim } from "../../../../../scripts/.build/shared/pnpm.js"
+import { readPackage } from "../../../../../scripts/.build/pack/artifact-package.js"
 import { environmentCase, sourceRoot } from '../../harness/environment.js'
 import { packageFixture } from '../../harness/artifacts.js'
 

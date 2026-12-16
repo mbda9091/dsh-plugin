@@ -3,9 +3,9 @@ import { describe, it } from 'node:test'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
-import { discoverDsh, webDsh } from "../../../../scripts/.build/core/config-tools.js"
-import { inspectWebPatch, renderWebPatch } from "../../../../scripts/.build/core/web-patch.js"
-import { webArguments } from "../../../../scripts/.build/commands/web.js"
+import { discoverDsh, webDsh } from "../../../../scripts/.build/shared/config-tools.js"
+import { inspectWebPatch, renderWebPatch } from "../../../../scripts/.build/dev/web-patch.js"
+import { webArguments } from "../../../../scripts/.build/dev/web.js"
 import { runtimeFixture } from '../harness/runtime-fixture.js'
 import { removeDir } from '../harness/tmp.js'
 

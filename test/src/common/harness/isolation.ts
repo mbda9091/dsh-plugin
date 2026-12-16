@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { fixture, sourceRoot, snapshot } from './environment.js'
 import { prepareDevelopment } from './development.js'
 import { packageEnvironment, preparePackageEnvironment } from './package-environment.js'
-import { startToFiles, sleep, stopChild, waitForExit, waitForHttpClosed } from "../../../../scripts/.build/core/exec.js"
+import { startToFiles, sleep, stopChild, waitForExit, waitForHttpClosed } from "../../../../scripts/.build/shared/exec.js"
 
 export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
   const d = prepareDevelopment(f)
@@ -37,13 +37,13 @@ export function prepareIsolation(f: ReturnType<typeof fixture>, real = false) {
   Object.assign(env, { NODE_OPTIONS: `--require ${JSON.stringify(audit)}` })
   const script = join(f.root, 'isolation-worker.mjs')
   const runtime = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'test/.runtime/common/harness', `${name}.js`)).href)
-  const mod = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build/core', `${name}.js`)).href)
+  const mod = (name: string) => JSON.stringify(pathToFileURL(join(sourceRoot, 'scripts/.build', `${name}.js`)).href)
   writeFileSync(script, `
     import fs from 'node:fs'; import {dirname,join} from 'node:path';
     import {loadCommandContext,configuredDsh} from ${mod('command-context')};
-    import {startWork,finishWork} from ${mod('test-storage')};
+    import {startWork,finishWork} from ${mod('test/test-storage')};
     import {childEnv,ensurePnpmShim,initProfile,runDsh,serveAndCheck} from ${runtime('web')};
-    import {runToFilesAsync,sleep} from ${mod('exec')};
+    import {runToFilesAsync,sleep} from ${mod('shared/exec')};
     const [root,id,mode]=process.argv.slice(2), runDir=startWork(root,id), home=join(runDir,'home');
     const settings={...loadCommandContext({},root,process.env,'test'),workDir:runDir};
     const control=new AbortController(), {signal}=control;

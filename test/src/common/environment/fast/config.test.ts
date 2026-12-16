@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync, symlinkSync, copyFileSync, constants } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { environmentCase, environmentTest as it, snapshot, sourceRoot } from '../../harness/environment.js'
-import { loadCommandContext, configuredDsh } from "../../../../../scripts/.build/core/command-context.js"
-import { installHome, nodeDsh } from "../../../../../scripts/.build/core/install-target.js"
+import { loadCommandContext, configuredDsh } from "../../../../../scripts/.build/command-context.js"
+import { installHome, nodeDsh } from "../../../../../scripts/.build/install/install-target.js"
 import { main as dev } from "../../../../../scripts/.build/dev-cli.js"
 import { main as install } from "../../../../../scripts/.build/install-cli.js"
 import { assertFileOnlyProbe } from '../../harness/file-only-probe.js'
