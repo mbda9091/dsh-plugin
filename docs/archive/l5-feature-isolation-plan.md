@@ -10,7 +10,7 @@
 > 调研基线：`e0086b874b8c3324020ab1f164c6125ef2d7ec5b`，开始本轮时工作区干净；额度实现提交为 `e9045deba953438035e54fdec560d2f40b916c69`。
 > 验收基线：M0–M2 的实现提交和实际证据见 §9；M3 的最终干净审查快照 c4134e0122aced1a54c6622694a888f3d4cb3dec 与实现提交 ae7ff018dd104c37e7a6272d82267f8dfe7f5330 内容一致；真实固定批次源状态及结果见 §9.12。提交后工作区干净，随后仅作本文状态和链接归档。
 > 当前结论：测试结构、独立 L5 和同环境 L6 已交付；M3 覆盖门禁、CI 选择、固定批次验收与提交对账均已完成。日常开发只选受影响功能，不提供 --all。
-> 关联文档：[测试与 Web L5](testing-plan.md)、[额度实现与验收](../codex-quota-display-plan.md)、[开发与交付](../development-delivery-separation-plan.md)。
+> 关联文档：[测试与 Web L5](testing-plan.md)、[额度实现与验收](codex-quota-display-plan.md)、[开发与交付](development-delivery-separation-plan.md)。
 
 ## 1. 结论摘要
 

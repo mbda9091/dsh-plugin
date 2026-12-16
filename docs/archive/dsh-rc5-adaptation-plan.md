@@ -11,7 +11,7 @@
 > 完成日期：2026-11-24。
 > 实现 commit：`4cc5ca723054d2e6a67120b0cdedd3fe1d52f006`。
 > 验收基线：`caf23be4197821c1bf207e0e1e492a508edf26e8` 加本轮工作区改动；固定产物见第 8 节。
-> 归档：未归档。
+> 归档：已归档（2026-12-17）。
 
 ## 1. 结论摘要
 
@@ -54,15 +54,15 @@ rc.5 移除了 `AgentRegistry.roots()`，并将 `SubagentRuntime.waitForChildren
 
 2026-11-24 归档前首次适配的本机结果如下；最终两插件的完整 CI 与日常安装见 §9.1。链接为本地忽略目录，清理后可能失效。
 
-- 升级前 L1–L3：334 通过、0 失败、1 跳过；升级后：336 通过、0 失败、1 平台跳过。见[最终测试日志](../.tmp/dsh-rc5-upgrade/test.log)。
-- `build --check`、`build`、`install --frozen-lockfile`、`pack` 通过；见[类型检查](../.tmp/dsh-rc5-upgrade/check.log)、[冻结安装](../.tmp/dsh-rc5-upgrade/frozen-install.log)。冻结安装复用了已有系统缓存，不代表冷缓存安装。
-- `test-env --suite fast`：28 项全部通过，见[环境报告](../.tmp/environment-tests/run-MNrGJM/report.json)。未运行完整 `ci` 或 `test-env --suite real/all`。
-- 普通 L4 全部通过，含角色真实工具执行、SSE、目标守卫和 tarball 安装，见[L4 报告](../.tmp/l4/run-oGNdKW/report.json)。
-- 普通 L5：独立基线 1 项、插件交互 10 项全部通过，见[L5 报告](../.tmp/l5/run-FYW34l/report.json)。
-- 固定批次 `c0dd3f57-10ab-4aed-8932-4006b074166e` 包含四个插件；macOS Web 的 notify-web、role-agent 通过真实 L4/L5，其他 surface/platform 明确标记 uncovered。见[清单](../dist/batches/c0dd3f57-10ab-4aed-8932-4006b074166e/manifest.json)和[验收记录](../dist/verification/c0dd3f57-10ab-4aed-8932-4006b074166e/web-mac.json)。
-- 新增根归属测试覆盖普通 fork、嵌套成员与失去归属；反转 `rootOf` 条件能触发失败，恢复后通过，见[变异验证日志](../.tmp/dsh-rc5-upgrade/mutation.log)。
+- 升级前 L1–L3：334 通过、0 失败、1 跳过；升级后：336 通过、0 失败、1 平台跳过。见[最终测试日志](../../.tmp/dsh-rc5-upgrade/test.log)。
+- `build --check`、`build`、`install --frozen-lockfile`、`pack` 通过；见[类型检查](../../.tmp/dsh-rc5-upgrade/check.log)、[冻结安装](../../.tmp/dsh-rc5-upgrade/frozen-install.log)。冻结安装复用了已有系统缓存，不代表冷缓存安装。
+- `test-env --suite fast`：28 项全部通过，见[环境报告](../../.tmp/environment-tests/run-MNrGJM/report.json)。未运行完整 `ci` 或 `test-env --suite real/all`。
+- 普通 L4 全部通过，含角色真实工具执行、SSE、目标守卫和 tarball 安装，见[L4 报告](../../.tmp/l4/run-oGNdKW/report.json)。
+- 普通 L5：独立基线 1 项、插件交互 10 项全部通过，见[L5 报告](../../.tmp/l5/run-FYW34l/report.json)。
+- 固定批次 `c0dd3f57-10ab-4aed-8932-4006b074166e` 包含四个插件；macOS Web 的 notify-web、role-agent 通过真实 L4/L5，其他 surface/platform 明确标记 uncovered。见[清单](../../dist/batches/c0dd3f57-10ab-4aed-8932-4006b074166e/manifest.json)和[验收记录](../../dist/verification/c0dd3f57-10ab-4aed-8932-4006b074166e/web-mac.json)。
+- 新增根归属测试覆盖普通 fork、嵌套成员与失去归属；反转 `rootOf` 条件能触发失败，恢复后通过，见[变异验证日志](../../.tmp/dsh-rc5-upgrade/mutation.log)。
 
-上述批次为文档写入前的首次固定验收证据。文档回写后另以完整工作区生成批次 `e64ab413-00eb-4eb5-beed-e87aa4d89983`，其[固定 Web 验收记录](../dist/verification/e64ab413-00eb-4eb5-beed-e87aa4d89983/web-mac.json)通过，随后 `verify-artifacts --check` 通过。两批均为归档前四插件快照；归档后的三插件打包与实现提交对账见归档记录，不以会变化的 current 指针替代历史证据。
+上述批次为文档写入前的首次固定验收证据。文档回写后另以完整工作区生成批次 `e64ab413-00eb-4eb5-beed-e87aa4d89983`，其[固定 Web 验收记录](../../dist/verification/e64ab413-00eb-4eb5-beed-e87aa4d89983/web-mac.json)通过，随后 `verify-artifacts --check` 通过。两批均为归档前四插件快照；归档后的三插件打包与实现提交对账见归档记录，不以会变化的 current 指针替代历史证据。
 
 ## 9. 实施结果与修正
 
@@ -70,11 +70,11 @@ rc.5 移除了 `AgentRegistry.roots()`，并将 `SubagentRuntime.waitForChildren
 
 ### 9.1 最终两插件完整 CI 与日常安装（2026-11-24）
 
-验收源码为干净提交 `3d4613aa0f7306299bf08ed3710a33278b3e820c`，活跃插件仅 notify-web、role-agent。macOS arm64、普通 Node `v24.16.0`、pnpm `11.28.5`、系统 Chrome 上执行完整 `node scripts/dev.mjs ci` 并通过，见 [CI 报告](../.tmp/ci/run-CZQpBN/report.json)：环境 all 的 42 项全部通过，类型检查通过，L1–L3 为 268 通过、0 失败、1 平台跳过，主 L4/L5 及清理通过。环境测试包含独立冷缓存冻结安装及真实外部 profile 交付。
+验收源码为干净提交 `3d4613aa0f7306299bf08ed3710a33278b3e820c`，活跃插件仅 notify-web、role-agent。macOS arm64、普通 Node `v24.16.0`、pnpm `11.28.5`、系统 Chrome 上执行完整 `node scripts/dev.mjs ci` 并通过，见 [CI 报告](../../.tmp/ci/run-CZQpBN/report.json)：环境 all 的 42 项全部通过，类型检查通过，L1–L3 为 268 通过、0 失败、1 平台跳过，主 L4/L5 及清理通过。环境测试包含独立冷缓存冻结安装及真实外部 profile 交付。
 
-随后生成固定批次 `c8afe225-034c-4310-9525-4a6603fffbe1`，再次通过相同 tarball 的角色 Host 能力契约、通知 L4/L5 和 `verify-artifacts --check`，见[固定包验收](../dist/verification/c8afe225-034c-4310-9525-4a6603fffbe1/web-mac.json)。
+随后生成固定批次 `c8afe225-034c-4310-9525-4a6603fffbe1`，再次通过相同 tarball 的角色 Host 能力契约、通知 L4/L5 和 `verify-artifacts --check`，见[固定包验收](../../dist/verification/c8afe225-034c-4310-9525-4a6603fffbe1/web-mac.json)。
 
-按用户明确指令安装到普通 Node DSH `0.2.2-rc.5` 的 `~/.dsh`、profile `macos-web`：更新 notify-web，新增 role-agent。安装从持久外部归档消费同一批固定包；逐包文件、lockfile、归档 SHA 与 bundle 注册核验通过，warnings 均为空，见[安装回执](../dist/consumption/run-TliVIB/report.json)。现有 notify-web 配置保留，新增 role-agent 配置，命名空间 patch 改写前已备份，profile 根 patch 哈希未变。
+按用户明确指令安装到普通 Node DSH `0.2.2-rc.5` 的 `~/.dsh`、profile `macos-web`：更新 notify-web，新增 role-agent。安装从持久外部归档消费同一批固定包；逐包文件、lockfile、归档 SHA 与 bundle 注册核验通过，warnings 均为空，见[安装回执](../../dist/consumption/run-TliVIB/report.json)。现有 notify-web 配置保留，新增 role-agent 配置，命名空间 patch 改写前已备份，profile 根 patch 哈希未变。
 
 安装自动状态只核验文件和 bundle，不证明日常进程已加载；安装器提示命名空间配置需显式加载，已向用户说明重启 DSH 并刷新浏览器。用户随后反馈“没啥问题”，记录为本地试用无异常，不扩大 macOS 自动化验收范围，也不据此证明真实 Hindsight 服务或长期成长效果。后续仅补充本节记录，没有修改上述已测运行时代码；提交及文档变化会按仓库规则使交付缓存失效。
 

@@ -151,11 +151,28 @@ it('unions deleted legacy cases and new paths, and runs integration on both addi
   assert.throws(() => selectScope(root, added, false), /unmapped.ts/)
 })
 
-it('V4: new plugins, shipped documentation and direct lock changes stay scoped to the package', t => {
+it('V4: plugin README edits alone select nothing and never mask other changes', t => {
+  const { scope, put, commit, root } = fixture(t)
+  put('plugins/role-agent/README.md')
+  const baseline = commit()
+  put('plugins/role-agent/README.md', 'updated links')
+  assert.deepEqual(selectScope(root, baseline, false), empty)
+  commit()
+  assert.deepEqual(selectScope(root, baseline, true), empty)
+  put('plugins/role-agent/src/index.ts')
+  const one = { ...empty, unit: ['role-agent'], real: ['role-agent'] }
+  assert.deepEqual(scope(), one)
+  renameSync(join(root, 'plugins/role-agent/src/index.ts'), join(root, 'source.log'))
+  renameSync(join(root, 'plugins/role-agent/README.md'), join(root, 'old.log'))
+  assert.deepEqual(selectScope(root, baseline, false), one)
+  assert.deepEqual(selectScope(root, baseline, true), empty)
+})
+
+it('V4: new plugins and direct lock changes stay scoped to the package', t => {
   const { scope, put } = fixture(t)
   put('plugins/role-agent/README.md')
   put('plugins/new-plugin/package.json', plugin('new-plugin'))
-  const members = ['new-plugin', 'role-agent']
+  const members = ['new-plugin']
   assert.deepEqual(scope(), { ...empty, unit: members, real: members })
   const direct = lock()
   direct.importers['plugins/role-agent'].devDependencies.sdk.version = '1.0.0-rc.11'

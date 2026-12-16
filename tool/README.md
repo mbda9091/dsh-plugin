@@ -141,7 +141,7 @@ Firefox 隔离回归先运行 `node node_modules/playwright-core/cli.js install 
 
 旧 local.json、个人 patch、备份、锁和 pending 不被新入口读取，也不自动删除。2026-12-10 已在提交 `08ba3b8037eab20d3d322a62030d92624d77aedd`（已推送）清理旧配置初始化、v1→v2 迁移、命名目标绑定及旧 JSON schema/example 实现。根 package scripts 不再提供 `config` / `stable-install` 别名，迁至 `tool/` 后也不再保留 bootstrap 提示入口。现用的内存设置、环境读取、路径安全检查与哈希能力继续保留。
 
-删除的是仓库实现与静态模板，不是用户数据。旧 JSON 中的 `$schema` 可能因此失去编辑器提示，不为修复提示而改写旧配置。旧事务有残留时，由用户先核对进程、备份 manifest 和哈希，按历史记录人工处理；新流程不认领或迁移旧数据。 历史见[清理记录](../docs/legacy-configuration-cleanup.md)。
+删除的是仓库实现与静态模板，不是用户数据。旧 JSON 中的 `$schema` 可能因此失去编辑器提示，不为修复提示而改写旧配置。旧事务有残留时，由用户先核对进程、备份 manifest 和哈希，按历史记录人工处理；新流程不认领或迁移旧数据。历史见[清理记录](../docs/archive/legacy-configuration-cleanup.md)。
 
 ## 实现位置与入口迁移
 

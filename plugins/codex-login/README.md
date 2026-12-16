@@ -2,7 +2,7 @@
 
 在 DSH 的模型设置页提供 ChatGPT 账号授权面板，复用宿主已有的 `openai-codex` OAuth、凭证保存和刷新。主／子 Agent、工具及审批继续由 DSH 执行，不调用 Codex CLI，不修改 DSH 内部代码。
 
-当前选中 OpenAI Codex 时，在对话输入框的模型名称前显示订阅周剩余百分比；标签说明包含重置时间与采样时间。其他提供方不显示额度。模型列表分组标题的额度尚未实现，后续将由独立模型选择面板组件提供，见[额度方案](../../docs/codex-quota-display-plan.md)。
+当前选中 OpenAI Codex 时，在对话输入框的模型名称前显示订阅周剩余百分比；标签说明包含重置时间与采样时间。其他提供方和模型列表分组标题不显示额度。独立模型选择面板不再开发，见[额度方案归档](../../docs/archive/codex-quota-display-plan.md)。
 
 ## 适用场景
 

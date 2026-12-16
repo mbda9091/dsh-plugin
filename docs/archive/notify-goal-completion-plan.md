@@ -1,10 +1,13 @@
 # Notify 完成判定修复方案（图表版 v0.4 · Web）
 
+> **2026-12-17 按用户决定归档：已交付，按现状归档。** 核心自动化及用户初验通过，嵌套任务、重启恢复和原生弹窗未专项验证。[notify-web 3.0.7](../../plugins/notify-web/README.md) 在目标进行、暂停或阻塞时不发成功通知。标记完成后等主 Agent 最终回复；等待过子任务的旧回合不补发。实现已进入 origin/main。
+> 以下为当轮记录。原完成标记和验收范围保留，未验证项不记为通过，原待办不再执行。
+
 | 状态 | 完成 | 更新日期 | 实现 commit | 修复验收 |
 |---|---|---|---|---|
 | 已实现 · 用户初验通过 | 否 | 2026-11-24 · Asia/Shanghai | `f6303f5e7f2d14114151b66aac1ce2a83d94bc90` | 本地自动化通过；专项覆盖见第 8 节 |
 
-调研基线：`6ff6069ce1760dc914770e8b4496b0e3c2e38f09`。完成日期：—。未归档。
+调研基线：`6ff6069ce1760dc914770e8b4496b0e3c2e38f09`。完成日期：—。已归档（2026-12-17）。
 
 验收对账：实现提交 `f6303f5e7f2d14114151b66aac1ce2a83d94bc90`（与上述基线 + 本轮已测改动一致，仅提交元信息变化）；Node v24.16.0、macOS、workspace DSH 0.2.2-rc.1、系统 Chrome。
 
@@ -61,7 +64,7 @@ sequenceDiagram
 | 输出上限目前显示完成文案 | `plugins/common/notify-core/src/index.ts:120` |
 | 原测试缺少 goal / 等待场景 | `test/src/plugins/notify-web/l3/notify-host.test.ts:184` |
 
-历史：[通知实现与验收](archive/notification-host-design.md)。后续 `dcfff6c` 调整提问通知，`5e57cda` 调整页面关闭后的投递；本轮独立修复完成语义。
+历史：[通知实现与验收](notification-host-design.md)。后续 `dcfff6c` 调整提问通知，`5e57cda` 调整页面关闭后的投递；本轮独立修复完成语义。
 
 ## 4. 具体方案（已实现）
 
@@ -308,7 +311,7 @@ flowchart LR
 | 文档对账 | 用户初验与安装记录在后续独立文档提交保存；本文无需记录自身提交号 |
 | 推送目标 | `origin/main`；普通 fast-forward 推送，不使用 force |
 
-## 10. 当前未完成事项与下一步
+## 10. 当轮未完成事项（归档后不再跟进）
 
 | 当前 | 下一步 | 条件 |
 |---|---|---|
@@ -318,4 +321,4 @@ flowchart LR
 | macos-web 已安装，用户本地初验通过 | 实现 SHA 已对账 `f6303f5` | 不自动重启或读取日常会话 |
 | 安全工具已恢复就绪，提交扫描通过 | 无遗留阻塞 | 第 9.5 节；原有 hook 和规则保留 |
 
-相关：[历史通知记录](archive/notification-host-design.md) · [测试方案](archive/testing-plan.md)。
+相关：[历史通知记录](notification-host-design.md) · [测试方案](testing-plan.md)。

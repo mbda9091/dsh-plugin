@@ -1,5 +1,7 @@
 # 第二轮：工程维护轻量化——仓库流程剪枝
 
+> 2026-12-17 更新：合并提交 `827923d` 的 [Actions #67](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092) 已执行，Ubuntu 通过，macOS 因未获运行器取消，整体失败。仍需 macOS 结果及分支保护核对。下文未推送、未运行远程 CI 的说明为实施当时记录。
+
 > 2026-12-16（Asia/Shanghai）｜四批已实施，Linux 结果见 §6，macOS 待验收。代码基线 `e5dcb3ae6618817adb7a025c2bf323fcd234f90a`。完成：否。
 
 **研发只包含初始化、开发和验证。验证结束即停止。日常安装是独立操作，只能由用户主动发起。** 本轮只考虑 Linux 和 macOS，不设计 Windows 兼容流程。

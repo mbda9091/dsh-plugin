@@ -1,15 +1,18 @@
 # 插件开发环境统一与隔离方案与迭代记录（v0.1）
 
+> **2026-12-17 按用户决定归档：已由后续重构取代。** M1–M6 已实现，原双平台证据不完整。现存核心能力有 macOS CI 记录，不再补验已移除的启动器和配置迁移。
+> 以下为当轮记录。原完成标记和验收范围保留，未验证项不记为通过，原待办不再执行。
+
 > 本文使命：记录原 M1–M6 配置、开发宿主、生命周期、测试隔离、固定包验收及目标交付建设，保留各轮实际结果，并对照后续明确变更说明当前能力。
 > 状态：M1–M6 已实现，历史跨平台验收有覆盖缺口；当前保留能力已有 macOS 完整 CI 证据。未将原轮次全部双平台出口追认通过。
-> 完成：否（原轮次全部验收尚未对账关闭；不表示当前缺少核心功能）。完成日期：—。归档：未归档。
+> 完成：否（原轮次全部验收尚未对账关闭；不表示当前缺少核心功能）。完成日期：—。归档：已归档（2026-12-17）。
 > 更新日期：2026-11-07（Asia/Shanghai）。
 > 实现 commit：M1–M6 及收尾提交完整 SHA 见 §9.17。M5/M6 已提交为 `ee55cfc`，历史“未提交”仅表示当时执行状态。
 > 当前源码核对基线：`92c982baaac9d9ec737cfb8d54c547f3925dfb3f`。当前 macOS 验收基线：`4049f6fa5e57802c64ff0b6fd5cee9bfa99d42a9`；两者间 scripts/test/packages、根清单及锁文件无差异。报告回读结果见 §9.17，本次未重跑功能测试。
-> 当前入口：开发测试使用 `scripts/dev.mjs`，外部安装/查看使用 `scripts/install.mjs install|status --profile NAME`。不读取 local.json，不要求 config init/target bind；旧 bootstrap/stable-install 不再执行业务。操作规则见[环境输入](../tool/README.md#环境输入)与[安装指南](../tool/README.md#正式安装与状态查询)。
+> 当前入口：开发测试使用 `scripts/dev.mjs`，外部安装/查看使用 `scripts/install.mjs install|status --profile NAME`。不读取 local.json，不要求 config init/target bind；旧 bootstrap/stable-install 不再执行业务。操作规则见[环境输入](../../tool/README.md#环境输入)与[安装指南](../../tool/README.md#正式安装与状态查询)。
 > 后续明确调整：`be2043e` 删除日常启动职责及审批插件，`7011a6b` 升级宿主，`fafaab2` / `a5210df` 完成入口职责分离并保留 Linux Web 支持。旧配置迁移、命名目标和外部严格验收安装不应恢复；内部固定包验收继续保留。
 > 阅读边界：§2–§7 的原目标、方案与出口条件，以及 §8.1、§9.1–§9.16，保留历史轮次语境；其中旧命令和带日期的待验不作为当前操作指南或待办。当前对账见 §8.2、§9.17、§10。当前功能证据不反向补齐已删除机制在历史版本上的验收。
-> 关联文档：[原配置方案](archive/local-configuration-design.md)、[测试计划](archive/testing-plan.md)、[入口分离轮次](development-delivery-separation-plan.md)、[仓库约定](../AGENTS.md)。
+> 关联文档：[原配置方案](local-configuration-design.md)、[测试计划](testing-plan.md)、[入口分离轮次](development-delivery-separation-plan.md)、[仓库约定](../../AGENTS.md)。
 
 ## 1. 结论摘要
 
@@ -56,12 +59,12 @@
 
 | 对象 | 当前行为或已有能力 | 问题与影响 | 依据 |
 |---|---|---|---|
-| TS 入口 | bootstrap 编译并加载 TS CLI，P0 已移除仓库 PS 入口 | 前置工作完成，不再重复纳入新环境实施 | [P0 记录](archive/testing-plan.md#75-p0-脚本收尾2026-10-30) |
-| 本机配置与命令上下文 | M1：v2 分离 tools/development/test/target；v1 显式迁移 | 真实本机配置可以仍为 v1，运行前需用户显式迁移，不静默修改 | [配置类型](../scripts/src/core/config.ts)、[命令上下文](../scripts/src/core/command-context.ts) |
-| 开发依赖与发现 | M2：根精确依赖与锁文件包含开发 DSH/peer；pnpm 仅从显式脚本或 PATH 包布局选择 | Windows 干净冻结安装已验证，macOS 待 CI | [根清单](../package.json)、[工具检查](../scripts/src/core/toolchain.ts) |
-| 安装 | M3 固定开发 Web；M5/M6 固定包与明确目标交付 | M6 绑定真实路径、预览子集、逐包状态和恢复；平台证据见 §9.11 | [安装命令](../scripts/src/commands/install.ts) |
-| L4/L5 与包契约 | M4：统一测试上下文、包管理器配置、退出清理和独立报告；L2 消费已解析 pnpm | M5 已实现固定交付包验收链；桌面能力另验 | [测试生命周期](../test/src/common/harness/test-run.ts)、[Web harness](../test/src/common/harness/web.ts) |
-| CI | M4：独立 fast/real job；完整 ci 先验证环境 all，再运行 L1–L5，引用准确报告路径 | Windows 本地通过；当前实现 macOS/远端仍待执行，历史结果不补齐 | [工作流](../.github/workflows/tests.yml)、§9.8 |
+| TS 入口 | bootstrap 编译并加载 TS CLI，P0 已移除仓库 PS 入口 | 前置工作完成，不再重复纳入新环境实施 | [P0 记录](testing-plan.md#75-p0-脚本收尾2026-10-30) |
+| 本机配置与命令上下文 | M1：v2 分离 tools/development/test/target；v1 显式迁移 | 真实本机配置可以仍为 v1，运行前需用户显式迁移，不静默修改 | [配置类型](../../scripts/src/core/config.ts)、[命令上下文](../../scripts/src/core/command-context.ts) |
+| 开发依赖与发现 | M2：根精确依赖与锁文件包含开发 DSH/peer；pnpm 仅从显式脚本或 PATH 包布局选择 | Windows 干净冻结安装已验证，macOS 待 CI | [根清单](../../package.json)、[工具检查](../../scripts/src/core/toolchain.ts) |
+| 安装 | M3 固定开发 Web；M5/M6 固定包与明确目标交付 | M6 绑定真实路径、预览子集、逐包状态和恢复；平台证据见 §9.11 | [安装命令](../../scripts/src/commands/install.ts) |
+| L4/L5 与包契约 | M4：统一测试上下文、包管理器配置、退出清理和独立报告；L2 消费已解析 pnpm | M5 已实现固定交付包验收链；桌面能力另验 | [测试生命周期](../../test/src/common/harness/test-run.ts)、[Web harness](../../test/src/common/harness/web.ts) |
+| CI | M4：独立 fast/real job；完整 ci 先验证环境 all，再运行 L1–L5，引用准确报告路径 | Windows 本地通过；当前实现 macOS/远端仍待执行，历史结果不补齐 | [工作流](../../.github/workflows/tests.yml)、§9.8 |
 
 - 已有可复用能力：配置校验、命令上下文、pnpm shim、进程/文件捕获 helper、一次性 profile、包契约与 L4/L5。
 - 已确认约束：插件交付自包含；Web 必须使用普通 Node；Windows 清理链接不能跟随到源码；测试不读取日常 DSH 凭据或修改日常 profile；系统包管理凭据按用户配置由包管理器使用。
@@ -124,7 +127,7 @@ Node 负责运行编译器，产物目标由编译选项决定。目前 tsc/esbu
 
 ### 4.3 接口、配置与选择规则
 
-配置职责如下；M1 的具体字段和已实现命令以 [v2 协议](../tool/README.md#环境输入)为准，后续阶段接口仍在各阶段确定。
+配置职责如下；M1 的具体字段和已实现命令以 [v2 协议](../../tool/README.md#环境输入)为准，后续阶段接口仍在各阶段确定。
 
 | 配置职责 | 来源与规则 |
 |---|---|
@@ -140,7 +143,7 @@ Node 负责运行编译器，产物目标由编译选项决定。目前 tsc/esbu
 
 旧 `tools.dshCli` 同时承担开发和正式安装语义，不能在升级时盲目复制给两边。迁移时将其作为待核对的旧目标信息保留，开发入口重新从锁定依赖派生；home/profile 没有明确依据时不启用正式安装。新 schema 必须有显式迁移、预览和备份，不在日常运行时静默改写 v1 文件。现有 `DSH_CLI` / profile 环境变量的兼容映射也要在该阶段明确，不能继续无差别影响所有命令。
 
-**入口状态：** 所有命令均从 `<repo>` 经 `node scripts/bootstrap.mjs` 进入；M1–M6 已实现。当前配置及工具要求见帮助和 [v2 协议](../tool/README.md#环境输入)。
+**入口状态：** 所有命令均从 `<repo>` 经 `node scripts/bootstrap.mjs` 进入；M1–M6 已实现。当前配置及工具要求见帮助和 [v2 协议](../../tool/README.md#环境输入)。
 
 | 入口或目录 | 当前状态 | 拟调整及预期输出/副作用 |
 |---|---|---|
@@ -182,7 +185,7 @@ Node 负责运行编译器，产物目标由编译选项决定。目前 tsc/esbu
 
 - **兼容影响**：现有 `tools.dshCli`、安装默认 profile、`DSH_CLI` 等通用覆盖语义会拆分。先交付适用表和报错提示；不能让旧变量继续无差别影响所有命令。
 - **迁移顺序**：M1 冻结旧 schema，定义新结构和纯迁移步骤，预览、备份、校验后写入；旧 CLI 仅保留为待核对信息。M2 接入锁定开发依赖，M3 创建新开发数据，不把个人 patch 和凭据复制进去。
-- **配置回退**：普通失败按原始字节备份和哈希条件恢复；中断或恢复失败保留 pending，停止消费不一致配置。先核对第三方改动再人工恢复，不承诺多文件原子性；细节沿用[本机配置事务设计](archive/local-configuration-design.md#146-备份写入与失败恢复)。
+- **配置回退**：普通失败按原始字节备份和哈希条件恢复；中断或恢复失败保留 pending，停止消费不一致配置。先核对第三方改动再人工恢复，不承诺多文件原子性；细节沿用[本机配置事务设计](local-configuration-design.md#146-备份写入与失败恢复)。
 - **安装回退边界**：保留逐包结果，已安装包与失败包分开报告；不通过 remove 回滚 link，不自动降级用户宿主，不承诺多包安装原子性。
 - **清理边界**：普通测试只清理自身临时资源；持久开发数据仅显式重置。没有目录或进程归属证据时停止并诊断，不能扩大到用户目录或源码。
 
@@ -367,7 +370,7 @@ P0 是已验收前置，历史证据见 §9.1。本轮保留原 P1–P4 的职�
 2. **写出命令选择表。** 构建/打包只取工具；开发 Web/link 安装取开发上下文；L4/L5 取测试上下文；正式安装/目标状态取选定目标。“上下文”是本次操作已经确定的工具、路径和环境变量集合，确定后向下传递，内部函数不再各自从全局环境重新猜测。
 3. **逐项处理旧参数。** 为 `--dsh-cli`、`DSH_CLI`、`DSH_HOME`、`DSH_PROFILE`、`DSH_PROFILE_DIR`、`DSH_WEB_URL`、pnpm/browser 参数列出“哪些命令接受、优先级、旧用法如何报错”。开发/测试不能被日常 DSH 变量重定向；不适用的显式参数报错，不能接收后悄悄忽略。正式目标必须整体明确，不能从几个无关来源拼出意外目的地。维护命令读取磁盘原值，不把临时覆盖保存回配置。
 4. **先形成迁移计划，再写文件。** 冻结旧 schema，交付新 schema、example 和明确的版本迁移函数。保留浏览器、超时等个人设置；旧 DSH 路径保存为待核对信息，不自动激活目标，不把旧个人 Web patch 搬进开发环境。遇到无法确定的字段，展示缺项。开发宿主未准备好时提示完成第二步，不能回退旧 CLI。
-5. **交付最小的可靠写入流程。** `config migrate` 的预览只报告字段动作、缺项与备份位置；执行时重新校验输入，先备份，再替换并核验。复用[本机配置方案 §14.5–§14.7](archive/local-configuration-design.md#145-修复计划与预览)的锁、哈希检查、pending 和恢复原则。首版只迁移所需 JSON/维护记录，不顺带实现个人 YAML 重写或完整 repair。备份失败不写；并发修改不覆盖；中断留下可核对的恢复记录并阻止继续消费不一致配置。
+5. **交付最小的可靠写入流程。** `config migrate` 的预览只报告字段动作、缺项与备份位置；执行时重新校验输入，先备份，再替换并核验。复用[本机配置方案 §14.5–§14.7](local-configuration-design.md#145-修复计划与预览)的锁、哈希检查、pending 和恢复原则。首版只迁移所需 JSON/维护记录，不顺带实现个人 YAML 重写或完整 repair。备份失败不写；并发修改不覆盖；中断留下可核对的恢复记录并阻止继续消费不一致配置。
 6. **同步改读取器和调用方，建立环境测试入口。** `init/check/migrate` 与业务命令使用相应的读取路径；迁移不能先被“只接受新版”的读取器挡住。新增 §4.7 的快速测试入口，入口本身不依赖待测试的本机配置。第 1 步先用假宿主测试命令分流，真实开发宿主由第 2 步接入。
 
 **主要落点：** `scripts/config/`、`scripts/src/core/config.ts`、`command-context.ts`、`scripts/src/commands/config.ts`、`scripts/src/cli.ts` 及各命令调用处。新增迁移/事务逻辑放 `scripts/src/core/`；环境测试放 §4.7.2 指定目录。schema 新增语法时同步扩展现有校验器及测试，不能只改 JSON schema、让运行时漏校验。
@@ -536,7 +539,7 @@ Windows/macOS 均运行通用场景；Windows 专门验证 junction、文件占�
 
 | ID | 尚待回答的问题 | 影响的决定或阶段 | 解决方式与时点 | 当前结论 |
 |---|---|---|---|---|
-| Q1 | 新 schema 的字段/版本、旧配置映射、目标结构、参数兼容表如何定义？ | M1 配置与迁移 | M1 首先形成字段/命令矩阵和 fixture，再写读取器/迁移 | 已定并实现 v2；见 [字段与命令矩阵](../tool/README.md#环境输入)，M1 双平台 CFG fast 通过，见 §9.5 |
+| Q1 | 新 schema 的字段/版本、旧配置映射、目标结构、参数兼容表如何定义？ | M1 配置与迁移 | M1 首先形成字段/命令矩阵和 fixture，再写读取器/迁移 | 已定并实现 v2；见 [字段与命令矩阵](../../tool/README.md#环境输入)，M1 双平台 CFG fast 通过，见 §9.5 |
 | Q2 | 锁定包的公开 CLI、安装行为、版本探测和内部 pnpm 如何接入？ | M2 工具解析 | `bin.dsh=lib/bin.js`，当前 Node 执行；内部 pnpm 走 PATH shim；peer 自动解析并冻结 | 已决且 Windows 实测；macOS 待 CI，见 §9.4 |
 | Q3 | 开发 profile 名称、目录内部布局、生命周期命令和进程身份如何表达？ | M3 生命周期 | 固定 web；owner/runtime 记录、前台 supervisor、本地认证控制接口；命令与恢复见 v2 协议 | 已定并实现；Windows 已验证，§9.6 |
 | Q4 | harness 传递契约、环境清理清单、报告与失败现场如何统一？ | M4 测试/CI | `runIsolatedTest` 管理目录/信号/报告；`WebHarness` 传入工具、路径与 AbortSignal；报告 version=1，CI 精确核验 | 已定并实现；Windows ISO 已验，macOS 待 CI；§9.8、v2 协议 |
@@ -587,7 +590,7 @@ Windows/macOS 均运行通用场景；Windows 专门验证 junction、文件占�
 #### 本轮目标与落地内容
 
 - 对应阶段：P0（M1 前置）。TS CLI 收尾、PowerShell 兼容入口退场及调用方迁移已完成，迁移提交为 `ab745e9`。
-- 本节引述[测试计划 §7.5](archive/testing-plan.md#75-p0-脚本收尾2026-10-30)已有记录，没有在本次文档整理中重跑测试；P1–P4 环境建设未随 P0 实现。
+- 本节引述[测试计划 §7.5](testing-plan.md#75-p0-脚本收尾2026-10-30)已有记录，没有在本次文档整理中重跑测试；P1–P4 环境建设未随 P0 实现。
 
 #### 验证结果与证据
 
@@ -640,7 +643,7 @@ P0 前置已验收。继续实施 M1–M6，各阶段独立积累新证据，不
 #### 本轮目标与落地内容
 
 - 对应 M1 / A1 / Q1。代码为本工作区未提交修改；Windows 环境报告保存源码文件哈希与汇总指纹，提交号和两平台远端 CI 链接待实际提交后补充，不引用 P0 结果。
-- 冻结 v1 schema，交付 v2 schema/example、字段/命令/变量矩阵，详见 [配置 v2](../tool/README.md#环境输入)。工具只保留 pnpm；开发入口由 workspace 精确依赖推导；旧 CLI 仅保留为未激活的 legacy 信息；无正式目标是合法配置。
+- 冻结 v1 schema，交付 v2 schema/example、字段/命令/变量矩阵，详见 [配置 v2](../../tool/README.md#环境输入)。工具只保留 pnpm；开发入口由 workspace 精确依赖推导；旧 CLI 仅保留为未激活的 legacy 信息；无正式目标是合法配置。
 - 命令按 tools/development/test/target 分流。开发/测试清理日常 DSH/profile/Web/store 变量；正式目标只能具名或整组显式选择。维护读磁盘原值，不持久保存临时覆盖；init 仅创建 JSON，个人 YAML 不迁移。
 - 迁移交付纯转换、无写入预览、独占锁、原字节备份、输入/schema 哈希、同目录候选替换、最终核验、条件回滚、pending 阻断和人工恢复说明。备份/候选/祖先路径拒绝链接；重复迁移 no-op。
 - 独立 test-env 入口、单独 TS 编译目录、fixture/快照/fake CLI/故障注入/真实子进程、CFG-01–06 及两平台 fast CI 已落地。real/all 尚无真实套件，明确失败，不作为通过占位。
@@ -885,7 +888,7 @@ M4 实现与 Windows 验证完成，双平台出口仍缺 macOS。Windows 的可
 
 #### 实现与边界
 
-- 按本轮用户要求实施 M5/Q5/A5，验收对象为当前未提交源码；没有将 M4 尚缺的 macOS 证据补写为通过。协议与使用命令见 [v2 协议](../tool/README.md#预览和实装共用预检)。
+- 按本轮用户要求实施 M5/Q5/A5，验收对象为当前未提交源码；没有将 M4 尚缺的 macOS 证据补写为通过。协议与使用命令见 [v2 协议](../../tool/README.md#预览和实装共用预检)。
 - `pack` 生成 UUID 批次、version=1 manifest、逐包与包内文件 SHA-256、commit/dirty/源码快照和构建代号。批次互不覆盖，只有成功 pack 更新 current。新构建、新批次、未提交源码变化或文件变化使旧验收失效。
 - `verify-artifacts --manifest` 及 L4/L5 产物模式先检查所有包，再在全新 profile 安装固定快照，核对实际路径与逐文件内容；不从源码加载被测插件，不在验收内重打包。pnpm store 链接允许，源码 junction 不允许。L5 使用既有 web-hello 作为测试驱动，notify-web 始终来自指定 tarball。
 - `dist/verification/<批次>/web-<平台>.json` 内嵌完整环境与功能结果、工具/宿主版本、时间、哈希和 coverage。桌面/其他平台标为 uncovered；缺项、仅退出码、缺浏览器结果、范围/版本不匹配、失败清理均不能通过。清理 `.tmp` 不删除唯一凭据。
@@ -917,7 +920,7 @@ Windows 普通 Node 24.19.0、pnpm 11.28.5、workspace DSH 0.2.1-rc.2、系统 C
 - `target discover/list/show/bind/unbind` 管理完整目标。discover 只列候选并排除 workspace DSH/链接别名；bind/unbind 使用既有配置备份事务，保存绝对路径和真实 CLI/引擎/入口/home/profile 身份，不保存环境工具覆盖。安装前和每次变更前重验路径、配置及产物；不认领开发 home，不接受 profile/manifest 容器链接重定向。
 - `stable-install --manifest --target` 或完整显式目标；`--only` 精确选择清单子集，默认按场景过滤，`--all` 不能绕过门禁。预览列出目标、宿主版本、逐包哈希、coverage、selected/skipped、操作和缓存/store，不修改配置或目标 profile。精确宿主版本无匹配验收记录时停止，不升级宿主。
 - 只使用固定输入副本 add/update；核对 spec、实际路径、逐文件内容及 bundle，Web 再核对合成配置行。version=1 报告持久保存在 `dist/consumption/run-*/report.json`，每包分别记录文件状态、配置行、warnings、加载和能力验证。部分成功不回滚，后续包不伪装为成功；不调用 remove 或自动重启日常应用。
-- CLI 没有运行中行状态接口；`row=configured` 仅指 Web 合成配置存在且未禁用，不能证明宿主已加载。`loaded=unconfirmed`/诊断中的失败或待重启和 `capability=unverified` 明确分开；warnings 令整体 needs-attention。桌面固定包证据仍缺失，现有门禁继续拒绝桌面交付，人工隔离/加载/原生能力流程见 [v2 协议](../tool/README.md#正式安装与状态查询)。
+- CLI 没有运行中行状态接口；`row=configured` 仅指 Web 合成配置存在且未禁用，不能证明宿主已加载。`loaded=unconfirmed`/诊断中的失败或待重启和 `capability=unverified` 明确分开；warnings 令整体 needs-attention。桌面固定包证据仍缺失，现有门禁继续拒绝桌面交付，人工隔离/加载/原生能力流程见 [v2 协议](../../tool/README.md#正式安装与状态查询)。
 - 新目标使用按 profile 身份固定的独立 pnpm store；已安装目标复用 `.modules.yaml` 中经过路径隔离检查的 v11 store，避免换 store 导致 pnpm 拒绝覆盖。其他包管理配置/cache 归本次 consumption 所有；预览和报告列出必要缓存范围。
 - 新增 fast TGT-01/02/03/05/06 和 real TGT-04/05-real/06-real，纳入既有两平台工作流及 ci 门禁；fast/real/all 总数为 28/14/42。真实测试独立安装普通 Node DSH，入口不同于开发宿主，使用独立 home/store；断言同包哈希、其他 profile/模拟会话和凭据哨兵/开发环境/宿主程序不变，覆盖 link/旧 tarball 切换及第二消费进程注入失败。
 
@@ -1010,11 +1013,11 @@ Windows 验证通过（Node 24.19.0、pnpm 11.28.5、DSH 0.2.1-rc.2）：
 - 本轮按用户要求只细化方案，未修改日常配置、安装插件、切换 shell 入口或启停服务。
 - 复核确认：当前工作区的 `web` 已选择系统全局 DSH 和原日常 home；但 `dshweb` 仍调用需要现场编译的仓库 bootstrap，实际日常 `notify-web` 仍为源码 link/junction。`web status` 返回无法验证进程身份，不能据磁盘 running 记录宣称服务存活或已停止。
 - §9.14a 的启动成功及历史列表检查保留当时事实；它们未证明“仓库损坏或不可用时仍可启动”，也未完成日常插件去 link。本次明确补充这一覆盖边界。
-- 新的[日常环境独立运行方案](archive/daily-environment-isolation-plan.md)按模板记录独立启动器、外部归档、迁移恢复、四阶段交付与九项验收；S1–S4 均待实施。其目标和独立部署范围单独管理，与本方案双向关联。
+- 新的[日常环境独立运行方案](daily-environment-isolation-plan.md)按模板记录独立启动器、外部归档、迁移恢复、四阶段交付与九项验收；S1–S4 均待实施。其目标和独立部署范围单独管理，与本方案双向关联。
 
 ### 9.16 日常独立运行 S1–S3（2026-10-31）
 
-日常独立启动器、部署快照、外部固定包归档和持久交付报告已实现；Windows DLY 专项覆盖离线启停、迁移、故障恢复及三环境共存，纳入完整 CI。具体结果以 [日常隔离方案 §9.2](archive/daily-environment-isolation-plan.md#92-s1s3-实现与回归2026-10-31) 为准。§9.15 保留设计时状态；本机入口与实际日常插件仍待 S4，未改动旧实例记录。
+日常独立启动器、部署快照、外部固定包归档和持久交付报告已实现；Windows DLY 专项覆盖离线启停、迁移、故障恢复及三环境共存，纳入完整 CI。具体结果以 [日常隔离方案 §9.2](daily-environment-isolation-plan.md#92-s1s3-实现与回归2026-10-31) 为准。§9.15 保留设计时状态；本机入口与实际日常插件仍待 S4，未改动旧实例记录。
 
 ### 9.17 当前实现与历史范围对账（2026-11-07）
 
@@ -1044,7 +1047,7 @@ Windows 验证通过（Node 24.19.0、pnpm 11.28.5、DSH 0.2.1-rc.2）：
 
 本次修正文首、摘要、里程碑说明、验收状态和待办，保留历史失败及平台缺口；修正重复 §9.14 编号，并保留旧章节锚点。仅做文档、源码、提交差异与报告对账，未改功能、运行构建或重新执行 CI。
 
-## 10. 当前未完成事项与下一步
+## 10. 当轮未完成事项（归档后不再跟进）
 
 | 事项 | 当前状态 | 下一步或边界 |
 |---|---|---|

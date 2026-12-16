@@ -1,12 +1,15 @@
 # notify-web 用户提问提醒方案与迭代记录
 
+> **2026-12-17 按用户决定归档：已交付，按现状归档。** 用户认可交付，A9 实机点击聚焦与回答撤回未单独记录。[notify-web 3.0.7](../../plugins/notify-web/README.md) 每批标准提问只发一条通知；回答、取消、异常或请求结束时撤回，隐藏面板或刷新不撤回。
+> 以下为当轮记录。原完成标记和验收范围保留，未验证项不记为通过，原待办不再执行。
+
 > 本文使命：补齐 Web 根会话调用 `ask_user_question` 后等待用户回复时的系统通知。
 > 完成：否。状态：待验收（实现已提交，用户已确认通知恢复并认可交付；A9 点击/撤回实机分项尚未单独记录）。
-> 更新日期：2026-11-16（Asia/Shanghai）。完成日期：—。归档：未归档。
+> 更新日期：2026-11-16（Asia/Shanghai）。完成日期：—。归档：已归档（2026-12-17）。
 > 实现 commit：`dcfff6c1f72220de31c0cd26d0ab27bd8392f1c9`；本次提交对账见第 9.9 节。
 > 调研基线：`bd43b4b593cfae04a6e2bbe427508fc9aefc587c`，调研开始时工作区干净。
 > 验收基线：当前实现提交 `dcfff6c1f72220de31c0cd26d0ab27bd8392f1c9` 与最终 2.2.0 固定包对账；历史批次保留追溯：固定批次 `7f6b4d98-078f-4036-9c63-c049bb21fe01`，2.1.0 首轮固定包见第 9.2 节；2.1.1 修正结果见第 9.4 节；历史 2.1.2 固定批次为 1a9b44ae-e5c9-4205-9a51-c76bcce076ff，升级防护与验证见第 9.6 节。当前 2.2.0 固定批次为 3b5d6f25-b04e-4226-b7d7-757ce9bfeafb，见第 9.7 节。
-> 关联：[现有通知设计与历史验收](archive/notification-host-design.md)、[测试方案](archive/testing-plan.md)、[notify-web 使用说明](../plugins/notify-web/README.md)。
+> 关联：[现有通知设计与历史验收](notification-host-design.md)、[测试方案](testing-plan.md)、[notify-web 使用说明](../../plugins/notify-web/README.md)。
 
 ## 1. 结论摘要
 
@@ -39,8 +42,8 @@
 
 | 对象 | 已有实现与依据 | 本轮影响 |
 |---|---|---|
-| 通知触发 | [notify-host](../plugins/common/notify-host/src/index.ts) 的 `onSessionEvent` 只分支处理 `approval/asked`、`approval/decided`、`turn/end`；其他事件返回 | 提问不会生成通知意图 |
-| Web 投递 | [Host](../plugins/notify-web/src/index.ts) 的 pending 快照、重放过滤只认识审批；[Client](../plugins/notify-web/src/client/index.ts) 的 show、idKind、sync 同样只认识审批/结束 | 仅补 Host 触发还不够，须贯通协议、重放与 Client |
+| 通知触发 | [notify-host](../../plugins/common/notify-host/src/index.ts) 的 `onSessionEvent` 只分支处理 `approval/asked`、`approval/decided`、`turn/end`；其他事件返回 | 提问不会生成通知意图 |
+| Web 投递 | [Host](../../plugins/notify-web/src/index.ts) 的 pending 快照、重放过滤只认识审批；[Client](../../plugins/notify-web/src/client/index.ts) 的 show、idKind、sync 同样只认识审批/结束 | 仅补 Host 触发还不够，须贯通协议、重放与 Client |
 | DSH 提问 | 本地 workspace 安装的 DSH `0.2.2-rc.1`：`dsh-tool-ask-user/lib/index.js` 调用 `ask` / `askTimed`，`dsh-user-questions/lib/index.js` 使用 `user-questions/request` waterfall | 提问与 `approval/asked` 是不同路径，不应套用审批文案 |
 | DSH 状态 | 同一版本 `dsh-user-questions` 的 `userQuestions` 投影从 `request/header`、`tool/call`、`tool/result`、`tool/ptc-dispatch`、`user/message` 重建限时提问；legacy blocking schema 不纳入其状态 | 参考并对齐其语义，新增通知投影补齐阻塞调用，不能只读现有 active 数组 |
 | 晚到回答 | `user-question-reply` 在实际提交为 `user/message` 后才关闭问题；排队中的回答可被丢弃 | 点击回答或 RPC 返回成功不能提前撤回 |
@@ -280,6 +283,6 @@ L4/L5 沿用固定产物和临时环境协议，报告保存实际输出路径�
 
 提交前回读最终固定包 source 清单，213 个文件逐一比对，唯一差异为本文追加的安装和现场反馈记录；运行时代码与测试均未变化，因此沿用第 9.7 节验证结果，不重新构建冒充原固定批次。git diff --check 通过；提交前 main 与 origin/main 同步。本文再以独立文档提交记录真实实现 SHA，与实现提交一并推送。
 
-## 10. 当前未完成事项与下一步
+## 10. 当轮未完成事项（归档后不再跟进）
 
 2.2.0 已实现、验证、安装并提交对账，用户确认通知恢复且认可交付。A9 的真实点击聚焦/回答撤回未单独记录，保留为验收记录欠项；不据此撤销用户整体认可或阻断已授权的 push。未自动重启环境、未读取日常会话数据。后续若补充实机分项证据，再更新验收状态。

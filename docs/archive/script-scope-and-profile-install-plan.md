@@ -1,13 +1,16 @@
 # 脚本职责收敛与 Profile 一键安装配置方案（v0.6）
 
+> **2026-12-17 按用户决定归档：已由后续重构取代。** 安装、配置及归档已实现，旧平台验收未全部关闭。保留当时沙箱内 pnpm 探测受限、两次安装非零退出记录；未复验，不代表现行安装流程的结果。
+> 以下为当轮记录。原完成标记和验收范围保留，未验证项不记为通过，原待办不再执行。
+
 > 本文使命：记录删除仓库日常启动职责、scope 改名、直接 tarball 安装与命名空间默认配置建设，并对账后续有效调整。
-> 状态：已实现，当前 macOS 自动化证据已核对；原轮次完整平台验收尚未关闭。完成：否（历史验收范围待收尾，不表示缺少核心实现）。完成日期：—。归档：未归档。
+> 状态：已实现，当前 macOS 自动化证据已核对；原轮次完整平台验收尚未关闭。完成：否（历史验收范围待收尾，不表示缺少核心实现）。完成日期：—。归档：已归档（2026-12-17）。
 > 更新日期：2026-11-07（Asia/Shanghai）。
 > 实现 commit：原建设主分支落点 `be2043ef973eb78d0d79c613c1f97a3e92a9ef16`；后续配置简化、宿主升级及入口分离见 §9.9。原 PR 短 SHA 保留各轮历史证据，不冒充最终合并提交验收。
 > 当前源码核对及真实沙箱验证基线：`a88d7ac5e8ecc288ab22242592feca00df2d2a1b`（仅本文有未提交修改）。已有 macOS 完整 CI 基线：`4049f6fa5e57802c64ff0b6fd5cee9bfa99d42a9`，相关代码树一致。本次新增 workspace-write 沙箱实测：基础回归与 L4 通过；外部安装完成磁盘交付，但 pnpm store 回退警告导致退出 1 / needs-attention，不能记为完整通过。见 §8.3、§9.10。
 > 当前结论：外部仅使用 `node scripts/install.mjs install|status --profile NAME`；安装负责匹配产物、必要时构建打包、安装和默认配置，不自动启动宿主或执行功能验收。内部开发测试使用 `dev.mjs`。`stable-install`、命名目标和本机配置前置已在后续明确取消。
 > 阅读边界：§1–§4 描述当前有效行为；§5 保留原阶段并补当前对账，§6 保留决定演进，§8.1 与 §9.1–§9.8 保留历史验收。原始调研基线 `10e42df0ac08360cc6d31177795d40dd33b30639` 不作为当前实现验收基线。
-> 关联文档：[配置协议](../tool/README.md#环境输入)、[开发环境方案](development-environment-plan.md)、[入口分离轮次](development-delivery-separation-plan.md)、[插件概念](../plugins/README.md#宿主机制)、[平台声明](../plugins/README.md#适用场景)。
+> 关联文档：[配置协议](../../tool/README.md#环境输入)、[开发环境方案](development-environment-plan.md)、[入口分离轮次](development-delivery-separation-plan.md)、[插件概念](../../plugins/README.md#宿主机制)、[平台声明](../../plugins/README.md#适用场景)。
 
 ## 1. 结论摘要
 
@@ -59,7 +62,7 @@
 | `dev-web` / `dev-install` | 独立开发 home、归属标记、开发 link、HMR | 应完整保留，不能因名称含 web 被误删 | `commands/web.ts`、`commands/install.ts`、`core/development.ts` |
 | `pack` / `stable-install` | 固定 tarball 批次、哈希、目标筛选、逐包报告及安装校验 | 可复用安装底层，但当前没有默认配置补入功能 | `commands/pack.ts`、`commands/install-artifacts.ts` |
 | bundle patch | 注册插件行，部分包含默认 config | 不能直接复制为 profile patch，否则可能重复 insert | 各插件 `cordis.patch.yml` |
-| 用户 patch | profile patch 晚于 bundle，单行 config 整体替换 | 直接覆盖或字段补齐可能改变既有语义 | [宿主机制](../plugins/README.md#宿主机制)、DSH 当前实现 |
+| 用户 patch | profile patch 晚于 bundle，单行 config 整体替换 | 直接覆盖或字段补齐可能改变既有语义 | [宿主机制](../../plugins/README.md#宿主机制)、DSH 当前实现 |
 | 测试与 CI | 既有 L1–L5、环境测试、固定产物测试 | 删除日常功能时需要调整专属用例，其他覆盖不得一起移除 | `commands/ci.ts`、`test/src/common/environment/` |
 
 - 已有可复用能力：平台过滤、普通 Node/DSH 解析、目标身份检查、系统 pnpm 配置、tarball 内容校验和安装报告。
@@ -339,17 +342,17 @@ D1–D9 为原轮次决定；D10/D11 记录已包含的后续调整，冲突处�
 
 ### 8.3 真实 DSH 沙箱实测（2026-11-07）
 
-环境：macOS arm64、普通 Node `v24.16.0`、DSH `0.2.2-rc.1`、pnpm `11.28.5`，当前会话文件策略为 `workspace-write`，全程未提权。使用既有依赖和系统包管理配置，不新增 store 覆盖，不代表冷启动冻结安装已通过。主仓库基线为 `a88d7ac5e8ecc288ab22242592feca00df2d2a1b`；直接安装使用其当前源码副本（无 Git 元数据），180 个代码/配置文件字节一致，见[核对记录](<../.tmp/sandbox-scope-20261107-1821/evidence-check.json>)。
+环境：macOS arm64、普通 Node `v24.16.0`、DSH `0.2.2-rc.1`、pnpm `11.28.5`，当前会话文件策略为 `workspace-write`，全程未提权。使用既有依赖和系统包管理配置，不新增 store 覆盖，不代表冷启动冻结安装已通过。主仓库基线为 `a88d7ac5e8ecc288ab22242592feca00df2d2a1b`；直接安装使用其当前源码副本（无 Git 元数据），180 个代码/配置文件字节一致，见[核对记录](<../../.tmp/sandbox-scope-20261107-1821/evidence-check.json>)。
 
 | 验证 | 结果 | 证据与边界 |
 |---|---|---|
-| dev/install 无参数帮助；build --check | 通过，退出 0 | [命令退出记录](<../.tmp/sandbox-scope-20261107-1821/exits.tsv>)；包含场景、目录与真实类型检查 |
-| fast 环境测试 | 通过，28/28 | [环境报告](<../.tmp/environment-tests/run-ELFwVO/report.json>)；含入口分离、目标解析、隔离和失败路径 |
-| build + L1–L3 | 通过，230 通过、0 失败、1 平台跳过 | [测试日志](<../.tmp/sandbox-scope-20261107-1821/scripts_dev.mjs_test.log>)；Windows launcher 用例跳过，不算 Windows 验收 |
-| L4 真实临时 Web | 通过，退出 0 | [L4 报告](<../.tmp/l4/run-dRWfEq/report.json>)；link/tarball、HTTP 200、SSE sync、平台不匹配拒绝均通过；`--keep` 保留现场 |
-| 外部 DSH 自动发现、独立 profile 初始化、install dry-run | 通过 | [首轮探针记录](<../.tmp/sandbox-scope-20261107-1821/direct-report.json>)；dry-run 根配置和 profile manifest 哈希不变，不生成命名空间目录 |
-| 首次直接安装及再次安装 | **未达到通过条件**：均退出 1 / needs-attention | [首次交付报告](<../.tmp/sandbox-scope-20261107-1821/checkout/dist/consumption/run-N49YTF/report.json>)、[重复交付报告](<../.tmp/sandbox-scope-20261107-1821/checkout/dist/consumption/run-baxKst/report.json>)；选中包均为 installed、bundle registered，配置已生成，但 warnings 非空 |
-| 重复安装缓存、用户值与根配置保留、status、显式配置组合 | 通过（独立断言，不提升安装总状态） | [后续断言记录](<../.tmp/sandbox-scope-20261107-1821/direct-followup-report.json>)；第二次 reuse-tarball、无 pack；手改 false 和注释逐字保留；根 patch 不变；status 退出 0；不传 --patch 为 true，显式加载为 false |
+| dev/install 无参数帮助；build --check | 通过，退出 0 | [命令退出记录](<../../.tmp/sandbox-scope-20261107-1821/exits.tsv>)；包含场景、目录与真实类型检查 |
+| fast 环境测试 | 通过，28/28 | [环境报告](<../../.tmp/environment-tests/run-ELFwVO/report.json>)；含入口分离、目标解析、隔离和失败路径 |
+| build + L1–L3 | 通过，230 通过、0 失败、1 平台跳过 | [测试日志](<../../.tmp/sandbox-scope-20261107-1821/scripts_dev.mjs_test.log>)；Windows launcher 用例跳过，不算 Windows 验收 |
+| L4 真实临时 Web | 通过，退出 0 | [L4 报告](<../../.tmp/l4/run-dRWfEq/report.json>)；link/tarball、HTTP 200、SSE sync、平台不匹配拒绝均通过；`--keep` 保留现场 |
+| 外部 DSH 自动发现、独立 profile 初始化、install dry-run | 通过 | [首轮探针记录](<../../.tmp/sandbox-scope-20261107-1821/direct-report.json>)；dry-run 根配置和 profile manifest 哈希不变，不生成命名空间目录 |
+| 首次直接安装及再次安装 | **未达到通过条件**：均退出 1 / needs-attention | [首次交付报告](<../../.tmp/sandbox-scope-20261107-1821/checkout/dist/consumption/run-N49YTF/report.json>)、[重复交付报告](<../../.tmp/sandbox-scope-20261107-1821/checkout/dist/consumption/run-baxKst/report.json>)；选中包均为 installed、bundle registered，配置已生成，但 warnings 非空 |
+| 重复安装缓存、用户值与根配置保留、status、显式配置组合 | 通过（独立断言，不提升安装总状态） | [后续断言记录](<../../.tmp/sandbox-scope-20261107-1821/direct-followup-report.json>)；第二次 reuse-tarball、无 pack；手改 false 和注释逐字保留；根 patch 不变；status 退出 0；不传 --patch 为 true，显式加载为 false |
 
 关键发现：pnpm 报告默认系统 store 无法向该项目硬链接，自动使用工作区 `.pnpm-store/v11`。add/update 都完成，但安装器收集到警告，按现行规则返回 needs-attention / 1。首轮日志没有给出底层 errno；19:20 的追加定位已确认系统 pnpm 目录下的临时探测目录创建被拒绝（mkdir EPERM），pnpm 将该探测失败统一表现为硬链接不可用，详见 §9.11。没有通过提权、修改 store 或忽略警告将其变成“通过”。L4 的通过不等价于直接安装的无警告出口通过。
 
@@ -397,7 +400,7 @@ D1–D9 为原轮次决定；D10/D11 记录已包含的后续调整，冲突处�
 - 在任务目录下独立临时 clean-home 做真实直接安装及重复安装，均成功；重复输出 reuse-tarball。手改配置为 false 后再次安装，根 patch 和命名空间 patch 的哈希均不变，显式 --patch 的 dump-config 确认生效。没有修改用户日常 profile。
 - real 全套已结束：11 通过、4 失败。ART-04-real / ART-06 因首轮未提供测试浏览器路径失败，补充 Chrome 路径后两项均通过。TGT-04 / TGT-05-real 仍超时；未确认根因，不通过放宽超时掩盖。TGT-06-real 的部分失败交付与 TOOL-04 冷启动冻结安装通过。
 - 证据：fast .tmp/environment-tests/run-PgwClU/report.json；real 首轮 run-21sl5z/report.json、浏览器重试 run-fvfd12/report.json（同一 environment-tests 目录）；L4 .tmp/l4/run-K7nsCF/report.json；L5 .tmp/l5/run-hfSVYe/report.json；直接安装 dist/consumption/run-4LA0dg/report.json 和 run-JAmpXz/report.json。这些生成目录可清理，关键结果另存任务根目录验收记录。
-- Windows Web 缺少当前实机环境，未执行；不将 macOS 结果视作 Windows 通过。使用步骤见 [指定 profile 安装](../tool/README.md#正式安装与状态查询)。
+- Windows Web 缺少当前实机环境，未执行；不将 macOS 结果视作 Windows 通过。使用步骤见 [指定 profile 安装](../../tool/README.md#正式安装与状态查询)。
 
 ### 9.6 超时用例定向重跑（2026-11-06）
 
@@ -444,7 +447,7 @@ TGT-04 / TGT-05-real 均通过，退出码 0，耗时分别为 605.2 秒、78.9 
 - 直接安装以当前普通 Node 的全局 DSH 自动发现结果运行，不传 `--dsh-cli`；独立源码副本沿用已准备依赖，home 和归档与副本互相隔离。首次构建打包批次 `8c1fb739-6c70-4a9d-914e-aadd12c92fab`，notify-web tarball SHA-256 为 `26a96eda23afd2c1f798f9509f78351d03980c6dc5b5a3483ec983b32f8243ba`。
 - 首轮探针按退出 0 断言，因此在安装命令返回 1 时失败并保存原始记录。回读交付报告确认包和配置已经落盘，再运行独立后续探针检查重复安装与组合语义；保留两次安装的退出 1，不覆盖首次失败。后续断言通过不是安装整体验收通过。
 - 安装报告与持久收据一致；配置路径、包实际路径与 file: 归档地址已核对。第二次复用同一 tarball，不重新构建或 pack；不传显式 patch 不加载子目录，传入后用户 false 值生效。
-- 新增待核实项为系统 store 硬链接失败及回退警告。当前实现将任何捕获警告置为 needs-attention 并退出 1，见[安装状态判定](<../scripts/src/commands/install-artifacts.ts#L183-L197>)。是否调整策略属于后续决定；本次不修改 store 配置、不降低成功门槛。
+- 新增待核实项为系统 store 硬链接失败及回退警告。当前实现将任何捕获警告置为 needs-attention 并退出 1，见[安装状态判定](<../../scripts/src/commands/install-artifacts.ts#L183-L197>)。是否调整策略属于后续决定；本次不修改 store 配置、不降低成功门槛。
 
 ### 9.11 store 回退根因定位（2026-11-07 19:20，Asia/Shanghai）
 
@@ -452,13 +455,13 @@ TGT-04 / TGT-05-real 均通过，退出码 0，耗时分别为 605.2 秒、78.9 
 
 **因果链已确认：**
 
-1. pnpm 11.28.5 默认 store 解析调用 `storePathRelativeToHome → canLinkToSubdir`，首先尝试在系统 pnpm home 下创建 `_tmp_*` 目录；这一步返回 **`EPERM`，syscall 为 `mkdir`**，还未执行该目录内的硬链接。见[原始跟踪第 2 行](<../.tmp/sandbox-scope-20261107-1821/store-fs-trace.jsonl#L2>)。
-2. `canLinkToSubdir` 的 catch 将任意错误转换为 false；随后 `rootLinkTarget` 自文件系统根逐级寻找可硬链接位置。工作区外 link 返回 EPERM，工作区根内 link 成功，最终解析出工作区 `.pnpm-store/v11`。见[跟踪第 3–10 行](<../.tmp/sandbox-scope-20261107-1821/store-fs-trace.jsonl#L3-L10>)和[store path 输出](<../.tmp/sandbox-scope-20261107-1821/store-path.out>)。源码位置：本机 pnpm 11.28.5 的 `dist/pnpm.mjs`，189532–189580、189252–189300。
+1. pnpm 11.28.5 默认 store 解析调用 `storePathRelativeToHome → canLinkToSubdir`，首先尝试在系统 pnpm home 下创建 `_tmp_*` 目录；这一步返回 **`EPERM`，syscall 为 `mkdir`**，还未执行该目录内的硬链接。见[原始跟踪第 2 行](<../../.tmp/sandbox-scope-20261107-1821/store-fs-trace.jsonl#L2>)。
+2. `canLinkToSubdir` 的 catch 将任意错误转换为 false；随后 `rootLinkTarget` 自文件系统根逐级寻找可硬链接位置。工作区外 link 返回 EPERM，工作区根内 link 成功，最终解析出工作区 `.pnpm-store/v11`。见[跟踪第 3–10 行](<../../.tmp/sandbox-scope-20261107-1821/store-fs-trace.jsonl#L3-L10>)和[store path 输出](<../../.tmp/sandbox-scope-20261107-1821/store-path.out>)。源码位置：本机 pnpm 11.28.5 的 `dist/pnpm.mjs`，189532–189580、189252–189300。
 3. pnpm 的 `warnIfHomeStoreIsBypassed` 只检查“默认 store 存在但未选用”，不保留最初失败原因，统一输出 `packages cannot be hard linked`（同文件 197175–197184）。因此该文案不能等同于 EXDEV 或真正执行硬链接后失败。
-4. [文件系统核对](<../.tmp/sandbox-scope-20261107-1821/store-filesystems.json>)确认系统 pnpm 目录、store 与工作区均为设备号 `16777234`、当前 UID `501` 所有、权限 `755`；`ls -ldeO` 未列出 ACL 或不可变 flag。实际失败边界与当前 workspace-write 可写范围一致，定位为沙箱外写入探测受限，**不是跨盘 EXDEV**。未执行提权 A/B，对扩大权限后的完整安装仍不宣称已验证。
-5. 仓库[诊断收集](<../scripts/src/commands/install-artifacts.ts#L53-L57>)把 WARN 行纳入 warnings；add/update 本身均成功，包内容与锁等验证也完成；最终[状态判定](<../scripts/src/commands/install-artifacts.ts#L183-L197>)因 warnings 非空置 needs-attention 并返回 1。这是“磁盘安装已完成，但命令非零”的直接原因，不是插件构建或默认配置实现失败。
+4. [文件系统核对](<../../.tmp/sandbox-scope-20261107-1821/store-filesystems.json>)确认系统 pnpm 目录、store 与工作区均为设备号 `16777234`、当前 UID `501` 所有、权限 `755`；`ls -ldeO` 未列出 ACL 或不可变 flag。实际失败边界与当前 workspace-write 可写范围一致，定位为沙箱外写入探测受限，**不是跨盘 EXDEV**。未执行提权 A/B，对扩大权限后的完整安装仍不宣称已验证。
+5. 仓库[诊断收集](<../../scripts/src/commands/install-artifacts.ts#L53-L57>)把 WARN 行纳入 warnings；add/update 本身均成功，包内容与锁等验证也完成；最终[状态判定](<../../scripts/src/commands/install-artifacts.ts#L183-L197>)因 warnings 非空置 needs-attention 并返回 1。这是“磁盘安装已完成，但命令非零”的直接原因，不是插件构建或默认配置实现失败。
 
-**为何 L4 仍通过：** L4 的[安装日志](<../.tmp/l4/run-dRWfEq/logs/install-tarball.out.log#L1>)也有相同警告；[runDsh](<../test/src/common/harness/web.ts>)主要按子进程退出码判定安装步骤，再由 L4 验证行、Web 与 SSE，不使用直接安装器的 warnings 汇总门禁。因此两者并非环境不同，而是成功条件不同，不能以 L4 通过证明无警告或系统 store 已实际复用。
+**为何 L4 仍通过：** L4 的[安装日志](<../../.tmp/l4/run-dRWfEq/logs/install-tarball.out.log#L1>)也有相同警告；[runDsh](<../../test/src/common/harness/web.ts>)主要按子进程退出码判定安装步骤，再由 L4 验证行、Web 与 SSE，不使用直接安装器的 warnings 汇总门禁。因此两者并非环境不同，而是成功条件不同，不能以 L4 通过证明无警告或系统 store 已实际复用。
 
 **建议与未执行边界：**
 
@@ -466,7 +469,7 @@ TGT-04 / TGT-05-real 均通过，退出码 0，耗时分别为 605.2 秒、78.9 
 - 不建议自动强制仓库 store、删除旧 store/ACL、修改 pnpm 探测逻辑或直接忽略所有警告。显式 `storeDir` 虽会绕过自动选址，但不授予目录写权限，并可能让原先回退成功变为硬失败。
 - 若后续要优化脚本，优先区分包管理警告与宿主加载失败，并在控制台明确“包/配置已完成、具体警告、报告位置”，是否允许 installed-with-warnings 返回 0 应独立决定并增加测试。本次只定位，不改变当前验收规则。
 
-## 10. 当前未完成事项与下一步
+## 10. 当轮未完成事项（归档后不再跟进）
 
 | 事项 | 当前状态 | 下一步或启动条件 |
 |---|---|---|

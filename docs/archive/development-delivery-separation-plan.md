@@ -4,7 +4,7 @@
 > 本轮使命：拆分内部开发测试与外部交付的入口、输入和执行职责，取消共享本机配置的强制前置条件。
 > 实现 commit：`fafaab2838b9d796f997d5d1e7d9e134aea45b5b`（入口、输入、测试与文档）；`a5210df82747f491cdfe583dd8a15a781e3d914e`（合并远端 Linux Web 支持并适配新入口）。
 > 当前验收基线：`4049f6fa5e57802c64ff0b6fd5cee9bfa99d42a9`（本次测试环境修正）；完整 CI 在该提交的相同代码树执行，报告 `.tmp/ci/run-4xMM9a/report.json`。测试结束后仅回写本文。此前执行记录保留，不混用验收基线。
-> 归档：未归档。关联：[现行配置协议](../tool/README.md#环境输入)、[现行安装指南](../tool/README.md#正式安装与状态查询)、[旧方案历史](archive/local-configuration-design.md)。
+> 归档：已归档（2026-12-17）。关联：[现行配置协议](../../tool/README.md#环境输入)、[现行安装指南](../../tool/README.md#正式安装与状态查询)、[旧方案历史](local-configuration-design.md)。
 
 ## 1. 目标与边界
 
@@ -30,7 +30,7 @@
 | `stable-install` 当前也是外部安装命令，并非测试命令 | 外部安装命令只保留 install；固定包验收由内部 verify-artifacts 等流程负责，不保留第二套外部安装模式 |
 | 命名目标与开发设置同存 JSON | 取消命名目标配置；install 必填 profile，其余安装环境按明确规则读取或显式覆盖 |
 
-依据：[命令上下文](../scripts/src/core/command-context.ts)、[配置读取](../scripts/src/core/config.ts)、[CLI](../scripts/src/cli.ts)、[直接安装](../scripts/src/commands/profile-install.ts)、[目标校验](../scripts/src/core/formal-target.ts)。
+依据：[命令上下文](../../scripts/src/core/command-context.ts)、[配置读取](../../scripts/src/core/config.ts)、[CLI](../../scripts/src/cli.ts)、[直接安装](../../scripts/src/commands/profile-install.ts)、[目标校验](../../scripts/src/core/formal-target.ts)。
 
 2026-11-07 本机未发现 `scripts/config/local.json`；此前 CFG 测试在 fixture 中生成配置，不证明工作区已完成初始化。
 
@@ -178,7 +178,7 @@ pnpm run install-plugins --profile my-web
 
 ### 2026-11-07 实施记录（用户随后授权“实现这个方案”）
 
-以上“未实施”段落为设计阶段历史。当前已拆分 dev.mjs/install.mjs，共享 launch.mjs 编译和底层构建/安装代码；旧 bootstrap 仅提示迁移。运行输入改为内存默认值与参数/环境覆盖，旧 local.json、锁、pending 均不读取或删除。安装保留原缓存策略，构建打包时创建独立工具上下文；去掉命名目标/旧配置快照依赖，保留实际目标身份与 profile 并发修改检查。旧迁移源码和 schema 仅供历史测试与人工恢复参考。（这是当轮保留范围；2026-12-10 后续清理在 `08ba3b8037eab20d3d322a62030d92624d77aedd` 移除旧实现和静态模板，已推送；用户数据仍保留。当轮结果见[清理记录](legacy-configuration-cleanup.md)，现行规则见[旧配置处理](../tool/README.md#旧配置)。）
+以上“未实施”段落为设计阶段历史。当前已拆分 dev.mjs/install.mjs，共享 launch.mjs 编译和底层构建/安装代码；旧 bootstrap 仅提示迁移。运行输入改为内存默认值与参数/环境覆盖，旧 local.json、锁、pending 均不读取或删除。安装保留原缓存策略，构建打包时创建独立工具上下文；去掉命名目标/旧配置快照依赖，保留实际目标身份与 profile 并发修改检查。旧迁移源码和 schema 仅供历史测试与人工恢复参考。（这是当轮保留范围；2026-12-10 后续清理在 `08ba3b8037eab20d3d322a62030d92624d77aedd` 移除旧实现和静态模板，已推送；用户数据仍保留。当轮结果见[清理记录](legacy-configuration-cleanup.md)，现行规则见[旧配置处理](../../tool/README.md#旧配置)。）
 
 已核对安装版本 DSH 的 `dsh-home-paths` 实现：显式 home > DSH_HOME > ~/.dsh，支持波浪号与 cwd 相对路径。DSH 从当前 Node 的 npm 包布局发现，配套 npm 存在时读取其 global prefix，覆盖 Windows AppData 布局；候选歧义或 workspace 别名拒绝。CFG-05 用独立 Node/npm fixture 验证前缀，不读取用户日常 profile。
 

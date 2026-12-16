@@ -178,6 +178,11 @@ export function selectScope(root: string, base: string, ci: boolean): Scope {
   if (!ci) for (const file of git('ls-files', '--others', '--exclude-standard', '--exclude=/.tmp/', '-z').split('\0')) if (file) paths.add(file)
   let upgrade = false
   for (const path of [...paths]) {
+    // Ignore documentation edits, but retain deletion of a required plugin README.
+    if (/^plugins\/[^/]+\/README\.md$/.test(path)) {
+      if (ci ? git('ls-tree', '-z', 'HEAD', '--', path) : existsSync(join(root, path))) paths.delete(path)
+      continue
+    }
     if (!/^(?:plugins\/(?:common\/)?[^/]+\/)?package\.json$|^pnpm-lock\.yaml$/.test(path)) continue
     const previous = at(sha, path)
     const current = ci ? at('HEAD', path)
