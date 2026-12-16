@@ -584,7 +584,7 @@ M2 已同步职责、候选优先级、Hindsight 接入映射与配置前置、�
 | P4 | schema／来源／方法阶段检查，单角色 aggregate 内原子提交 revision、已处理范围与回执；更正先写持久屏障，清除受影响认识并过滤后端旧结果，旧提案因版本冲突不能提交 |
 | 生命周期 | 双重作用域清理、卸载取消、按持久游标恢复；写入／复盘尝试上限跨重启保留；未配置记忆服务明确不可用，不能静默回退关键词 |
 
-隔离证据：新增 [13 项引擎／后端协议测试](../../test/src/plugins/role-agent/l3/role-agent.test.ts)，使用真实 Cordis、DSH Session／storageDomain／JSON 后端和模拟后端协议，覆盖幂等、路由、无更新、持久重开、失效／旧任务竞争、来源伪造、方法越级、重试上限、响应预算与错误脱敏。全量 L1–L3 当前 240 项：239 passed，1 平台条件 skipped，不把 skipped 计为通过。
+隔离证据：新增 [13 项引擎／后端协议测试（现行路径）](../../test/plugins/role-agent/unit/role-agent.test.ts)，使用真实 Cordis、DSH Session／storageDomain／JSON 后端和模拟后端协议，覆盖幂等、路由、无更新、持久重开、失效／旧任务竞争、来源伪造、方法越级、重试上限、响应预算与错误脱敏。当轮全量 L1–L3 共 240 项：239 passed，1 平台条件 skipped，不把 skipped 计为通过。
 
 真实 DSH Web L4 已执行：新建普通／角色／subagent，验证 scoped 人格、状态、工具、普通模式不变及空白会话标准→角色→标准切换，实际工具执行的未配置错误；用本地合成模型驱动两轮请求，确认 runtime-context 只新增一次、真实消息可落盘。最近独立运行报告为 `.tmp/l4/run-Ej1hqB/report.json`；这是合成请求／宿主协议证据，不是角色模型效果。新增 Host-only 能力适配器 `role-agent-v1`，固定 tarball 通过仓库 `verify-artifacts` 的 L4＋适用 L5 记录独立报告；最终包与结果以 `dist/current.json`、`dist/verification/<batch>/web-linux.json` 为准，不用链接安装代替固定包验收。
 

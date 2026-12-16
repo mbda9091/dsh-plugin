@@ -8,7 +8,7 @@
 
 | 插件 | 用途 | 适用形态 | 平台 |
 | --- | --- | --- | --- |
-| [codex-login](plugins/codex-login/README.md) | 原生 Codex 订阅登录，无需 API Key | Web | macOS、Linux |
+| [codex-login](plugins/codex-login/README.md) | Codex 订阅登录及输入框周剩余额度显示，无需 API Key | Web | macOS、Linux |
 | [compaction-count](plugins/compaction-count/README.md) | 显示当前会话的压缩次数 | Web | macOS、Linux |
 | [notify-web](plugins/notify-web/README.md) | 浏览器系统通知；点击后聚焦标签页并切换到对应会话 | Web | Windows、macOS、Linux |
 | [role-agent](plugins/role-agent/README.md) | 专用角色对话、可追溯记忆与成长 | 桌面、Web | Windows、macOS、Linux |
@@ -137,10 +137,11 @@ Gitleaks 检查密钥，Semgrep 使用本地规则检查代码，Presidio 检查
 
 ## 文档
 
+- [文档导航与工程重构验收状态](docs/README.md)
 - [插件目录与适用场景](CATALOG.md)
 - [DSH 的 bundle、patch 与 profile](plugins/README.md#宿主机制)
 - [插件场景声明与运行时守卫](plugins/README.md#适用场景)
-- [通知机制与设计记录](docs/archive/notification-host-design.md)
+- [通知插件现行行为](plugins/notify-web/README.md)与[历史设计记录](docs/archive/notification-host-design.md)
 - [仓库开发约定](AGENTS.md)
 
 ## 许可证

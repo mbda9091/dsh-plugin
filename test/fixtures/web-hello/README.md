@@ -1,6 +1,6 @@
-# Web L5 fixture
+# Web 通知测试夹具
 
-仅供 `node scripts/dev.mjs l4` / `l5` 安装到一次性 profile，不是正式插件，不进入 CATALOG。
+由 [notify-web 真实用例](../../plugins/notify-web/real/cases.json)声明，在仓库根目录运行 `node tool/dev.mjs test real notify-web` 时安装到一次性测试 profile。不是正式插件，不进入 CATALOG。
 
 - Client 使用宿主 React、locale 和 `conversation.composer.dock`，包含输入/Host 回声与中英切换。
 - 测试初始化通过真实 workspace controller 创建临时会话，并写入受支持的会话事件；不调用模型。
@@ -12,4 +12,4 @@
 
 不要安装到日常 profile；测试端点可以写入会话事件。
 
-- `completion.js` 使用受控模型和子任务 provider，验证真实 Agent、goal、subagent 生命周期与 SSE；覆盖 goal / 普通模式双子任务返回、中间轮静默、goal complete 后最终回复收尾。它不调用外部模型，浏览器通知由 L5 stub 记录，不证明原生弹窗。
+- `completion.js` 使用受控模型和子任务 provider，验证真实 Agent、goal、subagent 生命周期与 SSE；覆盖 goal / 普通模式双子任务返回、中间轮静默、goal complete 后最终回复收尾。它不调用外部模型，浏览器通知由测试替身记录，不证明原生弹窗。

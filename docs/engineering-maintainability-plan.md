@@ -14,20 +14,20 @@
 
 | 任务 | 当前实际步骤 | 容易忽略的开销 |
 |---|---|---|
-| 初始化 | 按[根包声明](../package.json)准备工具，执行 `pnpm install --frozen-lockfile`。`postinstall` 调用[钩子入口](../scripts/git-hooks.mjs)注册推送前清理，再[配置提交前安全扫描](../.security/setup.sh) | 安装会编译脚本、修改 Git 钩子配置并调用 uv。配置失败会使安装失败；清理、扫描本身分别在推送、提交时执行 |
-| 开发 | [`dev-install ID`](../scripts/src/commands/install.ts) 默认准备构建，初始化开发 profile，缺少有效链接才执行 add/update。[`dev-web`](../scripts/src/commands/web.ts) 单独启动 Web，等待服务就绪 | 首次调试不必再手动预构建。已有实例不能重复启动；停止服务后仍保留开发数据 |
+| 初始化 | 按[根包声明](../package.json)准备工具，执行 `pnpm install --frozen-lockfile`。`postinstall` 调用[钩子入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/git-hooks.mjs)注册推送前清理，再[配置提交前安全扫描](../.security/setup.sh) | 安装会编译脚本、修改 Git 钩子配置并调用 uv。配置失败会使安装失败；清理、扫描本身分别在推送、提交时执行 |
+| 开发 | [`dev-install ID`](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/install.ts) 默认准备构建，初始化开发 profile，缺少有效链接才执行 add/update。[`dev-web`](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/web.ts) 单独启动 Web，等待服务就绪 | 首次调试不必再手动预构建。已有实例不能重复启动；停止服务后仍保留开发数据 |
 | 单插件快测 | `test plugin ID`（基线 `scripts/src/commands/test.ts`） 准备目标构建或可复用快测任务，再执行相关用例或报告复用 | 当前快测含部分契约检查，不是纯单测；不要求启动 Web，但可能编译插件和测试代码 |
-| 真实验证 | `test plugin ID --accept`（基线 `scripts/src/commands/accept.ts`） 选择范围、[准备固定包](../scripts/src/commands/pack.ts)，再做加载和适用的功能验证 | 成功通常已清理临时 home，仍保留日志、截图、trace 和报告。正式批次与清单另存于 `dist/` |
+| 真实验证 | `test plugin ID --accept`（基线 `scripts/src/commands/accept.ts`） 选择范围、[准备固定包](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/pack.ts)，再做加载和适用的功能验证 | 成功通常已清理临时 home，仍保留日志、截图、trace 和报告。正式批次与清单另存于 `dist/` |
 | 仓库回归 | `test repo` 跑公共检查和快速环境用例，`--real` 扩至环境全套。CI（基线 `test/src/runner/ci.ts`） 还跑类型检查、批次准备、全仓基础用例、源码加载、指定浏览器套件及可选组合验证 | 部分专项会另装宿主。它们不是单插件快测的前置条件 |
-| 日常安装 | [现有安装器](../scripts/src/commands/profile-install.ts#L40-L48)预览后可直接返回，实装时按需构建打包，经仓外归档安装；直接安装（基线 `scripts/src/commands/install-artifacts.ts`）不要求验收报告 | 可能在安装时生成新包；安装成功不能说明这份包已通过真实验证 |
+| 日常安装 | [现有安装器](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/profile-install.ts#L40-L48)预览后可直接返回，实装时按需构建打包，经仓外归档安装；直接安装（基线 `scripts/src/commands/install-artifacts.ts`）不要求验收报告 | 可能在安装时生成新包；安装成功不能说明这份包已通过真实验证 |
 
-所有开发与安装命令都经过[启动器](../scripts/launch.mjs)：检查普通 Node、调用编译器，再加载命令。调用构建任务不等于每次都重新编译；复用包也不等于本次实测通过。
+所有开发与安装命令都经过[启动器](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/launch.mjs)：检查普通 Node、调用编译器，再加载命令。调用构建任务不等于每次都重新编译；复用包也不等于本次实测通过。
 
-临时目录目前不统一：[快测编译](../test/src/runner/node-tests.ts#L11)、[验收编译](../scripts/src/core/test-entry.ts#L65)和浏览器编译（基线 `test/src/runner/l5.ts`）写在 `test/` 下，[角色用例](../test/src/plugins/role-agent/l3/role-agent.test.ts#L21)及[安全扫描](../.security/scan.py#L143)使用系统临时目录。[测试辅助函数](../test/src/common/harness/tmp.ts#L5-L21)还依赖编译后目录深度反推仓库根，迁移输出时须一起改。
+临时目录目前不统一：[快测编译](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/runner/node-tests.ts#L11)、[验收编译](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/test-entry.ts#L65)和浏览器编译（基线 `test/src/runner/l5.ts`）写在 `test/` 下，[角色用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/role-agent/l3/role-agent.test.ts#L21)及[安全扫描](../.security/scan.py#L143)使用系统临时目录。[测试辅助函数](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/tmp.ts#L5-L21)还依赖编译后目录深度反推仓库根，迁移输出时须一起改。
 
 ### 1.1 新旧流程对照：删什么、加什么、保留什么
 
-下表对应本轮已实施的变更。旧命令和下文退役路径以改造前基线为准；当前入口见[开发命令](../scripts/src/dev-cli.ts)及[工作流](../.github/workflows/tests.yml)。
+下表对应本轮已实施的变更。旧命令和退役路径以当轮基线为准，旧源码链接指向对应提交。当前入口见[工具指南](../tool/README.md)及[工作流](../.github/workflows/tests.yml)。
 
 | 环节 | 移除或停止 | 新增或改用 | 保留 |
 |---|---|---|---|
@@ -141,9 +141,9 @@ flowchart TD
 
 | 问题 | 怎么验证 | 能证明什么 |
 |---|---|---|
-| 一次压缩结束事件重复到达，会多计一次吗？ | [现有单测](../test/src/plugins/compaction-count/l1/projection.test.ts)直接输入成功、重复、失败和不完整的事件序列，断言计数 | 证明计数规则；不能证明插件已被宿主加载 |
+| 一次压缩结束事件重复到达，会多计一次吗？ | [现有单测](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/compaction-count/l1/projection.test.ts)直接输入成功、重复、失败和不完整的事件序列，断言计数 | 证明计数规则；不能证明插件已被宿主加载 |
 | 打出来的包能用吗？ | 在临时 profile 安装实际 tarball，检查入口、配置行、加载结果和适用的 Host 能力 | 能发现漏打文件、入口错误、注册失败；仅 Web 返回 200 不代表功能正常 |
-| 用户真的看得到正确计数吗？ | 保留[浏览器用例](../test/src/plugins/compaction-count/l5/browser.ts)中安装后的检查：手动压缩成功显示 1、失败场景保持 0 | 证明宿主数据与界面连通；只对执行过的场景下结论 |
+| 用户真的看得到正确计数吗？ | 保留[浏览器用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/compaction-count/l5/browser.ts)中安装后的检查：手动压缩成功显示 1、失败场景保持 0 | 证明宿主数据与界面连通；只对执行过的场景下结论 |
 
 目标命令 `test real codex-login` 自动先跑单测，通过后再验证登录和额度，不需要先手动运行 `test unit codex-login`。真实验证使用 `dist/` 中的正式包，日常安装使用该包字节一致的仓外副本，不重新打包。测试 home 和运行现场在 `.tmp` 下隔离，不借用开发或日常 profile。
 
@@ -178,11 +178,11 @@ flowchart TD
 2. **核对验收。** 按 §4.1 查该包在目标平台和 DSH 版本上的最近一次真实验收。只接受该次完整通过的报告，按报告指定的批次核对清单摘要、包名、版本及 tarball 实际 SHA-256。显示包身份、批次和验收结果，不自动构建、重打包、补跑测试或回退历史成功记录。
 3. **拒绝安装。** 缺包、缺报告、未通过或不匹配均返回非零，指出原因并提示在匹配环境运行 `node scripts/dev.mjs test real ID`。拒绝和预览均不写目标或归档。
 
-**保留仓外归档作为稳定安装来源。** 仅在用户实装时，按 §4.1 持锁复查，再将正式清单和所选 tarball [按批次归档](../scripts/src/core/daily-archive.ts#L16-L39)，默认目录为 `~/.local/share/dsh-plugin/releases/<batch>/`。已有文件摘要一致就复用，不一致则停止，不覆盖。安装器从归档副本安装，保留已有配置，核对安装字节及 profile 依赖声明和锁文件中的 `file:` 路径。这样移动仓库或清理 `dist/` 不会使已安装插件丢失本地依赖来源。仍被引用的归档不得删除；归档不能替代新安装所需的验收报告。
+**保留仓外归档作为稳定安装来源。** 仅在用户实装时，按 §4.1 持锁复查，再将正式清单和所选 tarball [按批次归档](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/daily-archive.ts#L16-L39)，默认目录为 `~/.local/share/dsh-plugin/releases/<batch>/`。已有文件摘要一致就复用，不一致则停止，不覆盖。安装器从归档副本安装，保留已有配置，核对安装字节及 profile 依赖声明和锁文件中的 `file:` 路径。这样移动仓库或清理 `dist/` 不会使已安装插件丢失本地依赖来源。仍被引用的归档不得删除；归档不能替代新安装所需的验收报告。
 
 ## 3. 操作接口与范围选择（拟议）
 
-§2 是已确认行为，以下为实现建议，不是当前使用说明。沿用[开发 CLI](../scripts/src/dev-cli.ts)与[独立安装入口](../scripts/src/install-cli.ts)。除初始化和日常安装外，表中省略 `node scripts/dev.mjs`。
+§2 是已确认行为，以下为实现建议，不是当前使用说明。沿用[开发 CLI](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/dev-cli.ts)与[独立安装入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/install-cli.ts)。除初始化和日常安装外，表中省略 `node scripts/dev.mjs`。
 
 | 接口 | 变化 | 输入、输出与停止条件 |
 |---|---|---|
@@ -210,7 +210,7 @@ flowchart TD
 |---|---|
 | 仓库说明文档、仅锁文件格式变化且解析结果和校验值未变 | 无适用项。解析内容或校验值改变时按依赖方处理，不当作格式变化 |
 | 专属单测、按目录或模块边界能明确隔离的纯逻辑 | 对应插件加入 `unit` |
-| 新插件、真实测试、Host、Client、patch、包元数据及随包资源（含随包文档） | 对应插件同时加入 `unit` 和 `real` |
+| 新插件、真实测试、Host、Client、patch、包元数据及随包资源 | 对应插件同时加入 `unit` 和 `real`。当轮包括随包 README；自 `fd246ae` 起，仅编辑插件根 README 不选功能测试，删除必需的 README 仍触发检查。见[现行规则](../test/README.md) |
 | 同一文件混合多种职责，或只确定插件、无法证明是纯逻辑 | 该插件加入 `unit` 和 `real`，不扩大到其他插件 |
 | 共享库、公共脚本或公共测试 | `repo` 选对应公共检查；对受影响的调用方按上述规则选择。涉及打包、安装或宿主行为的调用方必须真实验证 |
 
@@ -221,7 +221,7 @@ flowchart TD
 | 单个或多个插件 | 复用 `build plugin ID --check` 对应的包任务，覆盖选中插件的 Host 和适用的 Client 类型，不遍历无关插件 |
 | 共享库变更 | 检查改动库及受影响插件；依赖库的声明只准备一次 |
 | 公共脚本或测试代码 | 检查受影响的脚本或测试工程；已有编译步骤完成同等检查时不重复执行 |
-| 依赖升级或显式 `test all` | 检查脚本工程、测试工程、全部共享库及所有活跃插件的 Host 和适用的 Client。复用[仓库级检查](../scripts/src/commands/build.ts#L18-L28)的目标声明、目录清单和插件检查，补齐它未覆盖的工程 |
+| 依赖升级或显式 `test all` | 检查脚本工程、测试工程、全部共享库及所有活跃插件的 Host 和适用的 Client。复用[仓库级检查](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/build.ts#L18-L28)的目标声明、目录清单和插件检查，补齐它未覆盖的工程 |
 | 纯仓库文档等无适用项 | 不运行类型检查，按 `not-applicable` 处理 |
 
 任一类型检查失败，本平台立即停止，按 §4.1 在 `checks` 中记录失败对象和 `type-check` 错误，后续单测及真实检查标为 `not-run`，返回非零。`--check` 不替代单测所需的实际构建。
@@ -235,7 +235,7 @@ flowchart TD
 | 注册项 | 接口与失败策略 |
 |---|---|
 | `hook.repo-security` | 保留[现有 `pre-commit` 入口](../.security/hooks/pre-commit#L1-L9)，执行 `.security/run staged --require-ready`。扫描通过才允许提交；发现违规、工具未就绪或扫描异常均阻断提交 |
-| `hook.repo-test-cleanup` | 保留 `pre-push` [清理入口](../scripts/src/git-hooks.ts)，不编译、不执行安全扫描。仅按 §2.4 回收过期普通失败现场，工作锁占用即跳过。缺编译输出或清理失败仅告警，不阻断推送 |
+| `hook.repo-test-cleanup` | 保留 `pre-push` [清理入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/git-hooks.ts)，不编译、不执行安全扫描。仅按 §2.4 回收过期普通失败现场，工作锁占用即跳过。缺编译输出或清理失败仅告警，不阻断推送 |
 
 沿用现有[安全注册逻辑](../.security/hook_config.py)和[就绪检查](../.security/manage.py#L971-L1010)，不迁移扫描事件。修改前保存本仓注册原值，失败恢复并报告；遇到同名自定义配置、禁用项或来源冲突先停，不覆盖其他钩子或 `core.hooksPath`。推送清理先于远端接收执行，最终推送失败也可能已清理。
 
@@ -282,7 +282,7 @@ type Report = {
 |---|---|
 | 判断范围与漏测 | `scope` 记录预期范围，不因中途失败缩减。单测、Host、浏览器和公共流程都返回 `Check[]`，执行器按 `owner` 和 `id` 核对后汇总。协作检查归 `repo` |
 | 定位失败 | 准备、安装、启动或清理失败也记为检查项。剩余现场用 `diagnostics` 标明相对报告目录的路径，无现场则省略，不能据此删除文件 |
-| 绑定正式包 | `dsh` 记录实际宿主版本。登记后记录批次、[清单](../scripts/src/core/artifacts.ts#L10-L12)摘要和本次真实验证的目标包身份，单包和全仓共用一个数组，不含辅助包。单测报告不含 `artifact` |
+| 绑定正式包 | `dsh` 记录实际宿主版本。登记后记录批次、[清单](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/artifacts.ts#L10-L12)摘要和本次真实验证的目标包身份，单包和全仓共用一个数组，不含辅助包。单测报告不含 `artifact` |
 
 **本次判定**：按范围展开必测项。缺项、重复、失败、未执行或错包均不能通过。只有差异分析明确无适用项时才用 `not-applicable`，此时 `all` 为 `false`，三个范围列表和 `checks` 都为空数组，原因输出到控制台。显式要求测试却没有用例仍算失败。
 
@@ -294,7 +294,7 @@ type Report = {
 2. **判定。** 安装器只读所指向的 v3 报告。报告须整次 `passed`，目标同时在 `scope.unit` 和 `scope.real` 中，必测项完整通过，且符合 §2.5。全仓报告不得拆出局部成功。验收进行中、中断、失败、缺报告或写入失败均拒绝，不向前找旧成功，不拼接报告。测试执行器不使用该指向跳过任何检查。
 3. **并发。** 验收与实装都先取工作锁，再取批次锁。实装取得工作锁后，按运行 ID 定位报告和批次，再在批次锁内复核并归档安装；只读预览不产生安装授权。
 
-例如，同一包先在单插件批次 A 通过，后在全仓批次 B 失败，此时拒绝安装。重新运行 `test real ID` 并通过，即使[复用较早的批次 A](../scripts/src/commands/pack.ts#L74-L86)，也按新报告安装 A。B 的失败报告保留，现场按 §2.4 回收。此例只说明安装选择，不代表失败的全仓验证已通过。
+例如，同一包先在单插件批次 A 通过，后在全仓批次 B 失败，此时拒绝安装。重新运行 `test real ID` 并通过，即使[复用较早的批次 A](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/pack.ts#L74-L86)，也按新报告安装 A。B 的失败报告保留，现场按 §2.4 回收。此例只说明安装选择，不代表失败的全仓验证已通过。
 
 ### 4.2 真实验证的调用顺序
 
@@ -327,14 +327,14 @@ sequenceDiagram
 ```
 
 - **目录传递**：入口从当前 checkout 定位根目录并一次性分配 §2.4 的工作目录，向下传绝对路径。子进程的 `TMPDIR`、`TMP`、`TEMP` 指向其中已创建的临时子目录，不改父进程环境。显式指定浏览器、编译器和测试辅助函数的输出位置，不按编译文件层级或 `cwd` 反推。创建和清理前校验实际路径；越界、链接重定向或不可写时停止并报错，不换位置重试。
-- **生命周期**：验收执行器（基线 `test/src/runner/verify-artifacts.ts`）只创建一个运行上下文，复用[安装与内容核对](../test/src/common/harness/artifact-install.ts)和[Web 生命周期](../test/src/common/harness/web.ts)。目标包与辅助包按包名去重，各安装一次。嵌套步骤复用工作锁，固定包访问仍持批次锁。
+- **生命周期**：验收执行器（基线 `test/src/runner/verify-artifacts.ts`）只创建一个运行上下文，复用[安装与内容核对](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/artifact-install.ts)和[Web 生命周期](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/web.ts)。目标包与辅助包按包名去重，各安装一次。嵌套步骤复用工作锁，固定包访问仍持批次锁。
 - **统一生成测试配置**：每个辅助插件只有一处配置定义。执行器按 `Scope.real` 选取所需辅助包，在启动 DSH 前一次性写出测试 patch，放在本次 `work/` 内。各组检查不再分别写入或覆盖同一插件的配置，不引入通用合并器、冲突处理规则或新的命令行参数。
-- **角色测试示例**：仅当 `role-agent` 在 `Scope.real` 中时，才为[角色测试辅助插件](../test/fixtures/plugins/role-agent/contract/index.js#L88-L91)生成一条 `role-agent-contract` 配置：`{ auditProof: true, m5Proof: true, integrationProof: scope.all }`。单插件验证只启用能力检查所需的前两项；全仓验证再启用协作接口，仍使用同一个实例。此配置不写入开发或日常 profile。
-- **公共用例不嵌套整套验收**：[固定包用例](../test/src/common/environment/real/artifacts.test.ts)和[外部目标用例](../test/src/common/environment/real/targets.test.ts)中的同批正向检查改读本次运行结果；错摘要、错平台等反例用临时副本验证，不改正式批次。必须验证外部安装器时用专用测试包和临时目标，不为同一插件重复安装。按实际 `plugin add` 调用计数，不只统计外层命令。
-- **探针**：`prepare` 只声明所需辅助包和检查 ID，`check` 接收已就绪的上下文并返回结果。[角色能力探针](../test/src/plugins/role-agent/l4/capability.ts#L15-L33)和组合检查（基线 `test/src/runner/l6.ts`）原先各自准备的启动配置移到执行器统一生成，探针不再自行装包或启服。保留 Host-only 能力契约。
+- **角色测试示例**：仅当 `role-agent` 在 `Scope.real` 中时，才为[角色测试辅助插件](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/fixtures/plugins/role-agent/contract/index.js#L88-L91)生成一条 `role-agent-contract` 配置：`{ auditProof: true, m5Proof: true, integrationProof: scope.all }`。单插件验证只启用能力检查所需的前两项；全仓验证再启用协作接口，仍使用同一个实例。此配置不写入开发或日常 profile。
+- **公共用例不嵌套整套验收**：[固定包用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/environment/real/artifacts.test.ts)和[外部目标用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/environment/real/targets.test.ts)中的同批正向检查改读本次运行结果；错摘要、错平台等反例用临时副本验证，不改正式批次。必须验证外部安装器时用专用测试包和临时目标，不为同一插件重复安装。按实际 `plugin add` 调用计数，不只统计外层命令。
+- **探针**：`prepare` 只声明所需辅助包和检查 ID，`check` 接收已就绪的上下文并返回结果。[角色能力探针](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/role-agent/l4/capability.ts#L15-L33)和组合检查（基线 `test/src/runner/l6.ts`）原先各自准备的启动配置移到执行器统一生成，探针不再自行装包或启服。保留 Host-only 能力契约。
 - **浏览器协议**：将现有功能清单（基线 `test/contracts/l5-suites.v2.json`）迁移为唯一功能表，删除 `baseline`，保留 owner、入口、辅助包和安装后必测 ID。传入 `DSH_E2E_URL`、`DSH_E2E_ARTIFACTS`、`DSH_E2E_WORKSPACE`、`DSH_E2E_TIMEOUT_MS`，取消 `DSH_E2E_MODE`。子进程通过临时 `results.json` 直接传递 `Check[]`，不另写整体通过标志。非零退出、超时、缺文件或检查集合不符均失败。
-- **隔离状态，不重装**：每组浏览器检查新建上下文和会话。`codex-login` 先做[登录检查](../test/src/plugins/codex-login/l5/login.mjs)，确认路由缺失后配置路由；再做[额度检查](../test/src/plugins/codex-login/l5/quota-entry.mjs)，确认路由已启用。服务端配置不会随浏览器上下文清空。[组合用例](../test/src/integration/l6/browser.mjs#L100-L106)改为确认并使用已配置的路由，不再次添加；各组自行创建会话，不沿用上一组的当前会话。
-- **协作只测新增行为**：复用本次已通过的能力检查，不重复调用[组合用例中的角色能力接口](../test/src/integration/l6/browser.mjs#L152-L158)。保留新建普通与角色会话、检查工具隔离和跨插件界面行为的断言。前置能力缺失或失败即停止，不读历史结果补齐。
+- **隔离状态，不重装**：每组浏览器检查新建上下文和会话。`codex-login` 先做[登录检查](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/codex-login/l5/login.mjs)，确认路由缺失后配置路由；再做[额度检查](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/codex-login/l5/quota-entry.mjs)，确认路由已启用。服务端配置不会随浏览器上下文清空。[组合用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/integration/l6/browser.mjs#L100-L106)改为确认并使用已配置的路由，不再次添加；各组自行创建会话，不沿用上一组的当前会话。
+- **协作只测新增行为**：复用本次已通过的能力检查，不重复调用[组合用例中的角色能力接口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/integration/l6/browser.mjs#L152-L158)。保留新建普通与角色会话、检查工具隔离和跨插件界面行为的断言。前置能力缺失或失败即停止，不读历史结果补齐。
 
 ### 4.3 失败和收尾
 
@@ -345,7 +345,7 @@ sequenceDiagram
 | 断言通过 → 收尾 | 核对结果，确认退出后只清本次临时数据，再原子写入终态报告。清理成功才能标 `passed` |
 | 退出、清理或写入异常 | 返回非零，只保留剩余数据。清理失败时尽可能写失败报告；清理完成后报告写入失败则打印脱敏错误、运行 ID 和可用路径，不承诺恢复已删现场，不恢复旧通过。退出不明时保锁，不按 PID 抢锁 |
 
-运行器（基线 `test/src/common/harness/test-run.ts`）负责本次收尾，不在各阶段提前删现场。[历史回收器](../test/src/runner/cleanup.ts#L20-L46)改用 §2.4 的运行目录和[既有工作锁与归属记录](../scripts/src/core/test-storage.ts)，仅按已确认的结束时间和状态回收失败现场，不按文件修改时间、报告中的 `diagnostics` 或目录名猜测。清理成功后报告中的路径仅表示原现场位置。本次收尾清理出错则验证失败；推送清理失败仅告警。
+运行器（基线 `test/src/common/harness/test-run.ts`）负责本次收尾，不在各阶段提前删现场。[历史回收器](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/runner/cleanup.ts#L20-L46)改用 §2.4 的运行目录和[既有工作锁与归属记录](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/test-storage.ts)，仅按已确认的结束时间和状态回收失败现场，不按文件修改时间、报告中的 `diagnostics` 或目录名猜测。清理成功后报告中的路径仅表示原现场位置。本次收尾清理出错则验证失败；推送清理失败仅告警。
 
 认证场景不为补 trace 开启敏感录制，报告注明原因。不上传原始日志、trace 或凭据；托管 CI 现场只在执行机生命周期内可用。
 
@@ -356,8 +356,8 @@ sequenceDiagram
 ### 5.1 第一批：收拢临时目录，迁移初始化与钩子
 
 1. **先复现路径问题。** 按 §6 的目录边界用例，在当前仓库 `.tmp/` 内准备隔离仓库和模拟外部目录，记录运行期间的写入。定位写到父目录或系统临时目录的调用，不扫描或删除实际仓库外的遗留物。
-2. **从入口传递路径。** 从[命令上下文](../scripts/src/core/command-context.ts#L53-L64)传入工作目录，先迁移[临时目录辅助函数](../test/src/common/harness/tmp.ts)、[编译输出](../scripts/src/core/test-entry.ts)、工具探测和子进程环境，再迁移安全扫描。保持原有测试入口可用，不同时重排用例目录。
-3. **迁移初始化。** 新增 `scripts/init.sh`，复用[安全安装](../.security/setup.sh)和[清理钩子注册入口](../scripts/git-hooks.mjs)，保持 `pre-commit` 和 `pre-push` 各自职责不变。确认能接管注册后，同批移除根 `postinstall`，调整依赖安装用例和 CI 工具准备。清理钩子暂不操作新目录。
+2. **从入口传递路径。** 从[命令上下文](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/command-context.ts#L53-L64)传入工作目录，先迁移[临时目录辅助函数](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/tmp.ts)、[编译输出](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/test-entry.ts)、工具探测和子进程环境，再迁移安全扫描。保持原有测试入口可用，不同时重排用例目录。
+3. **迁移初始化。** 新增 `scripts/init.sh`，复用[安全安装](../.security/setup.sh)和[清理钩子注册入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/git-hooks.mjs)，保持 `pre-commit` 和 `pre-push` 各自职责不变。确认能接管注册后，同批移除根 `postinstall`，调整依赖安装用例和 CI 工具准备。清理钩子暂不操作新目录。
 
 **完成条件：** V1、V2、V3 的提交扫描部分及本批目录边界通过。普通依赖安装不改钩子；注册失败恢复原配置，已有提交前安全扫描保持有效。
 
@@ -371,9 +371,9 @@ sequenceDiagram
 
 ### 5.3 第三批：按单插件、全仓、安装的顺序接通真实验证
 
-1. **先跑通一个插件。** 以 `codex-login` 为首条完整路径。由验收执行器（基线 `test/src/runner/verify-artifacts.ts`）复用[正式打包](../scripts/src/commands/pack.ts)、[安装核对](../test/src/common/harness/artifact-install.ts)和[Web 生命周期](../test/src/common/harness/web.ts)。按 §4.2 迁移登录和额度，确认单测失败时不打包，通过后只安装、启动一次。
+1. **先跑通一个插件。** 以 `codex-login` 为首条完整路径。由验收执行器（基线 `test/src/runner/verify-artifacts.ts`）复用[正式打包](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/pack.ts)、[安装核对](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/artifact-install.ts)和[Web 生命周期](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/web.ts)。按 §4.2 迁移登录和额度，确认单测失败时不打包，通过后只安装、启动一次。
 2. **再扩到全仓。** 接入 `role-agent` 的无浏览器路径、通知与压缩计数；统一生成测试配置，最后接协作检查。迁出旧分级执行器中的有效断言，核对实际安装次数、角色能力接口调用次数和路由状态。
-3. **接通收尾和安装。** 接入验收登记、独立报告和现场归属记录，再改[历史回收器](../test/src/runner/cleanup.ts)。让[安装器](../scripts/src/commands/profile-install.ts#L41-L48)预览、实装和保留的批量入口共用严格预检，取消直接安装路径（基线 `scripts/src/commands/install-artifacts.ts`）绕过报告的行为。批量操作先核完全部选中包再归档。只在隔离目标上验证，不触碰用户 profile。
+3. **接通收尾和安装。** 接入验收登记、独立报告和现场归属记录，再改[历史回收器](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/runner/cleanup.ts)。让[安装器](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/profile-install.ts#L41-L48)预览、实装和保留的批量入口共用严格预检，取消直接安装路径（基线 `scripts/src/commands/install-artifacts.ts`）绕过报告的行为。批量操作先核完全部选中包再归档。只在隔离目标上验证，不触碰用户 profile。
 
 **完成条件：** V3 的回收部分及 V7–V14 的内部路径通过。将 V5 的开发重载和 V7 的并行运行放在同一轮验证，确认开发会话不受影响。复用同次运行核对清理与报告，确认失败不能放行安装、重验成功能安装同一份包。报告写入、安装读取和回收规则必须一起就绪。
 
@@ -425,10 +425,10 @@ sequenceDiagram
 - V10–V12：`099ea240-6feb-473d-ae69-74e24be1be86` 浏览器中途 SIGTERM，后续 12 项未执行，进程和锁已释放。批次 `423fa9c2-1ace-4844-8596-ea81fe0c7a64` 重验 `94d6fdb7-59b1-4844-b521-da30bb326087` 和并行 V7 均通过，成功运行无 work，历史失败仍保留。修正额度事件与首帧请求竞态、固定包验收期间无关源码改动干扰。V14：隔离安装定向 19 项通过，含专用合成包及报告配真实 DSH 安装、更新、移动模拟仓库、失败和预览，未操作日常目标。
 - V9 联跑先后发现无默认工作区、辅助面板挤占窄屏和跨上下文主题偏好；改为显式创建工作区、按场景启用辅助面板、恢复系统主题。后续修复额度语言持久化及 Chromium 完整版套接字路径过长。全仓 `4bbdae25be3d3498d525`（批次 `3b401fff-d592-4628-9278-9c0fafb84066`）79/79，单实例四插件，浏览器 13+6+6+14、协作 4 项；公共前置 299 通过、1 项平台跳过，插件单测 287、环境后置 14 全过。成功现场已删除。更长仓库路径和 macOS 待第四批验证。
 
-**第四批（2026-12-16，Linux，`c92a494c3ee38b9f157f046707083774bd5cce80`）**：切换[公开入口](../scripts/src/dev-cli.ts)、[差异工作流](../.github/workflows/tests.yml)、[浏览器功能表](../test/contracts/browser.json)和[统一执行器](../test/src/runner/verification.ts)。删除旧执行器、基线及旧快测、证明缓存；保留构建、类型和候选包缓存。两份交付清单或说明有改动，codex-login 和 compaction-count 均升至 0.2.4。
+**第四批（2026-12-16，Linux，`c92a494c3ee38b9f157f046707083774bd5cce80`）**：切换[公开入口](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/scripts/src/dev-cli.ts)、[差异工作流](../.github/workflows/tests.yml)、[浏览器功能表](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/test/contracts/browser.json)和[统一执行器](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/test/src/runner/verification.ts)。删除旧执行器、基线及旧快测、证明缓存；保留构建、类型和候选包缓存。两份交付清单或说明有改动，codex-login 和 compaction-count 均升至 0.2.4。
 
 - V1、V4、V6–V9：在 `.tmp` 下由暂存区创建独立 Git 副本，单独初始化，不共享 node_modules。公开 `test unit compaction-count`（`9c67ec4428ec91752ace`）、`test real role-agent`（`52be6f05daea43196471`）、`test real codex-login --test-browser chromium`（`aab6da706883d1d75d5f`）均成功。`test all` 冷仓 `38276ba567bb44c53c1a` 和工作仓 `eaffb477643fecf7c513` 均 79/79。公共前置 243、插件 287、公共后置 14 项通过，另有 Windows 专用 shim 1 项跳过。全部适用浏览器断言和 I1–I4 通过。无真实 OAuth、桌面或系统通知人工验收。
 - 差异范围与失败：本地以 `e5dcb3ae` 为基准，预览与 `e9cc156eb6c02782f651` 的 scope 相同，四包、四组公共检查、无协作，74/74。模拟 CI 无差异 `827ba24f6aef54737f30` 为 not-applicable。隔离脚本注入 TS2322，`81930ac8b99b5257646e` 报 type-check 失败，其余 78 项未执行；未知路径预览拒绝。移除命令均有迁移提示。
 - V11–V14：实跑检查报告及成功现场清理。用冷仓全仓批次 `7a699e4a-2535-47cf-9a72-3135d84d624b` 和单独创建的模拟外部 Web profile 实测安装：归档父目录与 home 重叠被拒，分开后预览不创建归档、目标清单不变，实装成功、依赖指向仓外正式包副本，status 可读。未使用日常目标。
 - 修正：早期临时副本共享 node_modules 导致主仓工作区链接被改写，首次公开全仓在通知单测失败。冻结重装恢复六条链接；独立副本和工作仓分别通过，复查链接未变。长路径 Chromium 套接字改以测试工作目录为基准，长路径冷仓通过。类型检查移至范围选择后，避免仅预览时触发检查。
-- **未完成验收**：当前无 macOS 执行环境，未推送、未触发远程 Actions、未核实远端分支保护；兼容检查名保留。未声称跨平台或未记录的故障场景已通过。下一步在 macOS 独立检出按本节实跑，核对远端门禁后再关闭验收。
+- **未完成验收**：第四批本地验收时尚未推送。合并后 [Actions #67](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092) 的 Ubuntu 任务通过，macOS 任务未获运行器而取消。仍需补验 macOS 并核对分支保护要求。

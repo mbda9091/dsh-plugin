@@ -31,7 +31,7 @@
 ## 已知限制
 
 - 已保存授权只表示本地 grant 存在，不证明套餐、额度或模型可用。
-- 额度使用公开凭证服务中已保存的有效 Codex access token，只读兼容 RC.2 锁定的 pi-ai 1.10.0 原生 OAuth grant（`access`、`accountId`、毫秒时间戳 `expires`）；不读凭据文件、refresh token，也不写授权。access 过期或服务端拒绝时显示“授权需更新”，由宿主刷新或在模型设置重新登录后恢复。
+- 额度使用公开凭证服务中已保存的有效 Codex access token，仅读取仓库锁定的 pi-ai 1.10.0 原生 OAuth grant（`access`、`accountId`、毫秒时间戳 `expires`）；不读凭据文件、refresh token，也不写授权。access 过期或服务端拒绝时显示“授权需更新”，由宿主刷新或在模型设置重新登录后恢复。
 - 额度来自 Codex 后台 usage 接口，百分比属于订阅周窗口，不代表精确 token 总量或特定模型可用性。周窗口缺失、未知授权格式、自定义端点和网络故障会明确显示状态；旧采样标为“已过期”。
 - 凭证存储只读时不启动登录。重新登录会覆盖同一凭证键；失败或取消不主动删除旧授权。
 - 本地退出只删除 `llm-pi-ai/openai-codex` 记录，可能影响同一 home 的其他 profile，不撤销服务端授权。在途请求、取消后的迟到保存和跨进程竞争沿用宿主行为。
