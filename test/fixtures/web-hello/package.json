@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Minimal Web fixture plugin for the DSH Web L5 harness",
   "dependencies": {
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-registry-ptc": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tool-ask-user": "0.3.0-rc.2"
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tool-registry-ptc": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tool-ask-user": "0.3.0-rc.3"
   },
   "exports": {
     ".": "./index.js",

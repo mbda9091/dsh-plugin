@@ -23,7 +23,7 @@
 
 | 项 | 值 |
 |---|---|
-| dsh 版本 | `0.3.0-rc.2` |
+| dsh 版本 | `0.3.0-rc.3` |
 | profile | 开发固定 `web`；测试一次性 `web`；外部安装必须显式填写 profile，其他字段按规则解析 |
 | profile 目录 | 由对应上下文的 home/profile 组合，不继承日常 `DSH_PROFILE_DIR` |
 | `DSH_HOME` | 开发 `.local/dsh-dev/home`；测试 `.tmp`；外部目标解析出的 home |
@@ -363,7 +363,7 @@ node tool/install.mjs notify-web --profile my-web
 - **外部固定来源**：外部 install 默认将原清单及所选固定包归档至 `~/.local/share/dsh-plugin/releases`，可用 `--archive-root <外部绝对目录>` 覆盖；始终从外部归档副本 add/update；保留 install 完整性和兼容性检查并核对 lockfile 和安装字节。逐包报告同步到归档父目录 `receipts`。仍被 profile 引用的归档不得随仓库清理删除。详见 [日常隔离方案](docs/archive/daily-environment-isolation-plan.md)。
 
 - **运行时零依赖**是默认目标：Host 侧只用 `ctx` 提供的服务与 Node 内置模块；Client 侧用浏览器模块表里的 React。这样插件被链接进 profile 后不需要额外安装步骤。
-- **类型依赖**放在 `devDependencies`，版本与运行时对齐（`@deepseek-ai/dsh-*` 用 `0.3.0-rc.2`，cordis 用 `4.2.0`，TypeScript 固定 `7.0.2`）。它们不会进入运行时产物。
+- **类型依赖**放在 `devDependencies`，版本与运行时对齐（`@deepseek-ai/dsh-*` 用 `0.3.0-rc.3`，cordis 用 `4.2.1`，TypeScript 固定 `7.0.2`）。它们不会进入运行时产物。
 - **场景门禁**：`build` 先跑 `check-targets` 校验 `dsh.targets`、locale 前缀和 README 场景，再跑 `catalog --check`；`CATALOG.md` 由 `catalog` 生成，不要手改。校验和目录生成实现在 `tool/repo/`，统一通过 `node tool/dev.mjs <command>` 调用。
 - **构建**：`src/*.ts` → `lib/*.js` + `lib/*.d.ts`，产物**不入库**。只从根目录调用 `node tool/dev.mjs` 或根脚本（如 `node --run build -- plugin notify-web`），不要直接运行插件包内的 Wireit 任务。入口持工作锁、隔离环境并解析工具。Wireit 只管理本地构建、检查、候选包；新增输入、资源或跨包依赖时同步更新任务声明。
   - `node tool/dev.mjs build` 准备全仓输出；仅完整成功后写入源码及 lib 哈希构建记录，`pack --skip-build` 必须匹配该记录。`pack plugin ID` 仅准备所选包，不接受 `--skip-build`。
