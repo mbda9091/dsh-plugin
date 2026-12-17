@@ -10,6 +10,8 @@ export async function setLanguage(page, value) {
   const row = page.getByText(/^(Language|语言)$/).locator('..').locator('..')
   await row.getByRole('button').click()
   await page.getByRole('menuitem', { name: value === 'en' ? 'English' : '中文', exact: true }).click()
+  // The UI switches optimistically; a settings refresh can still restore the old locale.
+  await page.waitForFunction(id => window.__DSH_WEB_UI_SUPPORT__.localeConfirmed(id), value, { timeout: 15_000 })
   await openModels(page)
 }
 

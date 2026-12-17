@@ -2,8 +2,13 @@ window.__DSH_WEB_UI_SUPPORT__ = { applied: false, error: null }
 window.__ModuleLoader__.load({
   id: '@mbda9091/web-ui-support',
   factory() {
-    return { inject: ['workspaces', 'uiWorkspace'], apply(ctx) {
+    return { inject: ['workspaces', 'uiWorkspace', 'configForms', 'locale'], apply(ctx) {
       const state = window.__DSH_WEB_UI_SUPPORT__
+      const language = ctx.configForms.get('locale')
+      state.localeConfirmed = id => {
+        const form = language.getSnapshot()
+        return form.status === 'ready' && form.value?.preference === id && ctx.locale.getSnapshot().active === id
+      }
       state.applied = true
       state.openSession = id => ctx.get('uiWorkspace').openSession(id)
       state.openWorkspace = async path => {
