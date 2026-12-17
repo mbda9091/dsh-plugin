@@ -36,6 +36,9 @@ node tool/dev.mjs ci --base "$base"
 
 - 登记正式包后的报告：`dist/verification/<run>/report.json`。其余报告：`.tmp/tests/<run>/report.json`。
 - 工作目录：`.tmp/tests/<run>/work/`。成功即清理；失败按报告中的 `diagnostics` 定位日志和可用的 trace。不要提交或公开认证信息、截图和 trace。
+- 失败先看 `runErrors` 的 `primary`（没有对应检查的运行异常），否则看首个 `failed` 的 `owner`、`id` 和 `error`。`teardown` 和 `repo/cleanup` 可能记录独立收尾错误。运行失败可以没有失败检查；旧报告可能没有 `runErrors`。
+- Node 测试最多展示三条不同失败摘要。`declared` 是用例声明位置，不是断言位置；`compiled` 指编译后的文件。完整断言和堆栈看 `evidence` 指向的 TAP，路径相对 `diagnostics`。提前退出或证据不完整时可能只有退出码、信号或阶段。
+- 浏览器只有明确的断言 ID 和已验证的进度一致时才标记对应项失败。组名不是失败用例；启动、超时、中断或关闭异常不归给下一项。`not-run` 表示没有可确认的完成结果，包括未到达或被中断。截图、日志等仅在现场留存期间可用。
 - 普通失败保留七天后，推送前钩子可清理已登记的 `work/`。`node tool/dev.mjs test-env-clean` 预览，追加 `--apply` 才执行。报告、正式包、未确认退出的现场不清理。不要按 PID 自动删除遗留锁。
 - `pack` 只产包；单测或纯打包不会刷新验收。真实验证登记后即使失败或中断，也不回退旧成功。验证结束不会向用户环境安装。另见[严格安装](../tool/README.md#正式安装与状态查询)。
 

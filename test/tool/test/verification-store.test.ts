@@ -64,6 +64,7 @@ it('V13: reject stale or malformed evidence, missing and repeated checks, wrong 
     assert.ok(browser)
     for (const change of [
       { version: 2 }, { finishedAt: 'not a date' }, { platform: 'mac' }, { dsh: '0.3.1' }, { node: null },
+      { runErrors: ['primary · browser/close'] }, { runErrors: [] },
       { checks: report.checks.filter(c => c !== browser) }, { checks: report.checks.concat(browser) },
       { checks: report.checks.map(check => ({ ...check, status: 'not-run' })) },
       { scope: { ...single, real: [] } }, { scope: { ...single, unit: [] } }, { scope: { ...single, real: id } },

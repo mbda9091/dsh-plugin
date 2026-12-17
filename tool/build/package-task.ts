@@ -20,7 +20,12 @@ export async function runPackageTask(plugin: Plugin, task: 'build' | 'check' | '
   }
   // --rebuild supplies a fresh Wireit CLI argument (part of its documented task key).
   const args = task === 'build' && request ? ['--', '--', request] : []
-  const result = spawnSync(process.execPath, ['--run', task, ...args], { cwd: plugin.dir, env, stdio: 'inherit' })
+  const command = ['--run', task, ...args]
+  if (context.purpose === 'test') {
+    const { runVerificationTask } = await import('../test/test-entry.js')
+    return runVerificationTask(`${plugin.dirName} ${task}`, command, plugin.dir, env)
+  }
+  const result = spawnSync(process.execPath, command, { cwd: plugin.dir, env, stdio: 'inherit' })
   if (result.error) throw result.error
   return result.status ?? 1
 }

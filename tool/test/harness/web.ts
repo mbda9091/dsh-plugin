@@ -1,9 +1,9 @@
 import { UnconfirmedTestExit } from './failure.js'
-import { redactLaunchTokens } from '../../shared/redaction.js'
+import { diagnostic, DiagnosticError, withEvidence } from '../diagnostic.js'
 import type { WebHarness } from '../test-contract.js'
 import { readFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { runToFilesAsync, sleep, startToFiles, stopOwnedTree, tail, waitForHttp, waitForHttpClosed, waitForServerUrl } from '../../shared/exec.js'
+import { runToFilesAsync, sleep, startToFiles, stopOwnedTree, waitForHttp, waitForHttpClosed, waitForServerUrl } from '../../shared/exec.js'
 import type { RunResult } from '../../shared/exec.js'
 import { repoRoot } from '../../shared/root.js'
 import { commandEnv, configuredPnpm, isolatedWebEnv } from '../../command-context.js'
@@ -44,13 +44,10 @@ export async function runDsh(
     stdoutPath: join(context.logDir, `${label}.out.log`),
     stderrPath: join(context.logDir, `${label}.err.log`),
   })
-  if (result.timedOut) throw new Error(`dsh ${args.join(' ')} timed out after ${timeoutMs}ms (${label})`)
-  if (result.status !== 0) {
-    throw new Error(
-      `dsh ${args.join(' ')} exited with ${result.status} (${label})\n` +
-        `stdout:\n${result.stdout.trim() || '(empty)'}\n` +
-        `stderr:\n${result.stderr.trim() || '(empty)'}`,
-    )
+  if (result.timedOut || result.status !== 0) {
+    const reason = result.timedOut ? `timed out after ${timeoutMs}ms` : `exit ${result.signal ?? result.status}`
+    throw new DiagnosticError(withEvidence(`dsh ${label}: ${reason}`, context.runDir,
+      ['err', 'out'].map(stream => join(context.logDir, `${label}.${stream}.log`))))
   }
   return result
 }
@@ -74,6 +71,17 @@ export async function initProfile(context: WebHarness, label: string, home: stri
 }
 
 
+/** Never let a failed stop replace a prior callback error or lose the lock-retention signal. */
+export async function withWebShutdown<T>(run: () => Promise<T>, stop: () => Promise<void>): Promise<T> {
+  let primary: ErrorOptions | undefined
+  try { return await run() }
+  catch (error) { primary = { cause: error }; throw error }
+  finally {
+    try { await stop() }
+    catch (error) { throw new UnconfirmedTestExit(`web/close · ${diagnostic(error)}`, primary) }
+  }
+}
+
 export async function serveAndCheck(
   context: WebHarness,
   label: string,
@@ -93,32 +101,30 @@ export async function serveAndCheck(
   })
 
   let url: string | undefined
-  try {
-    url = await waitForServerUrl(started, { urlPattern: /dsh web:\s*(http:\/\/\S+)/, timeoutMs: context.options.timeoutMs, signal: context.signal })
-    const status = await waitForHttp(url, context.options.timeoutMs, 300, context.signal)
-    if (status !== 200) throw new Error(`GET ${url} returned ${status}, expected 200`)
-
-    // Loader warnings are written while plugins activate; wait briefly so the
-    // captured stderr is complete before asserting on it.
-    await sleep(500)
-    const detail = await check(url, readTextSafe(stderrPath))
+  return withWebShutdown(async () => {
+    try {
+      url = await waitForServerUrl(started, { urlPattern: /dsh web:\s*(http:\/\/\S+)/, timeoutMs: context.options.timeoutMs, signal: context.signal })
+      const status = await waitForHttp(url, context.options.timeoutMs, 300, context.signal)
+      if (status !== 200) throw new Error(`GET ${url} returned ${status}, expected 200`)
+      // Let loader warnings reach the captured stderr before checking activation.
+      await sleep(500)
+    } catch (error) {
+      throw new DiagnosticError(withEvidence(`web/start · ${diagnostic(error)}`, context.runDir, [stderrPath, stdoutPath]))
+    }
+    const detail = await check(url, readTextSafe(stderrPath)).catch(error => {
+      if (error instanceof DiagnosticError || error instanceof UnconfirmedTestExit) throw error
+      throw new DiagnosticError(diagnostic(error))
+    })
     context.signal?.throwIfAborted()
     return `${detail} (${url.replace(/\?.*$/, '')})`
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    throw new Error(redactLaunchTokens(`${message}\nstdout:\n${tail(stdoutPath, 15) || '(empty)'}\nstderr:\n${tail(stderrPath, 25) || '(empty)'}`))
-  } finally {
-    try {
-      await stopOwnedTree(started.child)
-      if (url !== undefined) {
-        const clean = new URL(url)
-        clean.search = ''
-        await waitForHttpClosed(clean.href, 10_000)
-      }
-    } catch (error) {
-      throw new UnconfirmedTestExit(redactLaunchTokens(error instanceof Error ? error.message : String(error)))
+  }, async () => {
+    await stopOwnedTree(started.child)
+    if (url !== undefined) {
+      const clean = new URL(url)
+      clean.search = ''
+      await waitForHttpClosed(clean.href, 10_000)
     }
-  }
+  })
 }
 
 function readTextSafe(path: string): string {

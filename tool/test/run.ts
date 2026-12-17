@@ -6,7 +6,8 @@ import { checkTestBrowser, commandEnv, configuredDsh, configuredPnpm, type Comma
 import { hasUnstoppedOwnedProcesses, noteUnconfirmedWorkerExit, runToFilesAsync } from '../shared/exec.js'
 import { safeConfigPath } from '../shared/fs-safety.js'
 import { requirePlugin } from '../repo/plugins.js'
-import { redactLaunchTokens } from '../shared/redaction.js'
+import { diagnostic, DiagnosticError, evidence, safeText, withEvidence } from './diagnostic.js'
+import { readBrowserFailure } from './harness/browser-failure.js'
 import type { WebHarness } from './test-contract.js'
 import { startWork, finishWork, withTestSession } from './test-storage.js'
 import { workspaceDsh } from '../repo/toolchain.js'
@@ -20,28 +21,54 @@ import { runNodeTests } from './node-tests.js'
 import { browserSummary } from './harness/browser-timing.js'
 import { publicRealFiles, runUnits } from './units.js'
 
-function diagnostic(error: unknown) { return redactLaunchTokens(String(error)).slice(0, 1500) }
+export class BrowserFailure extends DiagnosticError {
+  constructor(message: string, readonly checkId?: string, readonly teardown?: string) { super(message) }
+}
+
+/** No planned item owns a failure between steps. Never guess from the first missing result. */
+export function recordFailure(report: Report, error: unknown) {
+  report.status = 'failed'
+  const stop = error instanceof UnconfirmedTestExit && 'cause' in error ? error : undefined
+  const primary = stop ? stop.cause : error
+  const teardown: string[] = []
+  if (primary instanceof BrowserFailure && primary.teardown) teardown.push(`browser · ${primary.teardown}`)
+  if (stop) teardown.push(diagnostic(stop))
+  if (!report.checks.some(c => c.status === 'failed')) {
+    report.runErrors = [`primary · ${diagnostic(primary)}`.slice(0, 1500)]
+  }
+  if (teardown.length) (report.runErrors ??= []).push(`teardown · ${teardown.join('; ')}`.slice(0, 1500))
+}
 
 /** The worker may flush its results while runToFilesAsync is stopping its process tree. */
 export async function runBrowserChecks(expected: Check[], runDir: string, directory: string, execute: () => Promise<void>) {
   let failure: { error: unknown } | undefined
   try { await execute() } catch (error) { failure = { error } }
+  const path = join(directory, 'results.json')
+  const available = evidence(runDir, path)
   try {
-    const path = join(directory, 'results.json')
-    safeConfigPath(runDir, path)
-    const actual: Check[] = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : []
+    const actual: Check[] = available ? JSON.parse(readFileSync(path, 'utf8')) : []
     // Only failed workers may provide a partial set. Validate before mutating the report.
     const completed = failure && Array.isArray(actual) ? expected.slice(0, actual.length) : expected
     assertChecks(completed, actual)
+    if (failure && actual.some((c, i) => c.id !== completed[i]!.id)) throw new Error('out-of-order browser progress')
     for (const item of completed) item.status = 'passed'
+    const error = failure?.error
+    const next = expected[completed.length]
+    if (error instanceof BrowserFailure && error.checkId) {
+      if (available && next && error.checkId === next.id) {
+        next.status = 'failed'
+        next.error = diagnostic(error)
+      } else error.message += available ? ' (conflicting progress)' : ' (no verified progress)'
+    }
   } catch (error) {
-    if (failure) console.error(`invalid browser progress: ${diagnostic(error)}`)
-    else failure = { error }
+    if (failure) {
+      if (failure.error instanceof BrowserFailure) failure.error.message += ' (invalid progress)'
+    } else {
+      const reason = error instanceof SyntaxError ? 'invalid JSON' : 'incomplete verification or invalid checks'
+      throw new DiagnosticError(withEvidence(`browser/results · group ${expected[0]?.owner}/${expected[0]?.id} · ${reason}`, runDir, [path]))
+    }
   }
-  if (!failure) return
-  const failed = expected.find(item => item.status === 'not-run')
-  if (failed) { failed.status = 'failed'; failed.error = diagnostic(failure.error) }
-  throw failure.error
+  if (failure) throw failure.error
 }
 
 /** Only the parent owns status transitions. Unreached checks keep their initial status. */
@@ -102,14 +129,17 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
       const expected = checks.filter(c => c.owner === owner && ids.includes(c.id))
       console.log(`verify: ${owner}/${label} (${expected.length} checks)`)
       await runBrowserChecks(expected, runDir, directory, async () => {
-        const stdoutPath = join(logDir, `${label}.out.log`), start = performance.now()
+        const stdoutPath = join(logDir, `${label}.out.log`), stderrPath = join(logDir, `${label}.err.log`), start = performance.now()
+        const workerTimeout = Math.min(timeoutMs + 30000, 2147483647)
         let stdout: string | undefined
         const result = await runToFilesAsync(process.execPath, [entry], {
-          cwd: runDir, signal, timeoutMs: Math.min(timeoutMs + 30000, 2147483647),
-          stdoutPath, stderrPath: join(logDir, `${label}.err.log`),
+          cwd: runDir, signal, timeoutMs: workerTimeout,
+          stdoutPath, stderrPath,
           env: { ...childEnv(context, context.home), DSH_E2E_URL: url, DSH_E2E_ARTIFACTS: directory,
             DSH_E2E_WORKSPACE: workspace, DSH_E2E_TIMEOUT_MS: String(timeoutMs),
             DSH_L6_MEMBERS: JSON.stringify(set.manifest.packages.map(({ name, client }) => ({ name, client }))) },
+        }).catch(error => {
+          throw new BrowserFailure(withEvidence(`browser/worker · ${owner}/${label} · ${diagnostic(error)}`, runDir, [stderrPath, stdoutPath]))
         }).then(result => {
           stdout = result.stdout
           return result
@@ -124,7 +154,15 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
           } catch { console.log('timing: unavailable') }
         })
         if (result.status !== 0 || result.timedOut) {
-          throw new Error(`browser ${owner} failed: ${result.stderr}`)
+          const reason = result.timedOut ? `timeout after ${workerTimeout}ms` : `exit ${result.signal ?? result.status}`
+          const info = result.timedOut || result.signal ? undefined : readBrowserFailure(result.stderr)
+          const id = info?.phase === 'assertion' && info.id && ids.includes(info.id) ? info.id : undefined
+          const detail = info ? ` · ${safeText(info.message)}` : ''
+          const files = [stderrPath, join(directory, 'failure.png'), join(directory, 'aria.txt')]
+          if (id) files.push(join(directory, id, 'page.png'), join(directory, id, 'trace.zip'), join(directory, id, 'aria.txt'))
+          if (!info) files.push(stdoutPath)
+          throw new BrowserFailure(withEvidence(`browser/${info?.phase ?? 'worker'} · group ${owner}/${label} · ${reason}${detail}`, runDir, files),
+            id, info?.teardown && safeText(info.teardown))
         }
       })
     }
@@ -174,21 +212,24 @@ export async function runVerification(run: string, report: Report, settings: Com
           const input = join(workDir, `${group}-input.json`)
           writeFileSync(input, JSON.stringify(report), { flag: 'wx' })
           const tap = join(workDir, `${group}-real.tap`)
-          if (runNodeTests(files.map(emitted), { ...commandEnv(context), DSH_TEST_WORK: workDir, DSH_ENV_TEST_RUN: workDir,
+          const output = runNodeTests(files.map(emitted), { ...commandEnv(context), DSH_TEST_WORK: workDir, DSH_ENV_TEST_RUN: workDir,
             DSH_ENV_TEST_PNPM: configuredPnpm(context), DSH_VERIFICATION_INPUT: input,
-            ...(scope.all ? { DSH_ENV_TEST_BROWSER: context.config.test.browser, DSH_ENV_TEST_BROWSER_PATH: context.config.test.browserPath ?? undefined } : {}) }, tap)) throw new Error(`environment ${group} failed`)
-          const output = readFileSync(tap, 'utf8')
-          if (!/^# pass [1-9]\d*$/m.test(output) || /^# (skipped|todo|cancelled) [1-9]/m.test(output)) throw new Error(`incomplete environment group: ${group}`)
+            ...(scope.all ? { DSH_ENV_TEST_BROWSER: context.config.test.browser, DSH_ENV_TEST_BROWSER_PATH: context.config.test.browserPath ?? undefined } : {}) }, tap, `environment ${group}`)
+          const incomplete = [...output.matchAll(/^# (skipped|todo|cancelled) ([1-9]\d*)/gm)].map(m => `${m[1]}: ${m[2]}`)
+          if (!/^# pass [1-9]\d*$/m.test(output)) incomplete.unshift('no confirmed passes')
+          if (incomplete.length) {
+            throw new DiagnosticError(withEvidence(`incomplete environment group: ${group} (${incomplete.join(', ')})`, workDir, [tap]))
+          }
         })
         signal.throwIfAborted()
         assertChecks(plannedChecks(scope).slice(0, -1), checks.slice(0, -1))
         report.status = 'passed'
       } catch (error) {
         if (error instanceof UnconfirmedTestExit) noteUnconfirmedWorkerExit()
-        const next = checks.find(c => c.status === 'not-run' && c.id !== 'cleanup')
-        // An abort after the last browser result must not blame a step that never started.
-        if (next && error !== signal.reason && !checks.some(c => c.status === 'failed')) { next.status = 'failed'; next.error = diagnostic(error) }
-        console.error(diagnostic(error))
+        recordFailure(report, error)
+        const failed = checks.find(c => c.status === 'failed')
+        if (failed) console.error(`${failed.owner}/${failed.id}: ${failed.error}`)
+        for (const message of report.runErrors ?? []) console.error(message)
       }
       try {
         await step(checks, 'repo', 'cleanup', async () => finishWork(root, run, signal.aborted || hasUnstoppedOwnedProcesses() ? 'interrupted' : report.status === 'passed' ? 'passed' : 'failed'))
@@ -200,7 +241,8 @@ export async function runVerification(run: string, report: Report, settings: Com
       }
       if (existsSync(workDir)) report.diagnostics = relative(join(root, report.artifact ? 'dist/verification' : '.tmp/tests', run), workDir)
       report.finishedAt = new Date().toISOString()
-      console.log(`${report.status}: ${writeReport(root, run, report)}`)
+      try { console.log(`${report.status}: ${writeReport(root, run, report)}`) }
+      catch (error) { throw new DiagnosticError(`report/write · ${diagnostic(error)}`) }
       return report.status === 'passed' ? 0 : 1
     } finally {
       process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt)

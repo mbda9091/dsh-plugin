@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { markBrowser } from '../../../../tool/.build/test/harness/browser-timing.js'
+import { browserCase, browserFailure, setupFailure, type BrowserFailure } from '../../../../tool/.build/test/harness/browser-failure.js'
 import { runBrowser, url, directory as artifacts, workspace as workspaceRoot } from '../../../../tool/.build/test/harness/browser-results.js'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { ConsoleDiagnosticQueue, classifySidebarConsole } from './console-diagnostics.js'
@@ -131,9 +132,9 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
   markBrowser('context', name)
   const directory = join(artifacts!, name)
   mkdirSync(directory, { recursive: true })
-  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
+  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } }).catch(setupFailure)
   const diagnostics = new ConsoleDiagnosticQueue()
-  let failure: { error: unknown } | undefined
+  let failure: BrowserFailure | undefined
   let page: Page | undefined
   try {
     await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
@@ -143,10 +144,11 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     page.setDefaultNavigationTimeout(30_000)
     monitorPages(context, page, diagnostics)
     markBrowser('body')
-    await body(page, context, directory)
+    const ready = page
+    await browserCase(name, () => body(ready, context, directory))
   } catch (error) {
     markBrowser('error')
-    failure = { error }
+    failure = browserFailure(page ? 'body' : 'setup', error)
   }
   // Classification may read live console handles. Drain before close and again
   // afterwards: a teardown-only error must still fail, even without a trace.
@@ -154,7 +156,7 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     if (!diagnostics.errors.length || failure) return
     markBrowser('console-error')
     try { assert.deepEqual(diagnostics.errors, [], 'unexpected console/page errors (including slot crashes)') }
-    catch (error) { failure = { error } }
+    catch (error) { failure = browserFailure('console', error) }
   }
   try {
     await diagnostics.drain()
@@ -164,12 +166,14 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     if (capture) await saveFailure(page && !page.isClosed() ? page : context.pages().at(-1), directory)
     markBrowser('trace')
     await context.tracing.stop(capture ? { path: join(directory, 'trace.zip') } : undefined)
-      .catch(error => { markBrowser('missing-evidence'); failure ??= { error } })
+      .catch(error => { markBrowser('missing-evidence'); failure = browserFailure('evidence', error, failure) })
+  } catch (error) {
+    failure = browserFailure('evidence', error, failure)
   } finally {
     markBrowser('close')
-    await context.close().catch(error => { markBrowser('error'); failure ??= { error } })
+    await context.close().catch(error => { markBrowser('error'); failure = browserFailure('close', error, failure) })
   }
-  await diagnostics.drain()
+  await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
   if (!failure && diagnostics.errors.length) markBrowser('missing-evidence')
   checkConsole()
   try {
@@ -177,14 +181,18 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
     writeFileSync(join(directory, 'known-host-errors.json'), JSON.stringify(diagnostics.known, null, 2))
   } catch (error) {
     markBrowser('missing-evidence')
-    failure ??= { error }
+    failure = browserFailure('evidence', error, failure)
   }
-  if (failure) throw failure.error
+  if (failure) throw failure
   results.push(name)
   console.log(`PASS ${name}`)
 }
 
 async function open(page: Page): Promise<void> {
+  return navigate(page).catch(setupFailure)
+}
+
+async function navigate(page: Page): Promise<void> {
   markBrowser('navigation')
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   markBrowser('ready')
@@ -222,6 +230,10 @@ async function switchLocale(page: Page, language: 'en' | 'zh'): Promise<void> {
 }
 
 async function prepareFixture(page: Page, name: string, alreadyOpen = false): Promise<void> {
+  return setupFixture(page, name, alreadyOpen).catch(setupFailure)
+}
+
+async function setupFixture(page: Page, name: string, alreadyOpen: boolean): Promise<void> {
   if (!alreadyOpen) await open(page)
   markBrowser('setup')
   const workspace = join(workspaceRoot!, name)
@@ -251,7 +263,8 @@ async function notify(page: Page, action: FixtureAction, sessionId?: string, ext
     })
     return { status: response.status, body: await response.text() }
   }, { action, sessionId: sessionId ?? await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId), ...extra })
-  assert.equal(status.status, 200, `Host fixture ${action} failed: ${status.body}`)
+  try { assert.equal(status.status, 200, `Host fixture ${action} failed: ${status.body}`) }
+  catch (error) { setupFailure(error) }
   return status
 }
 
@@ -294,7 +307,8 @@ async function runActiveViewFocus(): Promise<Record<string, unknown>> {
     headless: true,
     env: { ...process.env, TMPDIR: '.' },
     ...(downloaded ? { channel: 'chromium' } : { executablePath }),
-  })
+  }).catch(error => { throw browserFailure('launch', error) })
+  let failure: BrowserFailure | undefined
   try {
     const context = await focusBrowser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
     await stubNotifications(context)
@@ -379,26 +393,29 @@ async function runActiveViewFocus(): Promise<Record<string, unknown>> {
         calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
         scenarios: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
       }
+    } catch (error) {
+      failure = browserFailure('body', error)
     } finally {
       // Drain live handles before close; then drain diagnostics emitted by
       // teardown. The final gate below sees both late known evidence and any
       // late unknown error, so a close-time failure cannot return passed.
-      await diagnostics.drain()
-      try {
-        await context.close()
-      } finally {
-        await diagnostics.drain()
-      }
+      await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
+      await context.close().catch(error => { failure = browserFailure('close', error, failure) })
+      await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
     }
+    if (failure) throw failure
     if (evidence === undefined) throw new Error('active-view focus produced no evidence')
-    assert.deepEqual(diagnostics.errors, [])
+    try { assert.deepEqual(diagnostics.errors, []) } catch (error) { throw browserFailure('console', error) }
     return {
       ...evidence,
       errors: diagnostics.errors,
       knownHostErrors: diagnostics.known,
     }
+  } catch (error) {
+    failure = browserFailure('setup', error)
+    throw failure
   } finally {
-    await focusBrowser.close()
+    try { await focusBrowser.close() } catch (error) { throw browserFailure('close', error, failure) }
   }
 }
 
@@ -436,13 +453,16 @@ await runBrowser('notify-web', async (instance, checks) => {
         localStorage.getItem(`notify-web:v4:/:completion:${sessionId}`) === String(seq),
       { sessionId: background, seq: completionSeq }, { timeout: 10_000 })
     } catch (error) {
-      writeFileSync(join(artifacts!, 'notification-reopen-continues', 'reopen-debug.json'), JSON.stringify({
-        data, background, completionSeq,
-        href: reopened.url(),
-        debug: await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
-        keys: await reopened.evaluate(() => Object.keys(localStorage)),
-      }, null, 2))
-      throw error
+      const failure = browserFailure('body', error)
+      try {
+        writeFileSync(join(artifacts!, 'notification-reopen-continues', 'reopen-debug.json'), JSON.stringify({
+          data, background, completionSeq,
+          href: reopened.url(),
+          debug: await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
+          keys: await reopened.evaluate(() => Object.keys(localStorage)),
+        }, null, 2))
+      } catch (e) { throw browserFailure('evidence', e, failure) }
+      throw failure
     }
     // A cold click must select the clicked Session itself, not merely write
     // its completion ACK and then restore the previous foreground Session.
@@ -451,15 +471,18 @@ await runBrowser('notify-web', async (instance, checks) => {
         document.querySelector(`[data-row-key="session:${sessionId}"][aria-selected="true"]`) !== null,
       background, { timeout: 10_000 })
     } catch (error) {
-      writeFileSync(join(artifacts!, 'notification-reopen-continues', 'reopen-navigation-debug.json'), JSON.stringify({
-        data, background, completionSeq,
-        href: reopened.url(),
-        debug: await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
-        selected: await reopened.evaluate(() => [...document.querySelectorAll('[data-row-key^="session:"][aria-selected="true"]')]
-          .map(row => row.getAttribute('data-row-key'))),
-        current: await reopened.evaluate(() => localStorage.getItem('dsh.sessions.current')),
-      }, null, 2))
-      throw error
+      const failure = browserFailure('body', error)
+      try {
+        writeFileSync(join(artifacts!, 'notification-reopen-continues', 'reopen-navigation-debug.json'), JSON.stringify({
+          data, background, completionSeq,
+          href: reopened.url(),
+          debug: await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: unknown }).__NOTIFY_WEB__ ?? null),
+          selected: await reopened.evaluate(() => [...document.querySelectorAll('[data-row-key^="session:"][aria-selected="true"]')]
+            .map(row => row.getAttribute('data-row-key'))),
+          current: await reopened.evaluate(() => localStorage.getItem('dsh.sessions.current')),
+        }, null, 2))
+      } catch (e) { throw browserFailure('evidence', e, failure) }
+      throw failure
     }
     assert.equal(await reopened.evaluate(() => (window as unknown as { __NOTIFY_WEB__?: { navigationError?: string } }).__NOTIFY_WEB__?.navigationError), undefined,
       'a cold Worker click must navigate to its own Session without a navigation error')
@@ -619,7 +642,7 @@ await runBrowser('notify-web', async (instance, checks) => {
           })
           return { status: response.status, text: await response.text() }
         }, { action, sessionId, index, withGoal })
-        assert.equal(result.status, 200, result.text)
+        try { assert.equal(result.status, 200, result.text) } catch (error) { setupFailure(error) }
         return JSON.parse(result.text) as State
       }
       const checkpoint = async (predicate: (state: State) => boolean): Promise<State> => {
@@ -636,6 +659,7 @@ await runBrowser('notify-web', async (instance, checks) => {
         await page.waitForTimeout(150)
         assert.deepEqual(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls), [])
       }
+      let failure: BrowserFailure | undefined
       try {
         const initial = await action('start'); sessionId = initial.sessionId; evidence.push(initial)
         assert.equal(initial.remaining, 2)
@@ -658,8 +682,11 @@ await runBrowser('notify-web', async (instance, checks) => {
         await page.waitForTimeout(150)
         assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), 1)
         writeFileSync(join(directory, 'completion.json'), JSON.stringify({ evidence, notifications }, null, 2))
+      } catch (error) {
+        failure = browserFailure('body', error)
+        throw failure
       } finally {
-        if (sessionId) await action('dispose')
+        if (sessionId) await action('dispose').catch(error => { throw browserFailure('close', error, failure) })
       }
     })
   }
@@ -697,15 +724,18 @@ await runBrowser('notify-web', async (instance, checks) => {
       await openSession(follower, background)
       await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls[0]!.closed === true)
     } catch (error) {
-      writeFileSync(join(directory, 'mainview-debug.json'), JSON.stringify({
-        background, secondary,
-        leader: await page.evaluate(() => window.__NOTIFY_WEB__),
-        leaderCalls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
-        follower: await follower.evaluate(() => window.__NOTIFY_WEB__),
-        followerCalls: await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
-        completion: await page.evaluate(id => localStorage.getItem(`notify-web:v4:/:completion:${id}`), background),
-      }, null, 2))
-      throw error
+      const failure = browserFailure('body', error)
+      try {
+        writeFileSync(join(directory, 'mainview-debug.json'), JSON.stringify({
+          background, secondary,
+          leader: await page.evaluate(() => window.__NOTIFY_WEB__),
+          leaderCalls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+          follower: await follower.evaluate(() => window.__NOTIFY_WEB__),
+          followerCalls: await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
+          completion: await page.evaluate(id => localStorage.getItem(`notify-web:v4:/:completion:${id}`), background),
+        }, null, 2))
+      } catch (e) { throw browserFailure('evidence', e, failure) }
+      throw failure
     }
     assert.equal(await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed').length), 0,
       'the non-leader reader must not display a completion itself')
@@ -786,15 +816,18 @@ await runBrowser('notify-web', async (instance, checks) => {
         call => call.title === 'Approval required' && call.tag === `dsh-approval:${sessionId}:approval:${id}`)),
       { ids: askedIds, sessionId })
     } catch (error) {
-      const state = await notify(page, 'approval-live-state', sessionId)
-      writeFileSync(join(directory, 'approval-live-debug.json'), JSON.stringify({
-        started,
-        calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__),
-        debug: await page.evaluate(() => window.__NOTIFY_WEB__ ?? null),
-        state: JSON.parse(state.body),
-        keys: await page.evaluate(() => Object.keys(localStorage)),
-      }, null, 2))
-      throw error
+      const failure = browserFailure('body', error)
+      try {
+        const state = await notify(page, 'approval-live-state', sessionId)
+        writeFileSync(join(directory, 'approval-live-debug.json'), JSON.stringify({
+          started,
+          calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__),
+          debug: await page.evaluate(() => window.__NOTIFY_WEB__ ?? null),
+          state: JSON.parse(state.body),
+          keys: await page.evaluate(() => Object.keys(localStorage)),
+        }, null, 2))
+      } catch (e) { throw browserFailure('evidence', e, failure) }
+      throw failure
     }
     const leaderCalls = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Approval required'))
     assert.equal(leaderCalls.length, 2)
@@ -918,6 +951,7 @@ await runBrowser('notify-web', async (instance, checks) => {
       let streams = 0
       let asked = false
       let settled = false
+      let failure: BrowserFailure | undefined
       let targetSession: string | undefined
       page.on('request', request => {
         if (new URL(request.url()).pathname === '/api/notify-web/events') streams++
@@ -968,8 +1002,12 @@ await runBrowser('notify-web', async (instance, checks) => {
         }
         // Leave persisted host locale predictable for the next fresh context.
         await switchLocale(page, 'en')
+      } catch (error) {
+        failure = browserFailure('body', error)
+        throw failure
       } finally {
         if (asked && !settled && targetSession !== undefined) await notify(page, 'withdraw', targetSession)
+          .catch(error => { throw browserFailure('close', error, failure) })
       }
     }, language === 'denied')
   }

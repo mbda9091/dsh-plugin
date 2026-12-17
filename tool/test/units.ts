@@ -1,11 +1,11 @@
-import { existsSync, globSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, globSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { commandEnv, configuredPnpm, type CommandContext } from '../command-context.js'
 import { commonGroup, needsPluginOutputs } from './scope.js'
 import { discoverPlugins, requirePlugin } from '../repo/plugins.js'
 import { runPackageTask } from '../build/package-task.js'
-import { compileTestProject } from './test-entry.js'
-import { redactLaunchTokens } from '../shared/redaction.js'
+import { checkTestProject } from './test-entry.js'
+import { diagnostic, DiagnosticError, withEvidence } from './diagnostic.js'
 import { hostEntry, browserSuites, publicRealGroups, type Check, type Scope } from './verification.js'
 import { runCatalog } from '../repo/catalog.js'
 import { runCheckTargets } from '../repo/check-targets.js'
@@ -35,7 +35,7 @@ export async function runBeforeReal(checks: Check[], run: (owner: string, id: st
       check.status = 'passed'
     } catch (error) {
       check.status = 'failed'
-      check.error = redactLaunchTokens(String(error))
+      check.error = diagnostic(error)
       throw error
     }
   }
@@ -54,7 +54,7 @@ function compileSelected(context: CommandContext, files: string[], env: NodeJS.P
   const project = join(mirror, 'tsconfig.json')
   writeFileSync(project, JSON.stringify({ extends: join(root, 'test/tsconfig.json'), include: [], exclude: [],
     files: files.map(f => join(root, f)), compilerOptions: { outDir: out, lib: ['ES2023', 'DOM'], noEmitOnError: true } }))
-  if (compileTestProject(project, env)) throw new Error('test type-check failed')
+  checkTestProject(project, env)
   return (file: string) => {
     const js = join(mirror, file.replace(/\.ts$/, '.js'))
     if (!existsSync(js)) throw new Error(`missing compiled test: ${file}`)
@@ -92,11 +92,20 @@ export async function runUnits(scope: Scope, checks: Check[], context: CommandCo
     const selected = files.get(key)!
     console.log(`test ${key}: ${selected.length} files`)
     const tap = join(workDir, `${key.replace('/', '-')}.tap`)
-    if (runNodeTests(selected.map(emitted), { ...env, DSH_ENV_TEST_RUN: workDir }, tap)) throw new Error(`${key} tests failed`)
-    const text = readFileSync(tap, 'utf8')
-    if (!/^# pass [1-9]\d*$/m.test(text) || (owner !== 'repo' && !['skipped', 'todo', 'cancelled'].every(k => text.includes(`# ${k} 0\n`)))) {
-      throw new Error(`${key}: no complete unit test results`)
-    }
+    const text = runNodeTests(selected.map(emitted), { ...env, DSH_ENV_TEST_RUN: workDir }, tap, `${key} tests`)
+    assertUnitResults(text, owner, workDir, tap)
   })
   return emitted
+}
+
+export function assertUnitResults(text: string, owner: string, root: string, tap: string) {
+  const incomplete: string[] = []
+  if (!/^# pass [1-9]\d*$/m.test(text)) incomplete.push('no confirmed passes')
+  if (owner !== 'repo') for (const key of ['skipped', 'todo', 'cancelled']) {
+    if (text.includes(`# ${key} 0\n`)) continue
+    const count = new RegExp(`^# ${key} (\\d{1,10})$`, 'm').exec(text)?.[1]
+    incomplete.push(`${key}: ${count ?? 'missing total'}`)
+  }
+  if (incomplete.length) throw new DiagnosticError(withEvidence(
+    `incomplete unit results: ${incomplete.join(', ')}`, root, [tap]))
 }

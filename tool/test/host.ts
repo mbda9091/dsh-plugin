@@ -4,6 +4,8 @@ import type { WebHarness } from './test-contract.js'
 import { fixturePath, hostEntry, type Scope } from './verification.js'
 import { webArtifacts } from './harness/artifact-install.js'
 import { runDsh } from './harness/web.js'
+import { DiagnosticError, withEvidence } from './diagnostic.js'
+import { join } from 'node:path'
 import { fetchAuthorizedPage } from './host/http.js'
 import { assertRow, parseRows } from './host/profile.js'
 
@@ -33,7 +35,11 @@ export interface HostContext extends WebHarness {
 }
 
 export async function readyHost(context: WebHarness, url: string, stderr: string): Promise<HostContext> {
-  if (/did not activate|@mbda9091\//.test(stderr)) throw new Error(`artifact activation failed: ${stderr}`)
+  if (/did not activate|@mbda9091\//.test(stderr)) {
+    const plugin = /@mbda9091\/[a-z0-9-]+/.exec(stderr)?.[0]
+    throw new DiagnosticError(withEvidence(`artifact activation failed${plugin ? `: ${plugin}` : ''}`, context.runDir,
+      [join(context.logDir, 'verification.web.err.log')]))
+  }
   const args = ['--profile', 'web', ...(context.webPatch ? ['--patch', context.webPatch] : []), '--dump-config']
   const { stdout } = await runDsh(context, 'dump-artifacts', args, context.home)
   return { ...context, rows: parseRows(stdout), page: await fetchAuthorizedPage(url) }

@@ -11,7 +11,7 @@ export type Report = {
   startedAt: string; finishedAt: string; platform: 'linux' | 'mac'; node: string; dsh?: string
   scope: Scope
   artifact?: { batch: string; manifestSha256: string; packages: { name: string; version: string; sha256: string }[] }
-  checks: Check[]; diagnostics?: string
+  checks: Check[]; diagnostics?: string; runErrors?: string[]
 }
 
 export const repoChecks = ['init', 'build', 'install', 'test', 'shared']
@@ -122,6 +122,7 @@ export function assertChecks(expected: Check[], actual: Check[]): void {
 }
 
 export function assertComplete(report: Report): void {
+  if (report.runErrors !== undefined) throw new Error('successful verification cannot contain run errors')
   const expected = plannedChecks(report.scope)
   if (report.status !== (expected.length ? 'passed' : 'not-applicable')) throw new Error('verification status does not match scope')
   assertChecks(expected, report.checks)

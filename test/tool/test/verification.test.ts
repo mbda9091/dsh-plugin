@@ -1,15 +1,50 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertComplete, browserPlan, browserSuites, plannedChecks, repoChecks, type Check, type Scope, type Report } from '../../../tool/.build/test/verification.js'
-import { runBrowserChecks } from '../../../tool/.build/test/run.js'
+import { BrowserFailure, recordFailure, runBrowserChecks } from '../../../tool/.build/test/run.js'
+import { withWebShutdown } from '../../../tool/.build/test/harness/web.js'
+import { UnconfirmedTestExit } from '../../../tool/.build/test/harness/failure.js'
+import { diagnostic, safeText, withEvidence } from '../../../tool/.build/test/diagnostic.js'
+import { readyHost, checkHost, checkLoad, type HostContext } from '../../../tool/.build/test/host.js'
+import { repoRoot } from '../../../tool/.build/shared/root.js'
 import { browserSummary } from '../../../tool/.build/test/harness/browser-timing.js'
 import { pass } from '../pack/artifacts.js'
 import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 const owner = 'codex-login'
 const scope: Scope = { all: false, repo: [], unit: [owner], real: [owner] }
+
+it('V4/V8: preserve safe activation, loading and capability evidence, never copy page data', async t => {
+  const root = makeTempDir('host-errors'), logDir = join(root, 'logs')
+  t.after(() => removeDir(root))
+  mkdirSync(logDir)
+  const path = join(logDir, 'verification.web.err.log')
+  writeFileSync(path, 'private')
+  const ctx = { runDir: root, logDir, page: { pageUrl: 'https://invalid', cookie: 'private' }, options: { timeoutMs: 5000 } } as HostContext
+  await assert.rejects(readyHost(ctx, '', 'did not activate @mbda9091/example Cookie: private'), error => {
+    assert.equal(diagnostic(error), 'artifact activation failed: @mbda9091/example\nevidence: logs/verification.web.err.log')
+    return true
+  })
+  await assert.rejects(checkLoad(ctx, { manifest: { packages: [] } } as unknown as Parameters<typeof checkLoad>[1], owner), /missing or incompatible Host target: codex-login/)
+  await assert.rejects(checkHost(ctx, { async check() {
+    const error = new Error('SSE probe failed: {"content":"private"}')
+    error.stack = `${error}\n    at check (file://${repoRoot}/.tmp/tests/demo/work/compiled/test/plugins/demo/real/host.js:2:3)`
+    throw error
+  } }), error => {
+    assert.match(diagnostic(error), /SSE probe failed.*test\/plugins\/demo\/real\/host.js:2:3 \(compiled\)/)
+    assert.doesNotMatch(diagnostic(error), /private/)
+    return true
+  })
+  symlinkSync(logDir, join(root, 'alias'))
+  const output = withEvidence('x'.repeat(2000), root, [join(root, 'alias', 'verification.web.err.log'), join(root, '../outside'), logDir, path])
+  assert.equal(output.length, 1500)
+  assert.ok(output.endsWith('evidence: logs/verification.web.err.log'))
+  for (const value of ['cookie: private', 'Authorization: Basic private', 'password="private"', 'GET https://example.test/?token=private', '<body>private', 'err\n::warning::private']) {
+    assert.doesNotMatch(safeText(value), /private/)
+  }
+})
 
 it('reports browser phases and deadline order without forwarding arbitrary worker output', () => {
   const output = ['browser-time 1 100 launch -', 'browser-time 2 200 context a', 'browser-time 3 215 body -',
@@ -42,13 +77,12 @@ it('V10: interruption preserves only validated browser progress flushed during s
     }), error => error === interrupted)
     return items
   }
-  assert.equal((await abort())[0]!.status, 'failed')
+  assert.deepEqual(await abort(), checks())
   const partial = await abort(JSON.stringify(passed.slice(0, 2)))
-  assert.deepEqual(partial.map(c => c.status), ['passed', 'passed', 'failed', 'not-run'])
-  assert.match(partial[2]!.error!, /verification interrupted/)
+  assert.deepEqual(partial.map(c => c.status), ['passed', 'passed', 'not-run', 'not-run'])
   for (const bad of ['[', 'null', JSON.stringify([passed[0], passed[0]]), JSON.stringify([passed[1]]),
     JSON.stringify([{ ...passed[0], owner: 'other' }]), JSON.stringify(checks())]) {
-    assert.deepEqual((await abort(bad)).map(c => c.status), ['failed', 'not-run', 'not-run', 'not-run'])
+    assert.deepEqual(await abort(bad), checks())
   }
   // Even an abort after the very last result must reject the run.
   assert.deepEqual(await abort(JSON.stringify(passed)), passed)
@@ -57,6 +91,63 @@ it('V10: interruption preserves only validated browser progress flushed during s
   assert.deepEqual(success, passed)
   writeFileSync(path, JSON.stringify(passed.slice(0, 2)))
   await assert.rejects(runBrowserChecks(checks(), root, root, async () => {}), /incomplete verification/)
+})
+
+it('diagnostics: require explicit browser attribution consistent with validated progress', async t => {
+  const root = makeTempDir('browser-failure')
+  t.after(() => removeDir(root))
+  const unverified: Check[] = [{ owner, id: 'a', status: 'not-run' }]
+  await assert.rejects(runBrowserChecks(unverified, root, root, async () => { throw new BrowserFailure('assertion', 'a') }), /no verified progress/)
+  assert.equal(unverified[0]!.status, 'not-run')
+  writeFileSync(join(root, 'results.json'), '[{"owner":"private","id":"secret","status":"passed"}]')
+  await assert.rejects(runBrowserChecks(unverified, root, root, async () => {}), error => {
+    assert.match(diagnostic(error), /browser\/results.*invalid checks\nevidence: results.json/)
+    assert.doesNotMatch(diagnostic(error), /private|secret/)
+    return true
+  })
+  for (const [id, progress, expected] of [
+    ['b', ['a'], ['passed', 'failed', 'not-run']],
+    ['c', ['a'], ['passed', 'not-run', 'not-run']],
+    ['b', ['b', 'a'], ['not-run', 'not-run', 'not-run']],
+    ['a', ['a'], ['passed', 'not-run', 'not-run']],
+    ['unknown', [], ['not-run', 'not-run', 'not-run']],
+    [undefined, ['a', 'b', 'c'], ['passed', 'passed', 'passed']],
+  ] as const) {
+    const checks: Check[] = ['a', 'b', 'c'].map(id => ({ owner, id, status: 'not-run' }))
+    writeFileSync(join(root, 'results.json'), JSON.stringify(progress.map(id => ({ owner, id, status: 'passed' }))))
+    const error = new BrowserFailure(id ? 'assertion' : 'browser/close', id)
+    await assert.rejects(runBrowserChecks(checks, root, root, async () => { throw error }), e => e === error)
+    assert.deepEqual(checks.map(c => c.status), expected)
+    const report: Report = { ...pass(scope), checks }
+    recordFailure(report, error)
+    assert.equal(report.status, 'failed')
+    assert.equal(report.runErrors?.length ?? 0, checks.some(c => c.status === 'failed') ? 0 : 1)
+  }
+})
+
+it('diagnostics: preserve primary, independent shutdown error and untouched subsequent checks', async () => {
+  const report = pass(scope)
+  const later = report.checks.find(c => c.id === 'verify-artifacts')!
+  later.status = 'not-run'
+  const stop = async () => { throw new Error('stop timeout') }
+  await assert.rejects(withWebShutdown(async () => { throw new BrowserFailure('launch failed') }, stop), error => {
+    assert.ok(error instanceof UnconfirmedTestExit)
+    recordFailure(report, error)
+    return true
+  })
+  assert.equal(report.runErrors?.length, 2)
+  assert.match(report.runErrors![0]!, /^primary .*launch failed/)
+  assert.match(report.runErrors![1]!, /^teardown .*web\/close.*stop timeout/)
+  assert.equal(later.status, 'not-run')
+  const closed = pass(scope)
+  await assert.rejects(withWebShutdown(async () => 'verified', stop), error => {
+    recordFailure(closed, error)
+    return true
+  })
+  assert.equal(closed.runErrors?.length, 1)
+  assert.match(closed.runErrors![0]!, /^primary .*web\/close/)
+  assert.ok(closed.checks.every(c => c.status === 'passed'))
+  assert.throws(() => assertComplete({ ...closed, status: 'passed' }), /run errors/)
 })
 
 it('plans new Host and Client probes from files without evaluating them, and rejects invalid declarations', t => {
