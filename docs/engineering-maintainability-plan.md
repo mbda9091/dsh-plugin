@@ -456,4 +456,4 @@ sequenceDiagram
 
 **V10 后续修正（2026-12-17，`d886d92` 加本地改动）**：浏览器退出后先校验已落盘的结果，再归属中断。真实 SIGTERM `851a446326973b3b922a` 前两项通过、第三项中断失败、后续未执行、清理通过，整轮失败；端口和进程均释放。同批重验 `e4e22743d10318ca8940` 25/25。详见[第三轮修正记录](tool-and-test-layout-plan.md#interrupt-fix)。
 
-**跨平台结论：未通过。** 同基准 `827923d..d886d92` 的 [Actions #68](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536) Ubuntu 通过，macOS [首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)和[重跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)都在压缩计数的内置用量栏 390px 边界断言失败。须定位窄屏、语言切换问题并复验，不以其他平台或本机一次通过关闭。
+**跨平台结论：未通过。** 同基准 `827923d..d886d92` 的 [Actions #68](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536) Ubuntu 通过，macOS [首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)和[重跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)都在压缩计数的内置用量栏 390px 边界断言失败。后续[仅验收 PC 浏览器](pc-web-test-scope.md)，手机适配不再实施，仍须复核语言切换和远程矩阵。

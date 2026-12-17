@@ -15,6 +15,7 @@
 ## 1. 仓库定位
 
 - 本仓库是 **dsh 自定义插件仓库**，不是 dsh 本体，也不是 dsh 的 fork。
+- **仅适配 PC 端 Web**：插件界面仅面向桌面浏览器设计、开发和验收。不做移动端适配，不添加手机或平板专用布局、触屏交互或移动端视口测试。
 - 每个插件是一个独立的 npm 包 + Cordis bundle，可以单独安装到 dsh profile、单独启停、单独删除。
 - 插件通过 **bundle patch** 把 loader 行插入 profile，通过 **Host 插件入口** 注册工具/服务/事件钩子，通过 **Client 模块** 往 Web UI 的 slot 里渲染界面。
 - 仓库只保存插件源码与文档；不保存 `node_modules`、`lib/`、`dist/`，不打包含 dsh 本体的产物。

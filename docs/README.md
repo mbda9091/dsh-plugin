@@ -8,7 +8,7 @@
 
 ## 顶层清单
 
-2026-12-17：顶层仅保留两份待跨平台验收的工程重构方案。旧工程建设、通知及其他插件方案已按实际交付范围移入[归档索引](archive/README.md)。
+2026-12-17：两份工程重构方案待跨平台验收。[PC 浏览器验收范围调整](pc-web-test-scope.md)取消手机视口要求，不改变历史运行结果。已归档方案见[归档索引](archive/README.md)。
 
 ### 工程重构三轮记录
 
@@ -16,7 +16,7 @@
 
 | 方案 | 当轮状态 | 待确认 |
 |---|---|---|
-| [第二轮：工程维护轻量化](engineering-maintainability-plan.md#mac-validation) | 四批已实施；本机 macOS 全仓 79/79，`main` 无必需检查 | 远程窄屏失败、本机语言断言；扫描策略回退见原文 |
+| [第二轮：工程维护轻量化](engineering-maintainability-plan.md#mac-validation) | 四批已实施；原范围本机 macOS 全仓 79/79，`main` 无必需检查 | PC 远程矩阵、本机语言断言；扫描策略回退见原文 |
 | [第三轮：工具与测试分离](tool-and-test-layout-plan.md#mac-validation) | M1–M4 已实施；本机已修正并复验中断报告 | 浏览器复验与远程矩阵，未关闭 |
 
 两轮合入 `main` 后的 [Plugin tests #67](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092)（`827923d`）失败：[Ubuntu 通过](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092/job/153675289014)，[macOS 未获运行器，任务取消](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092/job/153675288640)。

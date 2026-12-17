@@ -1,7 +1,7 @@
 import { chooseModel } from './helpers.mjs'
 import { workspace } from '../../../../tool/.build/test/harness/browser-results.js'
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 /** Real native model selection and slot rendering; only the quota response is synthetic. */
@@ -128,29 +128,7 @@ export async function checkComposerQuota(page, directory, language, models, chec
       await trigger().screenshot({ path: join(directory, `quota-${theme}-${lang}.png`) })
     }
   }
-  // Close the native sidebar before changing viewport so its drawer does not
-  // cover the composer and conceal layout defects in the screenshot.
-  const collapse = page.getByRole('button', { name: /^(Collapse sidebar|收起侧边栏)$/ })
-  if (await collapse.isVisible()) await collapse.click()
-  const narrowWidth = 390
-  await page.setViewportSize({ width: narrowWidth, height: 844 })
-  writeFileSync(join(directory, 'quota-narrow-layout.json'), JSON.stringify(await quota.evaluate(element => {
-    const parents = []
-    for (let parent = element; parent && parents.length < 8; parent = parent.parentElement) {
-      parents.push({ tag: parent.tagName, class: parent.className, display: getComputedStyle(parent).display })
-    }
-    return parents
-  }), null, 2))
-  await quota.waitFor({ state: 'visible' })
-  // The host relays the viewport change through its responsive layout while
-  // the quota can still have a visible box at its previous position.
-  await page.waitForFunction(width => {
-    const box = document.querySelector('[data-testid="codex-quota"]')?.getBoundingClientRect()
-    return window.innerWidth === width && box && box.width > 0 && box.left >= 0 && box.right <= width
-  }, narrowWidth)
-  await page.screenshot({ path: join(directory, 'quota-narrow.png') })
-  await page.setViewportSize({ width: 1440, height: 1100 })
-  checks.push('composer-quota-light-dark-locales-and-narrow')
+  checks.push('composer-quota-light-dark-locales')
 
   usage = { ...usage, state: 'unavailable', stale: true }
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))

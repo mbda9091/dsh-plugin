@@ -19,7 +19,7 @@
       "composer-quota-silent-loading-and-error-recovery",
       "composer-quota-retains-last-state-while-reloading",
       "composer-quota-native-selection-and-trigger-only",
-      "composer-quota-light-dark-locales-and-narrow",
+      "composer-quota-light-dark-locales",
       "composer-quota-stale-signout-and-other-provider-cleanup",
       "composer-model-badge-tones-light-dark"
     ]

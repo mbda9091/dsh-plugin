@@ -298,7 +298,7 @@ sequenceDiagram
 - **V5 清理、V7 钩子**：定向 37/37，重复初始化不重复注册，保留其他钩子。暂存违规及工具缺失阻断提交；临时裸库六次推送核对 HEAD，旧注册和缺编译时告警放行，初始化迁移后恢复清理。默认、预览、执行和互斥参数检查通过；未满七天、中断、保留、错归属及报告未删除。相对 `3273ed1` 的 `.security` 无差异；[第二轮原扫描边界](engineering-maintainability-plan.md#mac-validation)不属于本轮 §8.3 的接入检查。
 
 - **V5 差异与矩阵**：文档 `63dec01454f17d9657fc` 无适用项；纯逻辑、仅 shared、公共工具分别为 `22b1ddae194eaeefaf1d`、`7a07386834399e937351`、`4eb56d1ed92f80dd99be`，实跑与预览一致，前两项无浏览器，后者 72/72 无协作。只实跑远程 push，PR 与手动事件为静态检查。
-- **V5 Chromium 1248**：以 `827923d` 对比当前提交，`ci --base` 选全仓。`8b19340ba43ddabd5386` 通过 54、失败 1、未执行 24。390px 时本机用量栏左右坐标为 114.05 与 188.67，未复现远程失败；随后[模型切换检查](../test/plugins/codex-login/real/quota.mjs#L164)期望“夹具”却读到英文 `Fixture`。原样复跑 `324ead414c2807a07712` 79/79。两份报告与计划 scope 一致，不能断定首次失败原因或宣称已修复。
+- **V5 Chromium 1248**：以 `827923d` 对比当前提交，`ci --base` 选全仓。`8b19340ba43ddabd5386` 通过 54、失败 1、未执行 24。390px 时本机用量栏左右坐标为 114.05 与 188.67，未复现远程失败；随后[模型切换检查](https://github.com/mbda9091/dsh-plugin/blob/d886d9271d7a44908cff62f0ea0546efa7eb6d03/test/plugins/codex-login/real/quota.mjs#L164)期望“夹具”却读到英文 `Fixture`。原样复跑 `324ead414c2807a07712` 79/79。两份报告与计划 scope 一致，不能断定首次失败原因或宣称已修复。
 
 <a id="interrupt-fix"></a>
 
@@ -313,4 +313,4 @@ sequenceDiagram
 
 ## 10. 当前未完成事项与下一步
 
-**跨平台验收未通过，不归档。** [#68 macOS 首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)与[复跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)均实际运行并在[内置用量栏的 390px 边界检查](../test/plugins/compaction-count/real/browser.ts#L216)失败。需先捕获失败时几何数据，再区分持续溢出与响应式布局尚未稳定；本机通过不能排除远程问题。还需复核模型切换语言，修正后重验 V5 和远程矩阵。未执行需付费、个人账户、外部服务或人工判断的专项效果验收；本轮验证未操作日常 profile。
+**跨平台验收未通过，不归档。** [#68 macOS 首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)与[复跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)均在[原 390px 边界检查](https://github.com/mbda9091/dsh-plugin/blob/d886d9271d7a44908cff62f0ea0546efa7eb6d03/test/plugins/compaction-count/real/browser.ts#L216)失败。后续[仅验收 PC 浏览器](pc-web-test-scope.md)，不再实施手机适配。仍需复核模型切换语言和远程矩阵。未执行需付费、个人账户、外部服务或人工判断的专项效果验收；本轮验证未操作日常 profile。

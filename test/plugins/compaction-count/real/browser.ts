@@ -171,53 +171,6 @@ async function statusBarOrder(): Promise<void> {
   await dialog.waitFor({ state: 'hidden' })
 }
 
-async function narrowLayout(): Promise<void> {
-  assert.ok(page)
-  await page.setViewportSize({ width: 390, height: 900 })
-  await page.waitForFunction(() => window.innerWidth === 390 && window.innerHeight === 900)
-  const geometry = await page.evaluate(() => {
-    const dock = document.querySelector('[data-composer-dock]')
-    const item = document.querySelector('[data-compaction-count]')
-    const usage = dock?.querySelector('[data-composer-stat="usage"]')
-    const meter = [...(dock?.querySelectorAll('button[aria-haspopup="dialog"]') ?? [])]
-      .find(button => button.closest('[data-composer-stat]') === null) ?? null
-    if (dock == null || item == null || usage == null || meter == null) return null
-    const itemBox = item.getBoundingClientRect()
-    const usageBox = usage.getBoundingClientRect()
-    const meterBox = meter.getBoundingClientRect()
-    const row = (box: DOMRect): number => (box.top + box.bottom) / 2
-    const inside = (box: DOMRect): boolean => box.width > 0 && box.height > 0
-      && box.left >= 0 && box.right <= window.innerWidth + 1
-    return {
-      width: window.innerWidth,
-      height: window.innerHeight,
-      sameRow: Math.abs(row(usageBox) - row(itemBox)) < 8 && Math.abs(row(itemBox) - row(meterBox)) < 8,
-      order: Boolean(usage.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && Boolean(item.compareDocumentPosition(meter) & Node.DOCUMENT_POSITION_FOLLOWING),
-      itemInside: inside(itemBox),
-      usageInside: inside(usageBox),
-      meterInside: inside(meterBox),
-      dockInside: dock.getBoundingClientRect().left >= 0
-        && dock.getBoundingClientRect().right <= window.innerWidth + 1,
-      boxes: {
-        usage: { left: usageBox.left, right: usageBox.right, top: usageBox.top, bottom: usageBox.bottom },
-        count: { left: itemBox.left, right: itemBox.right, top: itemBox.top, bottom: itemBox.bottom },
-        meter: { left: meterBox.left, right: meterBox.right, top: meterBox.top, bottom: meterBox.bottom },
-      },
-    }
-  })
-  assert.ok(geometry, 'narrow status bar is missing an entry')
-  assert.equal(geometry.width, 390, 'narrow viewport is not 390px wide')
-  assert.equal(geometry.height, 900, 'narrow viewport is not 900px tall')
-  assert.equal(geometry.order, true, 'narrow status-bar order is not usage -> count -> context meter')
-  assert.equal(geometry.sameRow, true, 'narrow status-bar entries are not on the same row')
-  assert.equal(geometry.dockInside, true, 'composer dock overflows the 390px viewport')
-  assert.equal(geometry.itemInside, true, 'compaction count overflows the 390px viewport')
-  assert.equal(geometry.usageInside, true, 'the built-in usage/cache item overflows the 390px viewport')
-  assert.equal(geometry.meterInside, true, 'the context meter overflows the 390px viewport')
-  writeJson(join(evidenceDirectory(artifacts!, '12-narrow-390'), 'geometry.json'), geometry)
-}
-
 async function runFixture(pass: (id: string) => void): Promise<void> {
   assert.ok(page)
   await savePageEvidence(page, artifacts!, '00-initial')
@@ -401,10 +354,6 @@ async function runFixture(pass: (id: string) => void): Promise<void> {
 
   // The host persists this preference across browser contexts.
   await setTheme(page, 'system')
-  await narrowLayout()
-  await savePageEvidence(page, artifacts!, '12-narrow-390')
-  await page.setViewportSize({ width: 1440, height: 1000 })
-  pass('status-bar-narrow-390')
 
   writeJson(join(artifacts!, 'evidence.json'), {
     manual: manualCompacted,
