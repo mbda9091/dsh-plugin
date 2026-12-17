@@ -6,10 +6,6 @@
 
 [仓库与安全扫描](../README.md#安全扫描) · [环境与工具](../tool/README.md) · [开发 Web](../profiles/web/README.md) · [测试与 CI](../test/README.md) · [正式安装](../tool/README.md#正式安装与状态查询) · [插件开发](../plugins/README.md) · [插件目录](../CATALOG.md)
 
-## 进行中的方案
-
-- [测试报告排障优化](plans/test-report-diagnostics.md)：已实施，待验收；仅优化失败定位与归因。
-
 ## 顶层清单
 
 2026-12-17：顶层方案均已归档。历史实施及验收记录见[归档索引](archive/README.md)，持续维护的角色 Agent 资料见[专题导航](companion/README.md)。
