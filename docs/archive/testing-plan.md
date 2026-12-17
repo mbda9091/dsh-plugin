@@ -2,7 +2,7 @@
 
 > 2026-12-17 归档：旧测试体系已由 `c92a494`、`f33b483` 的按变更验证与工具目录重构取代。各轮实施和验收结果保留，§20 不作为当前待办，未验收项不补记通过。
 
-**当前入口**：从仓库根目录运行 `node tool/dev.mjs test unit ID` 做单测，或用 `node tool/dev.mjs test real ID` 执行单测及固定包真实验证。全仓回归用 `node tool/dev.mjs test all`。按变更验证、报告和隔离规则见[测试指南](../../test/README.md)，入口演变见[三轮重构记录](../README.md#工程重构三轮记录)。
+**当前入口**：从仓库根目录运行 `node tool/dev.mjs test unit ID` 做单测，或用 `node tool/dev.mjs test real ID` 执行单测及固定包真实验证。全仓回归用 `node tool/dev.mjs test all`。按变更验证、报告和隔离规则见[测试指南](../../test/README.md)，入口演变见[工程与工具链归档](README.md#工程与工具链)中的三轮重构记录。
 
 **下文为历史记录**，包括各轮次所称的“当前”入口、插件、平台与 §20 的待办。旧基线不代表本次实现或平台已通过。独立后续轮次：[L4–L6 测试结构重构与功能隔离方案](l5-feature-isolation-plan.md)（2026-12-05）。当时 M0–M3 已审查、验收并提交，最后实现为 `ae7ff01`；完整 Linux Web 固定批次 L4／三个显式 L5／L6 和 v2 回读通过。
 
