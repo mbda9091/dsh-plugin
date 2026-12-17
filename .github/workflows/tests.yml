@@ -18,34 +18,6 @@ permissions:
   contents: read
 
 jobs:
-  # Preserve the existing required check names until branch protection is known.
-  # Forward the selected plan result only. These jobs do not run extra suites.
-  environment-fast:
-    needs: test
-    if: always()
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require selected checks on both platforms
-        run: test '${{ needs.test.result }}' = success
-
-  environment-real:
-    needs: test
-    if: always()
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Require selected checks on both platforms
-        run: test '${{ needs.test.result }}' = success
-
   test:
     strategy:
       fail-fast: false

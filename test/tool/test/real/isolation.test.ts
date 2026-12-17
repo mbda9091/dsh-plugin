@@ -60,6 +60,7 @@ it('ISO-05 CI matrix plans the checked-out change and uses a locked real host', 
   assert.ok('pull_request' in on)
   assert.equal(on.workflow_dispatch.inputs.all.default, false)
   const main = jobs.test
+  assert.equal(main.strategy['fail-fast'], false)
   assert.deepEqual(main.strategy.matrix.os, ['macos-latest', 'ubuntu-latest'])
   assert.equal(main['runs-on'], '${{ matrix.os }}')
   assert.equal(main.env.DSH_E2E_BROWSER, 'chromium')
@@ -89,12 +90,7 @@ it('ISO-05 CI matrix plans the checked-out change and uses a locked real host', 
   assert.equal(steps[all]!.if, 'inputs.all')
   assert.doesNotMatch(workflow, /(?:npm|pnpm) (?:install|add).*global.*(?:@deepseek-ai\/dsh| dsh)/)
   assert.doesNotMatch(workflow, /tool\/dev\.mjs test-env|--suite|--integration/)
-  for (const gate of [jobs['environment-fast'], jobs['environment-real']]) {
-    assert.equal(gate.needs, 'test')
-    assert.deepEqual(gate.strategy.matrix.os, main.strategy.matrix.os)
-    assert.equal(gate.if, 'always()')
-    assert.deepEqual(gate.steps.map((s: { run: string }) => s.run), ["test '${{ needs.test.result }}' = success"])
-  }
+  assert.ok(!('environment-fast' in jobs) && !('environment-real' in jobs))
   const prepared = prepareIsolation(f, true)
   const report = await (await isolationWorker(f.root, prepared, 'runner')).finish(); assert.equal(report.ok, true)
   // Missing locked entry fails the probe, never a PATH fallback.
