@@ -17,6 +17,7 @@ import { UnconfirmedTestExit } from './harness/failure.js'
 import { childEnv, initProfile, runDsh, serveAndCheck } from './harness/web.js'
 import { prepareHost, readyHost, checkLoad, checkHost } from './host.js'
 import { runNodeTests } from './node-tests.js'
+import { browserSummary } from './harness/browser-timing.js'
 import { publicRealFiles, runUnits } from './units.js'
 
 function diagnostic(error: unknown) { return redactLaunchTokens(String(error)).slice(0, 1500) }
@@ -48,6 +49,7 @@ async function step<T>(checks: Check[], owner: string, id: string, fn: () => Pro
   const item = checks.find(c => c.owner === owner && c.id === id)
   if (!item || item.status !== 'not-run') throw new Error(`unexpected step ${owner}/${id}`)
   console.log(`verify: ${owner}/${id}`)
+  const start = performance.now()
   try {
     const result = await fn()
     item.status = 'passed'
@@ -55,6 +57,8 @@ async function step<T>(checks: Check[], owner: string, id: string, fn: () => Pro
   } catch (error) {
     item.status = 'failed'; item.error = diagnostic(error)
     throw error
+  } finally {
+    console.log(`timing: ${owner}/${id} ${Math.round(performance.now() - start)}ms`)
   }
 }
 
@@ -98,12 +102,26 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
       const expected = checks.filter(c => c.owner === owner && ids.includes(c.id))
       console.log(`verify: ${owner}/${label} (${expected.length} checks)`)
       await runBrowserChecks(expected, runDir, directory, async () => {
+        const stdoutPath = join(logDir, `${label}.out.log`), start = performance.now()
+        let stdout: string | undefined
         const result = await runToFilesAsync(process.execPath, [entry], {
           cwd: runDir, signal, timeoutMs: Math.min(timeoutMs + 30000, 2147483647),
-          stdoutPath: join(logDir, `${label}.out.log`), stderrPath: join(logDir, `${label}.err.log`),
+          stdoutPath, stderrPath: join(logDir, `${label}.err.log`),
           env: { ...childEnv(context, context.home), DSH_E2E_URL: url, DSH_E2E_ARTIFACTS: directory,
             DSH_E2E_WORKSPACE: workspace, DSH_E2E_TIMEOUT_MS: String(timeoutMs),
             DSH_L6_MEMBERS: JSON.stringify(set.manifest.packages.map(({ name, client }) => ({ name, client }))) },
+        }).then(result => {
+          stdout = result.stdout
+          return result
+        }).finally(() => {
+          console.log(`timing: ${owner}/${label} worker ${Math.round(performance.now() - start)}ms`)
+          try {
+            if (stdout === undefined) {
+              safeConfigPath(runDir, stdoutPath)
+              stdout = readFileSync(stdoutPath, 'utf8')
+            }
+            for (const line of browserSummary(stdout, ids)) console.log(`timing: ${line}`)
+          } catch { console.log('timing: unavailable') }
         })
         if (result.status !== 0 || result.timedOut) {
           throw new Error(`browser ${owner} failed: ${result.stderr}`)
@@ -132,7 +150,9 @@ export async function runVerification(run: string, report: Report, settings: Com
     let release: (() => void) | undefined
     try {
       try {
+        const start = performance.now()
         const emitted = await runUnits(scope, checks, context)
+        console.log(`timing: build and units ${Math.round(performance.now() - start)}ms`)
         signal.throwIfAborted()
         if (scope.real.length) {
           const set = await step(checks, 'repo', 'real-pack', async () => {

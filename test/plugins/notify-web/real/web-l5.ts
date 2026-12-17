@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { markBrowser } from '../../../../tool/.build/test/harness/browser-timing.js'
 import { runBrowser, url, directory as artifacts, workspace as workspaceRoot } from '../../../../tool/.build/test/harness/browser-results.js'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { ConsoleDiagnosticQueue, classifySidebarConsole } from './console-diagnostics.js'
@@ -74,17 +75,7 @@ async function stubNotifications(context: BrowserContext, denied = false, persis
   }, { denied, persistent })
 }
 
-/** Fresh browser contexts, strict error gate, and diagnostics even when an assertion fails. */
-async function check(name: string, body: (page: Page, context: BrowserContext, directory: string) => Promise<void>, denied = false, persistent = false): Promise<void> {
-  const directory = join(artifacts!, name)
-  mkdirSync(directory, { recursive: true })
-  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
-  const diagnostics = new ConsoleDiagnosticQueue()
-  await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
-  await stubNotifications(context, denied, persistent)
-  const page = await context.newPage()
-  page.setDefaultTimeout(15_000)
-  page.setDefaultNavigationTimeout(30_000)
+function monitorPages(context: BrowserContext, page: Page, diagnostics: ConsoleDiagnosticQueue) {
   const monitor = (page: Page): void => {
     page.on('pageerror', error => diagnostics.errors.push(`pageerror: ${error.message}`))
     page.on('console', message => {
@@ -123,31 +114,80 @@ async function check(name: string, body: (page: Page, context: BrowserContext, d
   }
   monitor(page)
   context.on('page', monitor)
+}
+
+async function saveFailure(page: Page | undefined, directory: string) {
+  const missing = () => markBrowser('missing-evidence')
+  if (!page) return missing()
+  await page.locator('body').ariaSnapshot({ timeout: 1500 })
+    .then(text => writeFileSync(join(directory, 'aria.txt'), text)).catch(missing)
+  await page.evaluate(() => window.__DSH_WEB_HELLO__ ?? null)
+    .then(data => writeFileSync(join(directory, 'fixture.json'), JSON.stringify(data, null, 2))).catch(missing)
+  await page.screenshot({ path: join(directory, 'page.png'), timeout: 3000 }).catch(missing)
+}
+
+/** Keep recording through the check, but only export generic evidence on failure. */
+async function check(name: string, body: (page: Page, context: BrowserContext, directory: string) => Promise<void>, denied = false, persistent = false): Promise<void> {
+  markBrowser('context', name)
+  const directory = join(artifacts!, name)
+  mkdirSync(directory, { recursive: true })
+  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
+  const diagnostics = new ConsoleDiagnosticQueue()
+  let failure: { error: unknown } | undefined
+  let page: Page | undefined
   try {
+    await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
+    await stubNotifications(context, denied, persistent)
+    page = await context.newPage()
+    page.setDefaultTimeout(15_000)
+    page.setDefaultNavigationTimeout(30_000)
+    monitorPages(context, page, diagnostics)
+    markBrowser('body')
     await body(page, context, directory)
+  } catch (error) {
+    markBrowser('error')
+    failure = { error }
+  }
+  // Classification may read live console handles. Drain before close and again
+  // afterwards: a teardown-only error must still fail, even without a trace.
+  const checkConsole = () => {
+    if (!diagnostics.errors.length || failure) return
+    markBrowser('console-error')
+    try { assert.deepEqual(diagnostics.errors, [], 'unexpected console/page errors (including slot crashes)') }
+    catch (error) { failure = { error } }
+  }
+  try {
+    await diagnostics.drain()
+    checkConsole()
+    markBrowser('evidence')
+    const capture = failure !== undefined
+    if (capture) await saveFailure(page && !page.isClosed() ? page : context.pages().at(-1), directory)
+    markBrowser('trace')
+    await context.tracing.stop(capture ? { path: join(directory, 'trace.zip') } : undefined)
+      .catch(error => { markBrowser('missing-evidence'); failure ??= { error } })
   } finally {
-    // Console classification reads live console handles; drain before close,
-    // then drain teardown events before writing and running the final gate.
-    await diagnostics.drain()
-    // Diagnose the original failure even if the page itself has crashed.
-    const evidencePage = page.isClosed() ? context.pages().at(-1) ?? page : page
-    writeFileSync(join(directory, 'aria.txt'), await evidencePage.locator('body').ariaSnapshot().catch(() => 'page unavailable'))
-    writeFileSync(join(directory, 'fixture.json'), JSON.stringify(await evidencePage.evaluate(() => window.__DSH_WEB_HELLO__ ?? null).catch(() => null), null, 2))
-    await evidencePage.screenshot({ path: join(directory, 'page.png') }).catch(() => {})
-    await context.tracing.stop({ path: join(directory, 'trace.zip') }).catch(() => {})
-    await context.close()
-    await diagnostics.drain()
+    markBrowser('close')
+    await context.close().catch(error => { markBrowser('error'); failure ??= { error } })
+  }
+  await diagnostics.drain()
+  if (!failure && diagnostics.errors.length) markBrowser('missing-evidence')
+  checkConsole()
+  try {
     writeFileSync(join(directory, 'errors.json'), JSON.stringify(diagnostics.errors, null, 2))
     writeFileSync(join(directory, 'known-host-errors.json'), JSON.stringify(diagnostics.known, null, 2))
+  } catch (error) {
+    markBrowser('missing-evidence')
+    failure ??= { error }
   }
-  // Include errors arriving during screenshot/trace capture and context teardown.
-  assert.deepEqual(diagnostics.errors, [], 'unexpected console/page errors (including slot crashes)')
+  if (failure) throw failure.error
   results.push(name)
   console.log(`PASS ${name}`)
 }
 
 async function open(page: Page): Promise<void> {
+  markBrowser('navigation')
   await page.goto(url, { waitUntil: 'domcontentloaded' })
+  markBrowser('ready')
   await page.waitForFunction(() => window.__DSH_WEB_HELLO__?.registered === true)
   // Check before dismissing onboarding or creating a session: permission is
   // requested by plugin activation, not by a notification or a user gesture.
@@ -165,6 +205,7 @@ async function open(page: Page): Promise<void> {
     await login.waitFor({ state: 'hidden' })
   }
   await sessions.waitFor({ state: 'visible' })
+  markBrowser('body')
 }
 
 /** Wait for the Host settings write before reloading or opening the next context. */
@@ -182,6 +223,7 @@ async function switchLocale(page: Page, language: 'en' | 'zh'): Promise<void> {
 
 async function prepareFixture(page: Page, name: string, alreadyOpen = false): Promise<void> {
   if (!alreadyOpen) await open(page)
+  markBrowser('setup')
   const workspace = join(workspaceRoot!, name)
   mkdirSync(workspace, { recursive: true })
   // A restored session can already render the slot. Wait for THIS setup to
@@ -196,6 +238,7 @@ async function prepareFixture(page: Page, name: string, alreadyOpen = false): Pr
   assert.equal(state.applied, true)
   assert.equal(state.registered, true)
   assert.equal(state.slot, 'conversation.composer.dock')
+  markBrowser('body')
 }
 
 type FixtureAction = 'approval' | 'complete' | 'max-tokens' | 'withdraw' | 'question' | 'question-ptc' | 'question-timed' | 'question-release' | 'question-result' | 'answer' | 'approval-live' | 'approval-live-result' | 'approval-live-state' | 'approval-live-dispose'
@@ -273,6 +316,7 @@ async function runActiveViewFocus(): Promise<Record<string, unknown>> {
       await prepareFixture(page, 'mainview-focus-A')
       const a = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
       await prepareFixture(page, 'mainview-focus-B', true)
+      markBrowser('focus')
       const b = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
       assert.notEqual(a, b)
       await openSession(page, a)
@@ -698,6 +742,7 @@ await runBrowser('notify-web', async (instance, checks) => {
       followerCalls: await follower.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
       followerLeader: await follower.evaluate(() => window.__NOTIFY_WEB__?.leader),
     }, null, 2))
+    markBrowser('focus')
     const focusEvidence = useFirefox
       ? {
         status: 'not-executed',

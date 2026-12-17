@@ -4,11 +4,27 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertComplete, browserPlan, browserSuites, plannedChecks, repoChecks, type Check, type Scope, type Report } from '../../../tool/.build/test/verification.js'
 import { runBrowserChecks } from '../../../tool/.build/test/run.js'
+import { browserSummary } from '../../../tool/.build/test/harness/browser-timing.js'
 import { pass } from '../pack/artifacts.js'
 import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 const owner = 'codex-login'
 const scope: Scope = { all: false, repo: [], unit: [owner], real: [owner] }
+
+it('reports browser phases and deadline order without forwarding arbitrary worker output', () => {
+  const output = ['browser-time 1 100 launch -', 'browser-time 2 200 context a', 'browser-time 3 215 body -',
+    'browser-time 4 220 setup -', 'browser-time 5 235 body -', 'browser-time 6 240 deadline -',
+    'browser-time 7 240 shutdown -', 'browser-time 8 241 error -', 'browser-time 9 260 end -'].join('\n')
+  assert.deepEqual(browserSummary(output, ['a']), [
+    'group 120ms launch=100 shutdown=20', 'a 40ms context=15 body=10 setup=15',
+    '140ms a/body deadline', '141ms -/shutdown error',
+  ])
+  assert.deepEqual(browserSummary('PASS a', ['a']), [])
+  for (const bad of ['2 103 context secret', '2 110 secret -', '2 Infinity body -', '2 10 close -', '3 101 end -', '2 109']) {
+    assert.deepEqual(browserSummary(`browser-time 1 100 launch -\nsecret\nbrowser-time ${bad}`, ['a']),
+      ['incomplete timing', 'interrupted at -/launch'])
+  }
+})
 
 it('V10: interruption preserves only validated browser progress flushed during shutdown', async t => {
   const root = makeTempDir('browser-interrupt')
