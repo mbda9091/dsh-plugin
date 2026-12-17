@@ -1,24 +1,25 @@
-# 文档导航与状态清单
+# 文档导航
 
-目标：`docs/` 顶层只保留本索引。日常操作看对应目录的 README，历史实施与验收记录查[归档索引](archive/README.md)，角色 Agent 单独看[专题导航](companion/README.md)。
+## 日常指南
 
-## 当前使用与约定
+- [仓库与安全扫描](../README.md#安全扫描)：首次检出时准备提交钩子，提交被拦截时核对扫描工具和检查结果。
+- [开发 Web](../profiles/web/README.md)：查看开发用 Web profile 的配置模板，区分开发环境和日常使用的配置。
+- [插件开发](../plugins/README.md)：了解 Host 与 Client 的加载方式、配置覆盖顺序，以及插件如何声明适用场景。
+- [插件目录](../CATALOG.md)：按插件查看功能、版本和适用平台，确认目标环境支持哪些插件。
+- [构建与打包](../tool/README.md)：从单插件构建到生成正式安装包，查阅命令参数、依赖和环境变量。
+- [测试与 CI](../test/README.md)：按改动选择单测、真实验证或全仓回归；失败时从报告定位用例、日志和浏览器现场。
+- [正式安装](../tool/README.md#正式安装与状态查询)：核对固定包的验收资格，预览指定 profile 的变更，安装后查询状态。
 
-[仓库与安全扫描](../README.md#安全扫描) · [环境与工具](../tool/README.md) · [开发 Web](../profiles/web/README.md) · [测试与 CI](../test/README.md) · [正式安装](../tool/README.md#正式安装与状态查询) · [插件开发](../plugins/README.md) · [插件目录](../CATALOG.md)
+## 进行中的方案
 
-## 顶层清单
+暂无
 
-2026-12-17：顶层方案均已归档。历史实施及验收记录见[归档索引](archive/README.md)，持续维护的角色 Agent 资料见[专题导航](companion/README.md)。
+## 长期专题
 
-### 浏览器测试优化
+- [角色 Agent](companion/README.md)：研究角色如何记住共同经历、回应纠正并保持自身立场，以及这些能力对长期交流的影响。
 
-- [PC 浏览器验收范围调整](archive/pc-web-test-scope.md)：取消手机视口要求，不改变历史运行结果。
-- [macOS 通知浏览器测试提速](archive/macos-notify-browser-plan.md)：本机及远端 macOS 验收通过。
+<a id="工程重构三轮记录"></a>
 
-### 工程重构三轮记录
+## 历史归档
 
-1. [研发流程轻量化](archive/scripts-refactoring-plan.md#wireit-close)
-2. [工程维护轻量化](archive/engineering-maintainability-plan.md#mac-validation)
-3. [工具与测试分离](archive/tool-and-test-layout-plan.md#mac-validation)
-
-第二、三轮的 PC 浏览器与语言检查已在 [#70](https://github.com/mbda9091/dsh-plugin/actions/runs/49989002679) 双平台差异验证中通过，非全仓重跑。此前 #67、#68 的结果保留在归档正文。
+- [归档索引](archive/README.md)
