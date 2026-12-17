@@ -16,7 +16,9 @@
 
 | 方案 | 当轮状态 | 待确认 |
 |---|---|---|
-| [第二轮：工程维护轻量化](engineering-maintainability-plan.md) | 四批已实施，`c92a494` 切换为按变更验证 | macOS 验收、分支保护要求 |
-| [第三轮：工具与测试分离](tool-and-test-layout-plan.md) | M1–M4 已实施，`f33b483`；Linux 全仓与差异验证各 79/79 | macOS 验收 |
+| [第二轮：工程维护轻量化](engineering-maintainability-plan.md#mac-validation) | 四批已实施；本机 macOS 全仓 79/79，`main` 无必需检查 | 远程窄屏失败、本机语言断言；扫描策略回退见原文 |
+| [第三轮：工具与测试分离](tool-and-test-layout-plan.md#mac-validation) | M1–M4 已实施；本机已修正并复验中断报告 | 浏览器复验与远程矩阵，未关闭 |
 
-两轮合入 `main` 后的 [Plugin tests #67](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092)（`827923d`）失败：[Ubuntu 通过](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092/job/153675289014)，[macOS 未获运行器，任务取消](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092/job/153675288640)。四个兼容检查仅转发矩阵结果。应重跑失败任务，核对 macOS 实际执行结果。此记录不覆盖合并后的本地改动。
+两轮合入 `main` 后的 [Plugin tests #67](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092)（`827923d`）失败：[Ubuntu 通过](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092/job/153675289014)，[macOS 未获运行器，任务取消](https://github.com/mbda9091/dsh-plugin/actions/runs/49869417092/job/153675288640)。
+
+2026-12-17 复核 [#68](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536)（`d886d92`）：[Ubuntu 通过](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715529702)，macOS [首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)与[重跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)均在 390px 内置用量栏边界断言失败。四个兼容检查仅转发矩阵结果。两轮均保留在顶层，本机全仓通过不替代远程结果。

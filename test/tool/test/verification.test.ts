@@ -2,12 +2,46 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertComplete, browserPlan, browserSuites, plannedChecks, repoChecks, type Scope, type Report } from '../../../tool/.build/test/verification.js'
+import { assertComplete, browserPlan, browserSuites, plannedChecks, repoChecks, type Check, type Scope, type Report } from '../../../tool/.build/test/verification.js'
+import { runBrowserChecks } from '../../../tool/.build/test/run.js'
 import { pass } from '../pack/artifacts.js'
 import { makeTempDir, removeDir } from '../../../tool/.build/test/harness/tmp.js'
 
 const owner = 'codex-login'
 const scope: Scope = { all: false, repo: [], unit: [owner], real: [owner] }
+
+it('V10: interruption preserves only validated browser progress flushed during shutdown', async t => {
+  const root = makeTempDir('browser-interrupt')
+  t.after(() => removeDir(root))
+  const checks = (): Check[] => ['a', 'b', 'c', 'd'].map(id => ({ owner, id, status: 'not-run' }))
+  const passed = checks().map(c => ({ ...c, status: 'passed' }))
+  const interrupted = new Error('verification interrupted')
+  const path = join(root, 'results.json')
+  async function abort(output?: string) {
+    const items = checks()
+    await assert.rejects(runBrowserChecks(items, root, root, async () => {
+      try { throw interrupted } finally {
+        if (output !== undefined) writeFileSync(path, output)
+      }
+    }), error => error === interrupted)
+    return items
+  }
+  assert.equal((await abort())[0]!.status, 'failed')
+  const partial = await abort(JSON.stringify(passed.slice(0, 2)))
+  assert.deepEqual(partial.map(c => c.status), ['passed', 'passed', 'failed', 'not-run'])
+  assert.match(partial[2]!.error!, /verification interrupted/)
+  for (const bad of ['[', 'null', JSON.stringify([passed[0], passed[0]]), JSON.stringify([passed[1]]),
+    JSON.stringify([{ ...passed[0], owner: 'other' }]), JSON.stringify(checks())]) {
+    assert.deepEqual((await abort(bad)).map(c => c.status), ['failed', 'not-run', 'not-run', 'not-run'])
+  }
+  // Even an abort after the very last result must reject the run.
+  assert.deepEqual(await abort(JSON.stringify(passed)), passed)
+  const success = checks()
+  await runBrowserChecks(success, root, root, async () => {})
+  assert.deepEqual(success, passed)
+  writeFileSync(path, JSON.stringify(passed.slice(0, 2)))
+  await assert.rejects(runBrowserChecks(checks(), root, root, async () => {}), /incomplete verification/)
+})
 
 it('plans new Host and Client probes from files without evaluating them, and rejects invalid declarations', t => {
   const root = makeTempDir('suite-discovery')

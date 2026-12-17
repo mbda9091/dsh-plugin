@@ -21,6 +21,28 @@ import { publicRealFiles, runUnits } from './units.js'
 
 function diagnostic(error: unknown) { return redactLaunchTokens(String(error)).slice(0, 1500) }
 
+/** The worker may flush its results while runToFilesAsync is stopping its process tree. */
+export async function runBrowserChecks(expected: Check[], runDir: string, directory: string, execute: () => Promise<void>) {
+  let failure: { error: unknown } | undefined
+  try { await execute() } catch (error) { failure = { error } }
+  try {
+    const path = join(directory, 'results.json')
+    safeConfigPath(runDir, path)
+    const actual: Check[] = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : []
+    // Only failed workers may provide a partial set. Validate before mutating the report.
+    const completed = failure && Array.isArray(actual) ? expected.slice(0, actual.length) : expected
+    assertChecks(completed, actual)
+    for (const item of completed) item.status = 'passed'
+  } catch (error) {
+    if (failure) console.error(`invalid browser progress: ${diagnostic(error)}`)
+    else failure = { error }
+  }
+  if (!failure) return
+  const failed = expected.find(item => item.status === 'not-run')
+  if (failed) { failed.status = 'failed'; failed.error = diagnostic(failure.error) }
+  throw failure.error
+}
+
 /** Only the parent owns status transitions. Unreached checks keep their initial status. */
 async function step<T>(checks: Check[], owner: string, id: string, fn: () => Promise<T>) {
   const item = checks.find(c => c.owner === owner && c.id === id)
@@ -75,7 +97,7 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
       mkdirSync(workspace)
       const expected = checks.filter(c => c.owner === owner && ids.includes(c.id))
       console.log(`verify: ${owner}/${label} (${expected.length} checks)`)
-      try {
+      await runBrowserChecks(expected, runDir, directory, async () => {
         const result = await runToFilesAsync(process.execPath, [entry], {
           cwd: runDir, signal, timeoutMs: Math.min(timeoutMs + 30000, 2147483647),
           stdoutPath: join(logDir, `${label}.out.log`), stderrPath: join(logDir, `${label}.err.log`),
@@ -83,23 +105,10 @@ async function real(context: WebHarness, set: ArtifactSet, report: Report, emitt
             DSH_E2E_WORKSPACE: workspace, DSH_E2E_TIMEOUT_MS: String(timeoutMs),
             DSH_L6_MEMBERS: JSON.stringify(set.manifest.packages.map(({ name, client }) => ({ name, client }))) },
         })
-        const path = join(directory, 'results.json')
-        safeConfigPath(runDir, path)
-        const actual: Check[] = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : []
         if (result.status !== 0 || result.timedOut) {
-          if (Array.isArray(actual) && actual.length < expected.length) {
-            assertChecks(expected.slice(0, actual.length), actual)
-            for (const item of expected.slice(0, actual.length)) item.status = 'passed'
-          }
           throw new Error(`browser ${owner} failed: ${result.stderr}`)
         }
-        assertChecks(expected, actual)
-        for (const item of expected) item.status = 'passed'
-      } catch (error) {
-        const failed = expected.find(item => item.status === 'not-run')!
-        failed.status = 'failed'; failed.error = diagnostic(error)
-        throw error
-      }
+      })
     }
     for (const suite of suites) {
       const entry = suite.entry.endsWith('.ts') ? emitted(suite.entry) : join(set.root, suite.entry)
@@ -157,7 +166,8 @@ export async function runVerification(run: string, report: Report, settings: Com
       } catch (error) {
         if (error instanceof UnconfirmedTestExit) noteUnconfirmedWorkerExit()
         const next = checks.find(c => c.status === 'not-run' && c.id !== 'cleanup')
-        if (next && !checks.some(c => c.status === 'failed')) { next.status = 'failed'; next.error = diagnostic(error) }
+        // An abort after the last browser result must not blame a step that never started.
+        if (next && error !== signal.reason && !checks.some(c => c.status === 'failed')) { next.status = 'failed'; next.error = diagnostic(error) }
         console.error(diagnostic(error))
       }
       try {
