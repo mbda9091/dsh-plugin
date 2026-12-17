@@ -1,8 +1,9 @@
 # 第二轮：工程维护轻量化——仓库流程剪枝
 
-> 2026-12-17 更新：macOS 本机全仓 79/79；已核对 `main` 分支保护。中断报告已在本地修正并复验，远程 macOS 两次窄屏检查失败，跨平台验收未通过。详见[平台记录](#mac-validation)。下文未推送、未运行远程 CI 的说明为实施当时记录。
+> 5/5 归档 · 状态：已完成 · 完成：是 · 完成及归档日期：2026-12-17（上海时间）。[归档索引](README.md)
+> 四批已实施。原范围本机 macOS 全仓 79/79，后续 PC 范围双平台差异验证通过。见[平台记录](#mac-validation)及文末关闭核验。下文状态按当时版本保留。
 
-> 2026-12-16（Asia/Shanghai）｜四批已实施，Linux 及 macOS 验收见 §6。代码基线 `e5dcb3ae6618817adb7a025c2bf323fcd234f90a`。完成：否。
+> 2026-12-16（Asia/Shanghai）｜四批已实施，Linux 及 macOS 验收见 §6。代码基线 `e5dcb3ae6618817adb7a025c2bf323fcd234f90a`。
 
 **研发只包含初始化、开发和验证。验证结束即停止。日常安装是独立操作，只能由用户主动发起。** 本轮只考虑 Linux 和 macOS，不设计 Windows 兼容流程。
 
@@ -14,7 +15,7 @@
 
 | 任务 | 当前实际步骤 | 容易忽略的开销 |
 |---|---|---|
-| 初始化 | 按[根包声明](../package.json)准备工具，执行 `pnpm install --frozen-lockfile`。`postinstall` 调用[钩子入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/git-hooks.mjs)注册推送前清理，再[配置提交前安全扫描](../.security/setup.sh) | 安装会编译脚本、修改 Git 钩子配置并调用 uv。配置失败会使安装失败；清理、扫描本身分别在推送、提交时执行 |
+| 初始化 | 按[根包声明](../../package.json)准备工具，执行 `pnpm install --frozen-lockfile`。`postinstall` 调用[钩子入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/git-hooks.mjs)注册推送前清理，再[配置提交前安全扫描](../../.security/setup.sh) | 安装会编译脚本、修改 Git 钩子配置并调用 uv。配置失败会使安装失败；清理、扫描本身分别在推送、提交时执行 |
 | 开发 | [`dev-install ID`](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/install.ts) 默认准备构建，初始化开发 profile，缺少有效链接才执行 add/update。[`dev-web`](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/web.ts) 单独启动 Web，等待服务就绪 | 首次调试不必再手动预构建。已有实例不能重复启动；停止服务后仍保留开发数据 |
 | 单插件快测 | `test plugin ID`（基线 `scripts/src/commands/test.ts`） 准备目标构建或可复用快测任务，再执行相关用例或报告复用 | 当前快测含部分契约检查，不是纯单测；不要求启动 Web，但可能编译插件和测试代码 |
 | 真实验证 | `test plugin ID --accept`（基线 `scripts/src/commands/accept.ts`） 选择范围、[准备固定包](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/commands/pack.ts)，再做加载和适用的功能验证 | 成功通常已清理临时 home，仍保留日志、截图、trace 和报告。正式批次与清单另存于 `dist/` |
@@ -23,11 +24,11 @@
 
 所有开发与安装命令都经过[启动器](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/launch.mjs)：检查普通 Node、调用编译器，再加载命令。调用构建任务不等于每次都重新编译；复用包也不等于本次实测通过。
 
-临时目录目前不统一：[快测编译](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/runner/node-tests.ts#L11)、[验收编译](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/test-entry.ts#L65)和浏览器编译（基线 `test/src/runner/l5.ts`）写在 `test/` 下，[角色用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/role-agent/l3/role-agent.test.ts#L21)及[安全扫描](../.security/scan.py#L143)使用系统临时目录。[测试辅助函数](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/tmp.ts#L5-L21)还依赖编译后目录深度反推仓库根，迁移输出时须一起改。
+临时目录目前不统一：[快测编译](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/runner/node-tests.ts#L11)、[验收编译](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/test-entry.ts#L65)和浏览器编译（基线 `test/src/runner/l5.ts`）写在 `test/` 下，[角色用例](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/plugins/role-agent/l3/role-agent.test.ts#L21)及[安全扫描](../../.security/scan.py#L143)使用系统临时目录。[测试辅助函数](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/tmp.ts#L5-L21)还依赖编译后目录深度反推仓库根，迁移输出时须一起改。
 
 ### 1.1 新旧流程对照：删什么、加什么、保留什么
 
-下表对应本轮已实施的变更。旧命令和退役路径以当轮基线为准，旧源码链接指向对应提交。当前入口见[工具指南](../tool/README.md)及[工作流](../.github/workflows/tests.yml)。
+下表对应本轮已实施的变更。旧命令和退役路径以当轮基线为准，旧源码链接指向对应提交。当前入口见[工具指南](../../tool/README.md)及[工作流](../../.github/workflows/tests.yml)。
 
 | 环节 | 移除或停止 | 新增或改用 | 保留 |
 |---|---|---|---|
@@ -210,7 +211,7 @@ flowchart TD
 |---|---|
 | 仓库说明文档、仅锁文件格式变化且解析结果和校验值未变 | 无适用项。解析内容或校验值改变时按依赖方处理，不当作格式变化 |
 | 专属单测、按目录或模块边界能明确隔离的纯逻辑 | 对应插件加入 `unit` |
-| 新插件、真实测试、Host、Client、patch、包元数据及随包资源 | 对应插件同时加入 `unit` 和 `real`。当轮包括随包 README；自 `fd246ae` 起，仅编辑插件根 README 不选功能测试，删除必需的 README 仍触发检查。见[现行规则](../test/README.md) |
+| 新插件、真实测试、Host、Client、patch、包元数据及随包资源 | 对应插件同时加入 `unit` 和 `real`。当轮包括随包 README；自 `fd246ae` 起，仅编辑插件根 README 不选功能测试，删除必需的 README 仍触发检查。见[现行规则](../../test/README.md) |
 | 同一文件混合多种职责，或只确定插件、无法证明是纯逻辑 | 该插件加入 `unit` 和 `real`，不扩大到其他插件 |
 | 共享库、公共脚本或公共测试 | `repo` 选对应公共检查；对受影响的调用方按上述规则选择。涉及打包、安装或宿主行为的调用方必须真实验证 |
 
@@ -226,7 +227,7 @@ flowchart TD
 
 任一类型检查失败，本平台立即停止，按 §4.1 在 `checks` 中记录失败对象和 `type-check` 错误，后续单测及真实检查标为 `not-run`，返回非零。`--check` 不替代单测所需的实际构建。
 
-[工作流](../.github/workflows/tests.yml)保留现有事件及 Linux/macOS 矩阵，补齐比较历史。差异验证按 `--plan` 决定是否准备 Chromium，再以相同输入重新解析范围并执行，不接受外部计划覆盖。手动明确要求全仓时直接准备浏览器并运行 `test all`。先核对分支保护；兼容期 `environment-fast/real` 只转达所选计划结果，不声称未跑的检查通过。
+[工作流](../../.github/workflows/tests.yml)保留现有事件及 Linux/macOS 矩阵，补齐比较历史。差异验证按 `--plan` 决定是否准备 Chromium，再以相同输入重新解析范围并执行，不接受外部计划覆盖。手动明确要求全仓时直接准备浏览器并运行 `test all`。先核对分支保护；兼容期 `environment-fast/real` 只转达所选计划结果，不声称未跑的检查通过。
 
 ### 3.2 初始化与 Git 钩子
 
@@ -234,10 +235,10 @@ flowchart TD
 
 | 注册项 | 接口与失败策略 |
 |---|---|
-| `hook.repo-security` | 保留[现有 `pre-commit` 入口](../.security/hooks/pre-commit#L1-L9)，执行 `.security/run staged --require-ready`。扫描通过才允许提交；发现违规、工具未就绪或扫描异常均阻断提交 |
+| `hook.repo-security` | 保留[现有 `pre-commit` 入口](../../.security/hooks/pre-commit#L1-L9)，执行 `.security/run staged --require-ready`。扫描通过才允许提交；发现违规、工具未就绪或扫描异常均阻断提交 |
 | `hook.repo-test-cleanup` | 保留 `pre-push` [清理入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/git-hooks.ts)，不编译、不执行安全扫描。仅按 §2.4 回收过期普通失败现场，工作锁占用即跳过。缺编译输出或清理失败仅告警，不阻断推送 |
 
-沿用现有[安全注册逻辑](../.security/hook_config.py)和[就绪检查](../.security/manage.py#L971-L1010)，不迁移扫描事件。修改前保存本仓注册原值，失败恢复并报告；遇到同名自定义配置、禁用项或来源冲突先停，不覆盖其他钩子或 `core.hooksPath`。推送清理先于远端接收执行，最终推送失败也可能已清理。
+沿用现有[安全注册逻辑](../../.security/hook_config.py)和[就绪检查](../../.security/manage.py#L971-L1010)，不迁移扫描事件。修改前保存本仓注册原值，失败恢复并报告；遇到同名自定义配置、禁用项或来源冲突先停，不覆盖其他钩子或 `core.hooksPath`。推送清理先于远端接收执行，最终推送失败也可能已清理。
 
 ## 4. 测试数据协议与执行顺序（拟议）
 
@@ -357,7 +358,7 @@ sequenceDiagram
 
 1. **先复现路径问题。** 按 §6 的目录边界用例，在当前仓库 `.tmp/` 内准备隔离仓库和模拟外部目录，记录运行期间的写入。定位写到父目录或系统临时目录的调用，不扫描或删除实际仓库外的遗留物。
 2. **从入口传递路径。** 从[命令上下文](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/command-context.ts#L53-L64)传入工作目录，先迁移[临时目录辅助函数](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/test/src/common/harness/tmp.ts)、[编译输出](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/src/core/test-entry.ts)、工具探测和子进程环境，再迁移安全扫描。保持原有测试入口可用，不同时重排用例目录。
-3. **迁移初始化。** 新增 `scripts/init.sh`，复用[安全安装](../.security/setup.sh)和[清理钩子注册入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/git-hooks.mjs)，保持 `pre-commit` 和 `pre-push` 各自职责不变。确认能接管注册后，同批移除根 `postinstall`，调整依赖安装用例和 CI 工具准备。清理钩子暂不操作新目录。
+3. **迁移初始化。** 新增 `scripts/init.sh`，复用[安全安装](../../.security/setup.sh)和[清理钩子注册入口](https://github.com/mbda9091/dsh-plugin/blob/e5dcb3ae6618817adb7a025c2bf323fcd234f90a/scripts/git-hooks.mjs)，保持 `pre-commit` 和 `pre-push` 各自职责不变。确认能接管注册后，同批移除根 `postinstall`，调整依赖安装用例和 CI 工具准备。清理钩子暂不操作新目录。
 
 **完成条件：** V1、V2、V3 的提交扫描部分及本批目录边界通过。普通依赖安装不改钩子；注册失败恢复原配置，已有提交前安全扫描保持有效。
 
@@ -380,7 +381,7 @@ sequenceDiagram
 ### 5.4 第四批：迁移调用方，移除旧链路，再总验收
 
 1. **切换前排查调用方。** 核对开发 CLI、根脚本、Wireit 输入、测试自调用、工作流及外部自动化。分支保护仍依赖旧检查名时，先按 §3.1 保留同名结果转发，确认保护规则已迁移后再移除。外部调用未确认时不直接删名。
-2. **一次切换公开入口。** 按 §1.1 同步切换测试命令、安装器、CI 执行器（基线 `test/src/runner/ci.ts`）和[工作流](../.github/workflows/tests.yml)。根 `test` 只透传新参数；移除 `test:plugin`、`test:repo`、`test:integration`、`test:env`、`test:l4`、`test:e2e:web`、`verify-artifacts` 旧快捷入口。旧 CLI 参数报错并提示替代命令及范围，不静默扩大执行。同步更新仓库约定、开发、测试、安装和安全说明。
+2. **一次切换公开入口。** 按 §1.1 同步切换测试命令、安装器、CI 执行器（基线 `test/src/runner/ci.ts`）和[工作流](../../.github/workflows/tests.yml)。根 `test` 只透传新参数；移除 `test:plugin`、`test:repo`、`test:integration`、`test:env`、`test:l4`、`test:e2e:web`、`verify-artifacts` 旧快捷入口。旧 CLI 参数报错并提示替代命令及范围，不静默扩大执行。同步更新仓库约定、开发、测试、安装和安全说明。
 3. **最后删除无调用的实现。** 确认新路径已接收有效断言和包完整性检查，再移除旧分级编排、快测结果缓存读写、旧报告校验（基线 `scripts/src/core/verification-contract.ts`）及未使用的编译输入。检查运行代码和工作流中无旧调用；迁移提示、反例和归档文档不算残留。历史报告、正式包、仓外归档不随代码删除。
 4. **从公开入口总验收。** 在 Linux、macOS 的隔离仓库中，先核对初始化及开发重载，再对照 `ci --base SHA --plan` 与实跑范围，最后核对三个测试入口及严格安装。按 §6 复用同一次执行的观察，不为不同验收条目重装。将实施提交、平台、实际结果和未完成项回写 §6。
 
@@ -425,7 +426,7 @@ sequenceDiagram
 - V10–V12：`099ea240-6feb-473d-ae69-74e24be1be86` 浏览器中途 SIGTERM，后续 12 项未执行，进程和锁已释放。批次 `423fa9c2-1ace-4844-8596-ea81fe0c7a64` 重验 `94d6fdb7-59b1-4844-b521-da30bb326087` 和并行 V7 均通过，成功运行无 work，历史失败仍保留。修正额度事件与首帧请求竞态、固定包验收期间无关源码改动干扰。V14：隔离安装定向 19 项通过，含专用合成包及报告配真实 DSH 安装、更新、移动模拟仓库、失败和预览，未操作日常目标。
 - V9 联跑先后发现无默认工作区、辅助面板挤占窄屏和跨上下文主题偏好；改为显式创建工作区、按场景启用辅助面板、恢复系统主题。后续修复额度语言持久化及 Chromium 完整版套接字路径过长。全仓 `4bbdae25be3d3498d525`（批次 `3b401fff-d592-4628-9278-9c0fafb84066`）79/79，单实例四插件，浏览器 13+6+6+14、协作 4 项；公共前置 299 通过、1 项平台跳过，插件单测 287、环境后置 14 全过。成功现场已删除。更长仓库路径和 macOS 待第四批验证。
 
-**第四批（2026-12-16，Linux，`c92a494c3ee38b9f157f046707083774bd5cce80`）**：切换[公开入口](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/scripts/src/dev-cli.ts)、[差异工作流](../.github/workflows/tests.yml)、[浏览器功能表](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/test/contracts/browser.json)和[统一执行器](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/test/src/runner/verification.ts)。删除旧执行器、基线及旧快测、证明缓存；保留构建、类型和候选包缓存。两份交付清单或说明有改动，codex-login 和 compaction-count 均升至 0.2.4。
+**第四批（2026-12-16，Linux，`c92a494c3ee38b9f157f046707083774bd5cce80`）**：切换[公开入口](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/scripts/src/dev-cli.ts)、[差异工作流](../../.github/workflows/tests.yml)、[浏览器功能表](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/test/contracts/browser.json)和[统一执行器](https://github.com/mbda9091/dsh-plugin/blob/c92a494c3ee38b9f157f046707083774bd5cce80/test/src/runner/verification.ts)。删除旧执行器、基线及旧快测、证明缓存；保留构建、类型和候选包缓存。两份交付清单或说明有改动，codex-login 和 compaction-count 均升至 0.2.4。
 
 - V1、V4、V6–V9：在 `.tmp` 下由暂存区创建独立 Git 副本，单独初始化，不共享 node_modules。公开 `test unit compaction-count`（`9c67ec4428ec91752ace`）、`test real role-agent`（`52be6f05daea43196471`）、`test real codex-login --test-browser chromium`（`aab6da706883d1d75d5f`）均成功。`test all` 冷仓 `38276ba567bb44c53c1a` 和工作仓 `eaffb477643fecf7c513` 均 79/79。公共前置 243、插件 287、公共后置 14 项通过，另有 Windows 专用 shim 1 项跳过。全部适用浏览器断言和 I1–I4 通过。无真实 OAuth、桌面或系统通知人工验收。
 - 差异范围与失败：本地以 `e5dcb3ae` 为基准，预览与 `e9cc156eb6c02782f651` 的 scope 相同，四包、四组公共检查、无协作，74/74。模拟 CI 无差异 `827ba24f6aef54737f30` 为 not-applicable。隔离脚本注入 TS2322，`81930ac8b99b5257646e` 报 type-check 失败，其余 78 项未执行；未知路径预览拒绝。移除命令均有迁移提示。
@@ -456,4 +457,6 @@ sequenceDiagram
 
 **V10 后续修正（2026-12-17，`d886d92` 加本地改动）**：浏览器退出后先校验已落盘的结果，再归属中断。真实 SIGTERM `851a446326973b3b922a` 前两项通过、第三项中断失败、后续未执行、清理通过，整轮失败；端口和进程均释放。同批重验 `e4e22743d10318ca8940` 25/25。详见[第三轮修正记录](tool-and-test-layout-plan.md#interrupt-fix)。
 
-**跨平台结论：未通过。** 同基准 `827923d..d886d92` 的 [Actions #68](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536) Ubuntu 通过，macOS [首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)和[重跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)都在压缩计数的内置用量栏 390px 边界断言失败。后续[仅验收 PC 浏览器](pc-web-test-scope.md)，手机适配不再实施，仍须复核语言切换和远程矩阵。
+**历史结果（#68）：未通过。** 同基准 `827923d..d886d92` 的 [Actions #68](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536) Ubuntu 通过，macOS [首跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/153715530478)和[重跑](https://github.com/mbda9091/dsh-plugin/actions/runs/49880794536/job/154022936157)都在压缩计数的内置用量栏 390px 边界断言失败。后续[仅验收 PC 浏览器](pc-web-test-scope.md)，手机适配不再实施，当时待复核的语言切换及远程矩阵见下文。
+
+**2026-12-17 关闭核验。** 中断进度修正 `bfb1a22`、PC 范围调整 `bf2d846` 和语言偏好确认修正 `120e71d` 均已纳入验收提交 `34c0509d4da21071a2a6dc528cbe4d31e8e10bcb`。[Actions #70](https://github.com/mbda9091/dsh-plugin/actions/runs/49989002679) 的 Linux 与 macOS 均通过，报告分别为 `43b08be61e660044d01c`、`4f84941f5dc3f97eca2b`。两端均执行 test 公共组、四插件单测及真实验证，覆盖模型切换语言和桌面浏览器检查。此次是差异验证，不替代或改写此前全仓记录；手机视口已退出范围，并非通过。本轮无未完成事项。
