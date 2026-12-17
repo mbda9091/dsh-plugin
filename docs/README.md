@@ -10,6 +10,10 @@
 
 2026-12-17：两份工程重构方案待跨平台验收。[PC 浏览器验收范围调整](pc-web-test-scope.md)取消手机视口要求，不改变历史运行结果。已归档方案见[归档索引](archive/README.md)。
 
+### 浏览器测试优化
+
+[macOS 通知浏览器测试提速](macos-notify-browser-plan.md) · 本机回归通过，待远端 macOS 验证。不调整 Ubuntu 或 CI 门禁。
+
 ### 工程重构三轮记录
 
 [第一轮：研发流程轻量化](archive/scripts-refactoring-plan.md#wireit-close)已完成并归档，不计入顶层。第二、三轮仍在顶层：
