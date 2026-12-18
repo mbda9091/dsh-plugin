@@ -1,0 +1,3 @@
+- insert:
+    - id: gpt-preset-contract
+      name: '@mbda9091/gpt-preset-contract'

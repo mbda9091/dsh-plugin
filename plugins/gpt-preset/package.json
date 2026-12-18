@@ -1,0 +1,37 @@
+{
+  "name": "@mbda9091/gpt-preset",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "description": "Standard-based GPT preset with model-specific compaction headroom",
+  "engines": { "dsh": "0.3.0-rc.3" },
+  "exports": { "./icon": "./icon.svg", "./locale/*.json": "./locale/*.json" },
+  "files": ["lib/cordis.patch.yml", "profile.defaults.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "dsh": {
+    "bundle": { "patch": "./lib/cordis.patch.yml" },
+    "targets": { "surfaces": ["web"], "platforms": ["linux", "mac"] }
+  },
+  "dshPlugin": {
+    "profileDefaults": "./profile.defaults.patch.yml",
+    "preset": { "id": "gpt", "name": "gpt-标准模式" }
+  },
+  "scripts": { "build": "wireit", "check": "wireit", "pack:stage": "wireit" },
+  "wireit": {
+    "build": {
+      "command": "node ../../tool/.build/package-work.js build",
+      "files": ["package.json", "policy.yml", "../../package.json", "../../tool/*.ts", "../../tool/{build,repo,shared}/**/*.ts", "../../tool/tsconfig.json"],
+      "env": { "PRESET_INPUT_SHA256": { "external": true } },
+      "output": ["lib/**"],
+      "packageLocks": ["pnpm-lock.yaml"]
+    },
+    "check": { "command": "node ../../tool/.build/package-work.js check" },
+    "pack:stage": {
+      "command": "node ../../tool/.build/package-work.js pack:stage",
+      "dependencies": [{ "script": "build", "cascade": false }],
+      "files": ["lib/**", "locale/**", "package.json", "profile.defaults.patch.yml", "icon.svg", "README.md", "LICENSE", "../../LICENSE", "../../package.json", "../../pnpm-workspace.yaml", "../../tool/*.ts", "../../tool/{build,dev,install,pack,repo,shared,test}/**/*.ts", "../../tool/tsconfig.json"],
+      "env": { "PLUGIN_PACK_CONFIG": { "external": true } },
+      "output": [".pack-stage/**"],
+      "packageLocks": ["pnpm-lock.yaml"]
+    }
+  }
+}
