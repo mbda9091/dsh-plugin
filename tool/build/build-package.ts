@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { generatePreset } from './preset.js'
+import { isPresetPackage } from '../repo/plugins.js'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { isRecord, readJson } from '../shared/json.js'
@@ -36,6 +38,14 @@ export function resolveEsbuild(): string {
 
 /** One package only. Wireit owns ordering and cleaning lib/. */
 export function buildPackage(dir: string, check: boolean, env: NodeJS.ProcessEnv): number {
+  if (isPresetPackage(readJson(join(dir, 'package.json')))) {
+    const patch = generatePreset(dir)
+    if (!check) {
+      mkdirSync(join(dir, 'lib'), { recursive: true })
+      writeFileSync(join(dir, 'lib/cordis.patch.yml'), patch)
+    }
+    return 0
+  }
   const selected = bundles(dir)
   const hostArgs = [tsc, '-p', join(dir, 'tsconfig.json')]
   if (check) hostArgs.push('--noEmit')

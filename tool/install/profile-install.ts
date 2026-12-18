@@ -60,19 +60,42 @@ export function deliveryDiagnostics(output: string): { warnings: string[]; loade
       : /restart-required/i.test(text) ? 'restart-required' : 'unconfirmed' }
 }
 
-export function checkDeliveryRow(output: string, name: string): void {
+type Preset = { id: string; name: string }
+const presetModule = '@deepseek-ai/dsh-agent-preset'
+
+function targetRows(output: string, name: string, preset?: Preset) {
   const doc = parseDocument(output)
   if (doc.errors.length) throw new Error('cannot parse composed target rows')
   const rows: Record<string, unknown>[] = []
   const visit = (value: unknown) => {
     if (Array.isArray(value)) value.forEach(visit)
     else if (isRecord(value)) {
-      if (value.id === name.split('/').at(-1)!) rows.push(value)
+      if (value.id === name.split('/').at(-1) || (preset && value.name === presetModule && isRecord(value.config) && value.config.id === preset.id)) rows.push(value)
       if (Array.isArray(value.group)) visit(value.group)
+      if (value.group === true && Array.isArray(value.config)) visit(value.config)
     }
   }
   visit(doc.toJS())
-  if (rows.length !== 1 || rows[0]!.name !== name || (rows[0]!.disabled !== undefined && rows[0]!.disabled !== false)) throw new Error(`target row missing, overridden or disabled: ${name}`)
+  return rows
+}
+
+function matchesRow(row: Record<string, unknown>, name: string, preset?: Preset) {
+  if (row.id !== name.split('/').at(-1)) return false
+  if (!preset) return row.name === name
+  return row.name === presetModule && isRecord(row.config) && row.config.id === preset.id && row.config.name === preset.name
+    && Array.isArray(row.config.plugins) && row.config.plugins.length > 0
+}
+
+export function checkPresetAvailability(output: string, name: string, preset: Preset, upgrade: boolean): void {
+  const rows = targetRows(output, name, preset)
+  if (rows.length && !(upgrade && rows.length === 1 && matchesRow(rows[0]!, name, preset))) {
+    throw new Error(`preset or loader id already occupied: ${preset.id} (${name})`)
+  }
+}
+
+export function checkDeliveryRow(output: string, name: string, preset?: Preset): void {
+  const rows = targetRows(output, name, preset)
+  if (rows.length !== 1 || !matchesRow(rows[0]!, name, preset) || (rows[0]!.disabled !== undefined && rows[0]!.disabled !== false)) throw new Error(`target row missing, overridden or disabled: ${name}`)
 }
 
 export interface ProfileInstallOptions { only?: string | undefined; dryRun: boolean; archiveRoot?: string | undefined }
@@ -194,6 +217,15 @@ async function install(options: ProfileInstallOptions, context: CommandContext, 
           if (result.status !== 0 || result.timedOut) throw new Error(`${stage} failed (${result.status}); inspect ${reportPath}`)
           return result
         }
+        const preset = set.packages.get(p.name)!.preset
+        if (preset) {
+          const before = await execute('preset-check', runner.command, runner.build(['--profile', initial.target.profile, '--dump-config']), scratch)
+          const installed = join(directory, 'node_modules', p.name, 'package.json')
+          const previous = beforeManifest.dependencies?.[p.name] && existsSync(installed) ? JSON.parse(readFileSync(installed, 'utf8')) : undefined
+          const registered = beforeManifest.dsh?.profile?.bundles
+          checkPresetAvailability(before.stdout, p.name, preset, Array.isArray(registered) && registered.includes(p.name)
+            && previous?.name === p.name && previous.dshPlugin?.preset?.id === preset.id)
+        }
         await execute('add', runner.command, runner.build(['plugin', '--profile', initial.target.profile, 'add', active.archive!]), scratch)
         await execute('update', process.execPath, [pnpm, 'update', p.name], directory)
         verifyFiles(); active.stage = 'verify-files'; save()
@@ -206,7 +238,7 @@ async function install(options: ProfileInstallOptions, context: CommandContext, 
         checkDeliveryLock(directory, p.name, active.archive!)
         active.bundle = 'registered'; active.status = 'installed'
         const composed = await execute('rows', runner.command, runner.build(['--profile', initial.target.profile, '--dump-config']), scratch)
-        try { checkDeliveryRow(composed.stdout, p.name); active.row = 'configured' }
+        try { checkDeliveryRow(composed.stdout, p.name, preset); active.row = 'configured' }
         catch (error) { active.row = 'failed'; throw error }
         active.stage = 'complete'; save()
         if (active.loaded === 'failed') throw new Error(`host reported loading failure: ${p.name}`)

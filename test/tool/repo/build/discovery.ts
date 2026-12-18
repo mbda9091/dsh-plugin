@@ -13,6 +13,7 @@ interface PackageUnderTest {
   readonly surfaces: string[]
   readonly platforms: string[]
   readonly patchPath: string
+  readonly preset?: Record<string, unknown>
 }
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'common'])
@@ -49,6 +50,8 @@ export function discover(): PackageUnderTest[] {
     const bundle = record(dsh['bundle'], `${entry.name}.dsh.bundle`)
     assert.equal(typeof bundle['patch'], 'string', `${entry.name}: dsh.bundle.patch must be a string`)
     const targets = record(dsh['targets'], `${entry.name}.dsh.targets`)
+    const metadata = manifest['dshPlugin']
+    const preset = isRecord(metadata) && metadata['preset'] !== undefined ? record(metadata['preset'], `${entry.name}.dshPlugin.preset`) : undefined
 
     plugins.push({
       dirName: entry.name,
@@ -59,6 +62,7 @@ export function discover(): PackageUnderTest[] {
       surfaces: stringArray(targets['surfaces']),
       platforms: stringArray(targets['platforms']),
       patchPath: join(dir, bundle['patch'] as string),
+      preset,
     })
   }
   return plugins.sort((left, right) => (left.dirName < right.dirName ? -1 : left.dirName > right.dirName ? 1 : 0))

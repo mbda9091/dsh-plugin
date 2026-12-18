@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { isolatedTestEnv, commandEnv, type CommandContext } from '../command-context.js'
-import { safeConfigPath } from '../shared/fs-safety.js'
-import type { Plugin } from '../repo/plugins.js'
+import { digest, safeConfigPath } from '../shared/fs-safety.js'
+import { isPresetPackage, type Plugin } from '../repo/plugins.js'
+import { generatePreset } from './preset.js'
 import { repoRoot } from '../shared/root.js'
 
 /** The caller owns the work lock. Wireit owns the package graph and its outputs. */
@@ -14,6 +15,8 @@ export async function runPackageTask(plugin: Plugin, task: 'build' | 'check' | '
   env.WIREIT_CACHE = 'local'
   delete env.WIREIT_CACHE_WORKTREES
   delete env.PLUGIN_PACK_CONFIG
+  // Resolve the installed Standard, not a guessed path through pnpm symlinks.
+  if (isPresetPackage(plugin.manifest)) env.PRESET_INPUT_SHA256 = digest(Buffer.from(generatePreset(plugin.dir)))
   if (task === 'pack:stage') {
     if (!request || !env.DSH_PNPM) throw new Error('pack:stage requires resolved pnpm and configuration')
     env.PLUGIN_PACK_CONFIG = request

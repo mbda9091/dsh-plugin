@@ -131,6 +131,6 @@ it('TOOL-05 DSH belongs only to root development dependencies', () => environmen
   assert.equal(manifest.dependencies, undefined)
   for (const plugin of discoverPlugins(sourceRoot)) {
     assert.equal(plugin.manifest.dependencies, undefined)
-    assert.equal((plugin.manifest.devDependencies as Record<string, string>)['@deepseek-ai/dsh'], undefined)
+    assert.equal((plugin.manifest.devDependencies as Record<string, string> | undefined)?.['@deepseek-ai/dsh'], undefined)
   }
 }))

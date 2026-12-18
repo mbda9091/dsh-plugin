@@ -2,6 +2,8 @@ import { gunzipSync } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync, readdirSync } from 'node:fs'
 import { dirname, isAbsolute, join, matchesGlob, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseDocument } from 'yaml'
+import { generatePreset } from '../build/preset.js'
 import { digest } from '../shared/fs-safety.js'
 import { isRecord } from '../shared/json.js'
 import { runToFiles } from '../shared/exec.js'
@@ -9,7 +11,24 @@ import { platformLabel, surfaceLabel } from '../repo/targets.js'
 
 export interface PackageContent {
   name: string; version: string; surfaces: string[]; platforms: string[]; client: boolean
-  files: Map<string, Buffer>; hashes: Record<string, string>; entry: string
+  files: Map<string, Buffer>; hashes: Record<string, string>; entry: string | null
+  preset?: { id: string; name: string }
+}
+
+/** The only configuration-only delivery shape: one native preset, no Host or Client. */
+function readPreset(value: unknown, rowId: string, patch: string) {
+  if (!isRecord(value) || Object.keys(value).length !== 2 || typeof value.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value.id)
+    || typeof value.name !== 'string' || !value.name.trim()) throw new Error('invalid dshPlugin.preset')
+  const doc = parseDocument(patch)
+  if (doc.errors.length) throw new Error('invalid preset YAML')
+  const patches: unknown = doc.toJS({ maxAliasCount: 0 })
+  const insert = Array.isArray(patches) && patches.length === 1 && isRecord(patches[0]) && Object.keys(patches[0]).length === 1 && patches[0].insert
+  const row = Array.isArray(insert) && insert.length === 1 && insert[0]
+  if (!isRecord(row) || row.id !== rowId || row.name !== '@deepseek-ai/dsh-agent-preset' || (row.disabled !== undefined && row.disabled !== false)
+    || !isRecord(row.config) || row.config.id !== value.id || row.config.name !== value.name || !Array.isArray(row.config.plugins) || !row.config.plugins.length) {
+    throw new Error('preset patch must insert exactly its declared preset')
+  }
+  return { id: value.id, name: value.name }
 }
 
 /** Read regular npm tar members without invoking an extractor or following links.
@@ -57,9 +76,27 @@ export function readPackage(bytes: Buffer): PackageContent {
       || /(?:^|\/)(?:local\.json|.*credentials.*|.*\.npmrc|pnpm-lock\.yaml|cordis\.(?:local|dev)\.patch\.yml)$/i.test(path)) throw new Error(`forbidden packaged file: ${path}`)
   }
   const exports = manifest.exports
-  if (!isRecord(exports) || !isRecord(exports['.']) || typeof exports['.'].default !== 'string') throw new Error('missing compiled Host export')
-  const entry = exports['.'].default
-  if (!entry.startsWith('./lib/') || !entry.endsWith('.js')) throw new Error('Host entry must use lib/*.js')
+  if (!isRecord(exports)) throw new Error('missing package exports')
+  if (typeof manifest.dsh.bundle.patch !== 'string') throw new Error('missing bundle patch')
+  const patch = required(manifest.dsh.bundle.patch.replace(/^\.\//, '')).toString()
+  const rowId = manifest.name.split('/').at(-1)!
+  let entry: string | null = null, preset: PackageContent['preset']
+  if (isRecord(manifest.dshPlugin) && manifest.dshPlugin.preset !== undefined) {
+    if (manifest.dsh.bundle.patch !== './lib/cordis.patch.yml' || manifest.dsh.client !== undefined || manifest.main !== undefined
+      || Object.keys(exports).length !== 2 || exports['./icon'] !== './icon.svg' || exports['./locale/*.json'] !== './locale/*.json'
+      || [...files.keys()].some(path => /\.[cm]?js$/i.test(path)) || !isRecord(manifest.engines) || typeof manifest.engines.dsh !== 'string'
+      || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(manifest.engines.dsh)) throw new Error('invalid configuration-only preset package')
+    preset = readPreset(manifest.dshPlugin.preset, rowId, patch)
+    if (manifest.dshPlugin.profileDefaults !== './profile.defaults.patch.yml') throw new Error('missing preset defaults declaration')
+    const defaults = parseDocument(required('profile.defaults.patch.yml').toString())
+    const rows: unknown = defaults.toJS({ maxAliasCount: 0 })
+    if (defaults.errors.length || !Array.isArray(rows) || rows.length) throw new Error('preset profile defaults must be empty')
+  } else {
+    if (!isRecord(exports['.']) || typeof exports['.'].default !== 'string') throw new Error('missing compiled Host export')
+    entry = exports['.'].default
+    if (!entry.startsWith('./lib/') || !entry.endsWith('.js')) throw new Error('Host entry must use lib/*.js')
+    if (!patch.includes(`id: ${rowId}`) || !patch.includes(manifest.name) || !/^\s*- insert:/m.test(patch)) throw new Error('bundle patch does not insert its plugin')
+  }
   const checkExport = (value: unknown): void => {
     if (typeof value === 'string') {
       if (!value.startsWith('./') || ![...files.keys()].some(p => matchesGlob(p, value.slice(2)))) throw new Error(`missing/unsafe export: ${value}`)
@@ -67,9 +104,6 @@ export function readPackage(bytes: Buffer): PackageContent {
     else throw new Error('invalid export target')
   }
   checkExport(exports)
-  if (typeof manifest.dsh.bundle.patch !== 'string') throw new Error('missing bundle patch')
-  const patch = required(manifest.dsh.bundle.patch.replace(/^\.\//, '')).toString()
-  if (!patch.includes(`id: ${manifest.name.split('/').at(-1)!}`) || !patch.includes(manifest.name) || !/^\s*- insert:/m.test(patch)) throw new Error('bundle patch does not insert its plugin')
   required('README.md')
   for (const lang of ['en', 'zh'] as const) {
     const locale: unknown = JSON.parse(required(`locale/${lang}.json`).toString())
@@ -79,13 +113,17 @@ export function readPackage(bytes: Buffer): PackageContent {
   if (typeof exports['./icon'] !== 'string' || required(exports['./icon'].replace(/^\.\//, '')).length > 256 * 1024) throw new Error('missing/oversized icon')
   if (manifest.dsh.client && typeof exports['./client'] !== 'string') throw new Error('missing client export')
   for (const [path, bytes] of files) if (path.endsWith('.js') && /(?:from\s*|import\s*\(|require\s*\()\s*['"](?:@mbda9091\/|@deepseek-ai\/|\.\.\/\.\.\/)/.test(bytes.toString())) throw new Error(`non-self-contained runtime import: ${path}`)
-  return { name: manifest.name, version: manifest.version, surfaces, platforms, client: !!manifest.dsh.client, entry,
+  return { name: manifest.name, version: manifest.version, surfaces, platforms, client: !!manifest.dsh.client, entry, preset,
     files, hashes: Object.fromEntries([...files].map(([path, bytes]) => [path, digest(bytes)])) }
 }
 
 export function checkPackageImports(pkg: PackageContent, destination: string): void {
   mkdirSync(destination, { recursive: true })
   for (const [path, bytes] of pkg.files) { mkdirSync(dirname(join(destination, path)), { recursive: true }); writeFileSync(join(destination, path), bytes, { flag: 'wx' }) }
+  if (pkg.entry === null) {
+    if (!pkg.preset) throw new Error('missing compiled Host export')
+    return // readPackage already checked the generated declaration; there is no JS to import.
+  }
   const script = `const p=await import(${JSON.stringify(pathToFileURL(join(destination, pkg.entry)).href)});if(typeof p.apply!=='function'||p.name!==${JSON.stringify(pkg.name.split('/').at(-1)!)}||p.default!==undefined)throw Error('invalid Host module exports')`
   for (const preserve of [false, true]) {
     const result = runToFiles(process.execPath, [...preserve ? ['--preserve-symlinks'] : [], '--input-type=module', '--eval', script], {
@@ -101,7 +139,8 @@ export function checkPackageImports(pkg: PackageContent, destination: string): v
 export function checkPackedSource(source: string, pkg: PackageContent): void {
   const original = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'))
   const packed = JSON.parse(pkg.files.get('package.json')!.toString())
-  for (const key of ['name', 'version', 'type', 'exports', 'dsh', 'dshPlugin']) if (JSON.stringify(original[key]) !== JSON.stringify(packed[key])) throw new Error(`packed metadata differs from source: ${key}`)
+  for (const key of ['name', 'version', 'type', 'exports', 'dsh', 'dshPlugin', 'engines']) if (JSON.stringify(original[key]) !== JSON.stringify(packed[key])) throw new Error(`packed metadata differs from source: ${key}`)
+  if (pkg.preset && !pkg.files.get('lib/cordis.patch.yml')?.equals(Buffer.from(generatePreset(source)))) throw new Error('packed preset differs from current upstream and policy')
   const walk = (directory: string) => { for (const item of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, item.name)
     if (item.isSymbolicLink()) throw new Error(`source runtime resource is a link: ${path}`)

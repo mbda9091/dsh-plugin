@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { runPackageTask } from './package-task.js'
 export { resolveEsbuild } from './build-package.js'
 import { discoverPlugins } from '../repo/plugins.js'
@@ -18,8 +16,7 @@ export interface BuildOptions {
 export async function runBuild(options: BuildOptions, context: CommandContext = loadCommandContext()): Promise<number> {
   const source = options.check ? undefined : beginBuild(repoRoot)
   if (runCheckTargets() !== 0 || runCatalog({ check: true }) !== 0) return 1
-  const projects = discoverPlugins(repoRoot).filter(plugin => existsSync(join(plugin.dir, 'tsconfig.json')))
-  if (!projects.length) throw new Error('No plugin tsconfig.json found.')
+  const projects = discoverPlugins(repoRoot)
   for (const project of projects) {
     const code = await runPackageTask(project, options.check ? 'check' : 'build', context)
     if (code !== 0) return code

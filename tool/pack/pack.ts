@@ -7,7 +7,7 @@ import { expectedPnpm, declaredDshVersion } from '../repo/toolchain.js'
 import { candidate, stagePackage } from './pack-stage.js'
 import { commandEnv, configuredPnpm, loadCommandContext } from '../command-context.js'
 import type { CommandContext } from '../command-context.js'
-import { discoverPlugins } from '../repo/plugins.js'
+import { discoverPlugins, isPresetPackage } from '../repo/plugins.js'
 import type { Plugin } from '../repo/plugins.js'
 import { runCheckTargets } from '../repo/check-targets.js'
 import { runCatalog } from '../repo/catalog.js'
@@ -16,7 +16,7 @@ import { runPackageTask } from '../build/package-task.js'
 import { assertCurrentBuild, toolFingerprint } from '../build/build-record.js'
 
 export function requireBuilt(plugins: readonly Plugin[]): void {
-  const missing = plugins.filter(plugin => !existsSync(join(plugin.dir, 'lib/index.js')))
+  const missing = plugins.filter(({ dir, manifest }) => !existsSync(join(dir, isPresetPackage(manifest) ? 'lib/cordis.patch.yml' : 'lib/index.js')))
   if (missing.length) throw new Error(`no build output in: ${missing.map(plugin => plugin.dirName).join(', ')}; run build first`)
 }
 

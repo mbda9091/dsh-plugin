@@ -53,7 +53,9 @@ function member(set: ArtifactSet, id: string) {
 
 export async function checkLoad(context: HostContext, set: ArtifactSet, id: string): Promise<void> {
   const pkg = member(set, id)
-  assertRow(context.rows, id, pkg.name)
+  const content = set.packages.get(pkg.name)
+  if (!content) throw new Error(`missing validated package: ${pkg.name}`)
+  assertRow(context.rows, id, pkg.name, content.preset)
   if (pkg.client && !context.page.html.includes(pkg.name)) throw new Error(`missing client: ${pkg.name}`)
 }
 

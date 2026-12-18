@@ -2,6 +2,7 @@ import { lstatSync, readdirSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import { createScanner, SyntaxKind as K } from 'typescript/unstable/ast'
 import { isRecord, readJson, readText } from '../shared/json.js'
+import { isPresetPackage } from './plugins.js'
 
 // TypeScript 7 exposes a synchronous lexer, not the old createSourceFile API.
 // Scan module literals without resolving packages or executing plugin code.
@@ -82,7 +83,9 @@ export function assertWorkspaceEdges(directory: string): void {
       if (typeof task !== 'string' || declared.has(task)) throw new Error(`${path}: invalid or duplicate build dependency ${String(task)}`)
       declared.add(task)
     }
-    for (const [id, file] of importedLibraries(dir)) {
+    const preset = !library && isPresetPackage(pkg)
+    if (preset && lstatSync(join(dir, 'src'), { throwIfNoEntry: false })) throw new Error(`${path}: configuration-only preset cannot contain src`)
+    for (const [id, file] of preset ? [] : importedLibraries(dir)) {
       const dependency = join(common, id), task = `${library ? '..' : '../common'}/${id}:build`
       const parent = lstatSync(common, { throwIfNoEntry: false })
       if (!parent?.isDirectory() || !lstatSync(dependency, { throwIfNoEntry: false })) throw new Error(`${file}: unknown workspace library @mbda9091/${id} (${dependency})`)

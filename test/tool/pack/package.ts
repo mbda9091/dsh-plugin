@@ -12,6 +12,8 @@ interface Manifest {
   name: string
   version: string
   type: string
+  engines?: { dsh?: string }
+  dshPlugin?: { profileDefaults?: string; preset?: { id: string; name: string } }
   exports: { '.': { default: string }; [key: string]: unknown }
   dsh: { bundle: { patch: string } }
 }
@@ -70,13 +72,14 @@ function exportTargets(value: unknown): string[] {
 export function assertPackedFiles(source: string, packed: string): void {
   const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')) as Manifest
   const packedManifest = JSON.parse(readFileSync(join(packed, 'package.json'), 'utf8')) as Manifest
-  for (const key of ['name', 'version', 'type', 'exports', 'dsh'] as const) {
+  for (const key of ['name', 'version', 'type', 'exports', 'dsh', 'engines', 'dshPlugin'] as const) {
     assert.deepEqual(packedManifest[key], manifest[key], `packed package.json changed ${key}`)
   }
   const sourceFiles = packageFiles(source)
   const packedFiles = new Set(packageFiles(packed))
   const required = new Set([
     'README.md',
+    ...(manifest.dshPlugin?.profileDefaults ? [manifest.dshPlugin.profileDefaults.replace(/^\.\//, '')] : []),
     manifest.dsh.bundle.patch.replace(/^\.\//, ''),
     ...sourceFiles.filter((file) => file.startsWith('lib/') || file.startsWith('locale/')),
   ])

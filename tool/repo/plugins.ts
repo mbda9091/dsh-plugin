@@ -16,6 +16,11 @@ export interface Plugin {
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'common'])
 
+/** Explicit opt-in only; a missing Host entry is never a preset declaration. */
+export function isPresetPackage(manifest: unknown): boolean {
+  return isRecord(manifest) && isRecord(manifest.dshPlugin) && 'preset' in manifest.dshPlugin
+}
+
 /**
  * Only plugins/ participates. Archived packages and repository tools never do.
  */

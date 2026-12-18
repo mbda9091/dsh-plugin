@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parseDocument } from 'yaml'
+import { generatePreset } from '../../../../tool/.build/build/preset.js'
 import { repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
 import { discover, readJson, record, stringArray } from './discovery.js'
 
@@ -22,6 +24,22 @@ describe('L2 package contracts: discovery', () => {
   it('keeps directory name, package suffix and loader row id aligned', () => {
     for (const plugin of plugins) {
       assert.equal(plugin.name, `@mbda9091/${plugin.dirName}`)
+      if (plugin.preset) {
+        // This discovery group may run before any plugin outputs exist.
+        const doc = parseDocument(generatePreset(plugin.dir))
+        assert.deepEqual(doc.errors, [])
+        const patches = doc.toJS()
+        assert.equal(patches.length, 1)
+        assert.deepEqual(Object.keys(patches[0]), ['insert'])
+        assert.equal(patches[0].insert.length, 1)
+        const [row] = patches[0].insert
+        assert.equal(row.id, plugin.dirName)
+        assert.equal(row.name, '@deepseek-ai/dsh-agent-preset')
+        assert.equal(row.config.id, plugin.preset['id'])
+        assert.equal(row.config.name, plugin.preset['name'])
+        assert.ok(Array.isArray(row.config.plugins) && row.config.plugins.length > 0)
+        continue
+      }
       assert.match(readFileSync(plugin.patchPath, 'utf8'), new RegExp(`^\\s*- id: ${escapeRegExp(plugin.dirName)}$`, 'm'))
       assert.match(
         readFileSync(plugin.patchPath, 'utf8'),

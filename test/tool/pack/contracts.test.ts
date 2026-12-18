@@ -5,6 +5,7 @@ import { join, relative } from 'node:path'
 import { makeTempDir, removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
 import { assertPackedFiles, assertPackedImport, packAndExtract } from './package.js'
 import { discover, readJson, record, stringArray } from '../repo/build/discovery.js'
+import { generatePreset } from '../../../tool/.build/build/preset.js'
 
 /**
  * L2: package and contract checks, independent of the build pipeline.
@@ -128,7 +129,7 @@ for (const plugin of plugins) {
     it('packages every runtime file listed in files', () => {
       const files = stringArray(plugin.manifest['files'])
       assert.ok(files.length > 0, `${plugin.dirName}: files must be a non-empty array`)
-      for (const required of ['cordis.patch.yml', 'locale/*.json', 'icon.svg', 'README.md']) {
+      for (const required of [plugin.preset ? 'lib/cordis.patch.yml' : 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'README.md']) {
         assert.ok(files.includes(required), `${plugin.dirName}: files is missing ${required}`)
       }
       for (const entry of files) {
@@ -142,37 +143,44 @@ for (const plugin of plugins) {
       }
     })
 
-    it('exports the built entry, locales and icon', () => {
+    it('exports the declared resources and only Host plugins expose an entry', () => {
       const exportsField = record(plugin.manifest['exports'], 'exports')
-      const root = record(exportsField['.'], 'exports["."]')
-      assert.equal(root['types'], './lib/index.d.ts')
-      assert.equal(root['default'], './lib/index.js')
-      assert.ok(existsSync(join(plugin.dir, 'lib', 'index.d.ts')))
-      assert.ok(existsSync(join(plugin.dir, 'lib', 'index.js')))
+      if (plugin.preset) {
+        assert.deepEqual(Object.keys(exportsField).sort(), ['./icon', './locale/*.json'])
+        assert.equal(plugin.dsh['client'], undefined)
+        assert.equal(plugin.patchPath, join(plugin.dir, 'lib/cordis.patch.yml'))
+        assert.deepEqual(readdirSync(join(plugin.dir, 'lib')), ['cordis.patch.yml'])
+      } else {
+        const root = record(exportsField['.'], 'exports["."]')
+        assert.equal(root['types'], './lib/index.d.ts')
+        assert.equal(root['default'], './lib/index.js')
+        assert.ok(existsSync(join(plugin.dir, 'lib', 'index.d.ts')))
+        assert.ok(existsSync(join(plugin.dir, 'lib', 'index.js')))
+      }
       assert.equal(exportsField['./locale/*.json'], './locale/*.json')
       assert.equal(exportsField['./icon'], './icon.svg')
       assert.ok(existsSync(join(plugin.dir, 'icon.svg')))
     })
 
-    it('packs all compiled modules, resources and exports, and imports the extracted entry', () => {
+    it('packs all generated resources and imports any extracted Host entry', () => {
       const directory = makeTempDir(`pack-${plugin.dirName}-`)
       try {
         const packed = packAndExtract(plugin.dir, directory)
         assertPackedFiles(plugin.dir, packed)
-        assertPackedImport(packed, directory)
+        if (!plugin.preset) assertPackedImport(packed, directory)
       } finally {
         removeDir(directory)
       }
     })
 
-    it('rejects a tarball that omits lib even when the local build still imports', () => {
+    it('rejects a tarball that omits lib even when the local build exists', () => {
       const directory = makeTempDir(`pack-missing-${plugin.dirName}-`)
       try {
         const source = join(directory, 'source')
         cpSync(plugin.dir, source, { recursive: true, filter: (path) => !path.split(/[\\/]/).includes('node_modules') })
         const manifest = { ...plugin.manifest, files: stringArray(plugin.manifest['files']).filter((file) => !file.startsWith('lib/')) }
         writeFileSync(join(source, 'package.json'), JSON.stringify(manifest))
-        assertPackedImport(source, directory)
+        if (!plugin.preset) assertPackedImport(source, directory)
         const packed = packAndExtract(source, join(directory, 'packed'))
         assert.throws(() => assertPackedFiles(source, packed), /tarball is missing runtime\/export file: lib\//)
       } finally {
@@ -180,7 +188,10 @@ for (const plugin of plugins) {
       }
     })
 
-    it('has a current build of all plugin and bundled workspace sources', () => {
+    if (plugin.preset) it('matches the current upstream and policy without stale build outputs', () => {
+      assert.equal(readFileSync(plugin.patchPath, 'utf8'), generatePreset(plugin.dir))
+    })
+    else it('has a current build of all plugin and bundled workspace sources', () => {
       const built = statSync(join(plugin.dir, 'lib', 'index.js')).mtimeMs
       const inputs = listFiles(join(plugin.dir, 'src')).filter(file => file.endsWith('.ts'))
         .map(file => join(plugin.dir, 'src', file))
@@ -193,7 +204,7 @@ for (const plugin of plugins) {
       }
     })
 
-    it('loads through its package entry and exposes apply', async () => {
+    if (!plugin.preset) it('loads through its package entry and exposes apply', async () => {
       const compiled = (await import(plugin.name)) as Record<string, unknown>
       assert.equal(typeof compiled['apply'], 'function', `${plugin.name} must export apply`)
       assert.equal(compiled['name'], plugin.dirName, `${plugin.name} must export the loader row id as name`)
