@@ -137,4 +137,4 @@ macOS arm64、工作区 DSH 0.3.0-rc.3，使用上文两版已核验 tarball、�
 
 ## 10. 交付结论
 
-已实现并在本地提交，未关闭。用户已确认 §9.1 的跨版本表现符合预期，整理为[插件专项手动用例 GPT-LC-01–05](../../test/plugins/gpt-preset/acceptance/README.md)。现有自动化覆盖同版本恢复与分叉，不含跨版本升级。Linux 验证仍待补齐。
+已实现并在本地提交，未关闭。用户已确认 §9.1 的跨版本表现符合预期。[GPT-LC-01–05](../../test/plugins/gpt-preset/acceptance/README.md) 已接入插件 Host 自动化检查。2026-12-18 macOS `test real gpt-preset` 报告 `bd5240c2e1a1ba9fccf5` 通过；旧策略由夹具重建，新版使用本轮 `0.1.1` 固定包，不依赖历史包缓存。Linux 验证仍待补齐。

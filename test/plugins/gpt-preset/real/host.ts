@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { lifecycle } from './lifecycle.js'
 
 export function prepare() {
   return { fixtures: ['test/plugins/gpt-preset/fixtures/contract'], patch: [] }
@@ -18,4 +19,5 @@ export async function check(pageUrl: string, cookie: string, signal: AbortSignal
     checks: ['roster', 'standard-parity', 'selection', 'plan-isolation', 'engine-config',
       'pressure', 'local-model', 'manual-compaction', 'resume', 'fork'],
   })
+  await lifecycle(signal)
 }
