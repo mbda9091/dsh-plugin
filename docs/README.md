@@ -12,7 +12,7 @@
 
 ## 进行中的方案
 
-暂无
+- [CI 增加 Linux Firefox 兼容性回归](plans/linux-firefox-ci.md) · 待实施 · 保留 Ubuntu、macOS Chromium 检查，仅在 Ubuntu 增加 Firefox 回归，手动全仓运行三个组合。
 
 ## 长期专题
 
