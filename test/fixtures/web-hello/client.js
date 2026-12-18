@@ -81,6 +81,10 @@ window.__ModuleLoader__.load({
         state.earlyObserver = true
         const activate = uiCtx => {
           state.applied = true
+          state.fork = (sessionId, atSeq) => uiCtx.get('sessions').fork({ sessionId, atSeq })
+          state.ids = () => uiCtx.get('sessions').list.getSnapshot().ids
+          state.main = () => Object.entries(uiCtx.get('sessions').list.getSnapshot().byId)
+            .filter(([, row]) => row.retainedBy.mainView > 0).map(([id]) => id)
           // Test setup uses the real controllers, avoiding a native folder picker in CI.
           state.openWorkspace = async (path) => {
             try {

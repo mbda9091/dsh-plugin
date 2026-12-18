@@ -16,12 +16,14 @@ import {
 } from '@mbda9091/notify-host'
 import { createLegacyQuestionSource } from './legacy-questions.js'
 import { createQuestionSource } from './questions.js'
+import { replyProjection } from './reply.js'
 import { PROTOCOL_VERSION } from './protocol.js'
 import type { PendingUpdate, WebNotificationUpdate as NotificationUpdate } from './protocol.js'
 import { assertTarget } from './targets.js'
 import { notificationWorker } from './worker.js'
 
 export { createQuestionSource, questionProjection } from './questions.js'
+export { replyProjection }
 
 // Re-exported so the unit tests can exercise target detection.
 export { detectEnvironment, evaluateTarget } from './targets.js'
@@ -172,7 +174,10 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
   if (questions !== undefined) ctx.effect(() => () => questions.dispose())
   const legacyQuestions = options.notifyOnQuestion ? createLegacyQuestionSource(ctx, epoch) : undefined
   if (legacyQuestions !== undefined) ctx.effect(() => () => legacyQuestions.dispose())
-  const source = createNotificationSource(ctx, triggers, 'settled')
+  const replies = options.notifyOnTurnEnd ? await ctx.get('sessionProjections')!.register(replyProjection) : undefined
+  if (replies) ctx.effect(() => () => replies.dispose())
+  const source = createNotificationSource(ctx, triggers, 'settled',
+    (session, seq) => replies?.stateOf(session).replyEnd === seq)
   const heartbeatMs = Number.isFinite(options.heartbeatMs)
     ? Math.max(1000, Math.floor(options.heartbeatMs))
     : DEFAULTS.heartbeatMs

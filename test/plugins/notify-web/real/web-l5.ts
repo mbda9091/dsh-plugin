@@ -8,6 +8,7 @@ import { runBrowser, url, directory as artifacts, workspace as workspaceRoot } f
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { ConsoleDiagnosticQueue, classifySidebarConsole } from './console-diagnostics.js'
 import { checkLegacyQuestionIdentity } from './legacy-question-identity.js'
+import { checkForkCompletion, checkForkFocus } from './fork-completion.js'
 import type { LegacyIdentityRecord } from './legacy-question-identity.js'
 
 declare global {
@@ -19,13 +20,17 @@ declare global {
       questionRequests: LegacyIdentityRecord[]
       openWorkspace(path: string): Promise<void>
       openSession(sessionId: string): Promise<void>
+      main(): string[]
+      ids(): string[]
+      fork(sessionId: string, atSeq?: number): Promise<string>
     }
     __L5_NOTIFICATIONS__: {
+      click?(id: string): void
       requests: number
       interactionsAtRequest: number[]
       calls: Array<{ title: string; body: string; tag: string; closed: boolean; data?: { id: string; sessionId: string } }>
     }
-    __NOTIFY_WEB__?: { leader?: boolean; connected?: boolean; lastError?: string; navigationError?: string }
+    __NOTIFY_WEB__?: { leader?: boolean; connected?: boolean; seq?: number; lastError?: string; navigationError?: string }
   }
 }
 
@@ -47,7 +52,10 @@ async function stubNotifications(context: BrowserContext, denied = false, persis
     window.addEventListener('pointerdown', () => { interactions++ }, true)
     window.addEventListener('keydown', () => { interactions++ }, true)
     let permission = 'default'
+    const notifications = new Map<string, StubNotification>()
+    state.click = id => notifications.get(id)!.onclick!()
     class StubNotification {
+      onclick?: () => void
       static get permission() { return permission }
       static async requestPermission() {
         state.requests++
@@ -59,6 +67,7 @@ async function stubNotifications(context: BrowserContext, denied = false, persis
       constructor(title: string, options: NotificationOptions = {}) {
         this.record = { title, body: options.body ?? '', tag: options.tag ?? '', closed: false, data: options.data }
         state.calls.push(this.record)
+        if (options.data?.id) notifications.set(options.data.id, this)
       }
       close() { this.record.closed = true }
     }
@@ -379,6 +388,7 @@ async function runActiveViewFocus(): Promise<Record<string, unknown>> {
       evidence = {
         status: 'passed',
         mode: 'full-chromium-new-headless',
+        fork: await checkForkFocus(page, blank, a, openSession),
         browser: 'chromium',
         version: focusBrowser.version(),
         a,
@@ -422,6 +432,8 @@ async function runActiveViewFocus(): Promise<Record<string, unknown>> {
 await runBrowser('notify-web', async (instance, checks) => {
   browser = instance
   results = checks
+  await check('fork-completion', (page, context, directory) => checkForkCompletion(page, context, directory,
+    { prepareFixture, openSession, openFollower, open }))
   await check('notification-reopen-continues', async (page, context) => {
     await prepareFixture(page, 'persistent-before-close')
     assert.equal(await page.evaluate(() => typeof ServiceWorkerRegistration), 'function', 'persistent notification check requires the real worker API on the DSH page')

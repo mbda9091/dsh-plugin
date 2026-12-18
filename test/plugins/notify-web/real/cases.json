@@ -5,6 +5,7 @@
       "test/fixtures/web-hello"
     ],
     "checks": [
+      "fork-completion",
       "notification-reopen-continues",
       "slot-interaction-theme-locale-reload",
       "question-real-tool-sse",

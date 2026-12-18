@@ -3,8 +3,9 @@
 import { randomUUID } from 'node:crypto'
 import { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 
-export function registerCompletionFixture(ctx) {
+export function registerCompletionFixture(ctx, seedMessages) {
   const scenarios = new Map()
+  const turns = new Map()
   const provider = 'notify-completion-fixture'
   const childProvider = 'notify-completion-child'
   const signal = new AbortController()
@@ -19,6 +20,16 @@ export function registerCompletionFixture(ctx) {
     async resolveModel(provider, model) { return { provider, id: model, name: model, inputModalities: ['text'] } }
     async *stream(options) {
       if (options.purpose) {
+        yield { type: 'finish', reason: { kind: 'stop' } }
+        return
+      }
+      const turn = turns.get(options.sessionId)
+      if (turn) {
+        turn.started.resolve()
+        await turn.finish.promise
+        options.signal.throwIfAborted()
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Controlled reply.' } }
         yield { type: 'finish', reason: { kind: 'stop' } }
         return
       }
@@ -71,6 +82,8 @@ export function registerCompletionFixture(ctx) {
   }))
   ctx.effect(() => async () => {
     signal.abort()
+    for (const turn of turns.values()) turn.finish.resolve()
+    turns.clear()
     for (const state of scenarios.values()) {
       state.finish.resolve()
       for (const child of state.children) child.release()
@@ -78,6 +91,57 @@ export function registerCompletionFixture(ctx) {
     }
     scenarios.clear()
   })
+
+  // Only the real workspace sessions seeded by this fixture and their forks
+  // carry one of these random message ids. Never accept arbitrary Agent ids.
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/web-hello/turn', methods: ['POST'], requestBody: 'buffered',
+    async fetch(request) {
+      const { sessionId, action, goal } = await request.json()
+      const agent = ctx.agents.get(sessionId)
+      const session = agent?.session
+      if (!session || ['side', 'subagent'].includes(session.header.origin) ||
+          !(await session.readEvents(0, session.inheritedEventCount || undefined)).some(e => e.type === 'user/message' && seedMessages.has(e.data.id))) {
+        return new Response('not a fixture session', { status: 404 })
+      }
+      const info = async () => {
+        const end = (await session.readEvents()).findLast(e => e.type === 'turn/end')
+        const current = ctx.goals.get(agent)
+        return { sessionId, inherited: session.inheritedEventCount, seq: end?.seq, reason: end?.data.reason.kind,
+          own: end && session.isOwnSeq(end.seq), status: agent.status, root: ctx.subagents.rootOf(agent).id,
+          goal: current?.phase ?? null, activation: current?.activation ?? null }
+      }
+      if (action === 'start') {
+        if (agent.status !== 'idle' || turns.has(sessionId)) return new Response('already running', { status: 409 })
+        agent.model.select({ provider, model: 'synthetic' })
+        const turn = { started: Promise.withResolvers(), finish: Promise.withResolvers() }
+        turns.set(sessionId, turn)
+        try {
+          agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Controlled fork test.' }], source: { kind: 'user' } }))
+          await Promise.race([turn.started.promise, agent.whenIdle()])
+          if (agent.status === 'idle') throw new Error(`model did not start: ${JSON.stringify(await info())}`)
+          if (goal === 'create') {
+            ctx.goals.create(agent, { objective: 'Test goal inheritance.', maxGoalRounds: 8 })
+            ctx.goals.disarm(agent)
+          } else if (goal === 'pause' || goal === 'block') {
+            const { id, revision } = ctx.goals.get(agent)
+            if (goal === 'pause') ctx.goals.pause(agent, { id, revision })
+            else ctx.goals.block(agent, { id, revision }, { code: 'fixture', message: 'Waiting for input.' })
+          }
+          return Response.json(await info())
+        } catch (error) {
+          turn.finish.resolve()
+          turns.delete(sessionId)
+          throw error
+        }
+      }
+      const turn = turns.get(sessionId)
+      if (!turn || action !== 'finish') return new Response('no pending turn', { status: 409 })
+      turn.finish.resolve()
+      try { await agent.whenIdle(); return Response.json(await info()) }
+      finally { turns.delete(sessionId) }
+    },
+  }))
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: '/api/web-hello/completion', methods: ['POST'], requestBody: 'buffered',

@@ -323,6 +323,65 @@ describe('L3 notify-web client D3: main-view completion reads', () => {
     assert.equal(fixture.notifications.length, 0, 'the prepend read must block its late candidate')
   })
 
+  it('only displays a new completion after notification permission is restored', async t => {
+    const fixture = createFixture({ permission: 'denied' })
+    t.after(() => fixture.dispose())
+    fixture.apply()
+    assert.equal(fixture.fetchUrls.length, 0)
+    assert.equal(fixture.notifications.length, 0)
+    fixture.notification.permission = 'granted'
+    const debug = fixture.global['__NOTIFY_WEB__'] as { reconnect(): void }
+    debug.reconnect()
+    await waitFor(() => fixture.fetchUrls.length === 1)
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 8, reset: true, pending: [], replay: [] })
+    fixture.sendUpdate(turnEndUpdate(9))
+    await waitFor(() => fixture.notifications.length === 1)
+    assert.equal(fixture.notifications[0]?.options.tag, 'dsh-turn-end:session-1:turn-end:9')
+  })
+
+  it('delivers a missed completion once across reconnect and accepts new turns after cursor reset', async t => {
+    const fixture = await startedFixture({ manualTimers: true })
+    t.after(() => fixture.dispose())
+    const sync = { version: 4, epoch: 'e', seq: 4, reset: false, pending: [], replay: [] }
+    fixture.sendSync(sync)
+    const reconnect = async () => {
+      const count = fixture.fetchUrls.length
+      fixture.closeStream()
+      await waitFor(() => fixture.pendingRetries === 1)
+      fixture.runRetry()
+      await waitFor(() => fixture.fetchUrls.length === count + 1)
+      return new URL(fixture.fetchUrls[count]!).searchParams.get('seq')
+    }
+    assert.equal(await reconnect(), '4')
+    const missed = turnEndUpdate(50)
+    fixture.sendSync({ ...sync, seq: 5, replay: [missed.update] })
+    await waitFor(() => fixture.notifications.length === 1)
+    fixture.sendUpdate({ ...missed, seq: 6 })
+    assert.equal(await reconnect(), '6')
+    fixture.sendSync({ ...sync, seq: 12, reset: true })
+    fixture.sendUpdate({ ...turnEndUpdate(90), seq: 13 })
+    await waitFor(() => fixture.notifications.some(item => item.options.tag === 'dsh-turn-end:session-1:turn-end:90'))
+    assert.deepEqual(fixture.notifications.map(item => item.options.tag), [
+      'dsh-turn-end:session-1:turn-end:50', 'dsh-turn-end:session-1:turn-end:90',
+    ])
+  })
+
+  it('compares source sequences against the target session only with existing v4 read records', async t => {
+    const otherKey = 'notify-web:v4:/:completion:session-2'
+    const storage = new Map([[COMPLETION_KEY, '300'], [otherKey, '100']])
+    const fixture = await startedFixture({ storage })
+    t.after(() => fixture.dispose())
+    fixture.sendSync({ version: 4, epoch: 'e', seq: 0, reset: false, pending: [], replay: [] })
+    for (const [index, sourceSeq] of [100, 99, 101].entries()) {
+      fixture.sendUpdate({ ...turnEndUpdate(sourceSeq, 'session-2'), seq: index + 1 })
+    }
+    const expected = 'dsh-turn-end:session-2:turn-end:101'
+    await waitFor(() => fixture.notifications.some(item => item.options.tag === expected))
+    assert.deepEqual(fixture.notifications.map(item => item.options.tag), [expected])
+    assert.equal(storage.get(COMPLETION_KEY), '300')
+    assert.equal(storage.get(otherKey), '100')
+  })
+
   it('blocks a replay from a shared completion max even without any peer message', async t => {
     const storage = new Map<string, string>([[COMPLETION_KEY, '5']])
     const fixture = await startedFixture({ storage })

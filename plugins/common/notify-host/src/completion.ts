@@ -78,7 +78,8 @@ function pendingWork<T>(cache: WeakMap<Agent, PendingWork<T>>, agent: Agent, sta
 }
 
 /** Web completion policy: a finished turn is only a candidate, not a goal result. */
-export function createCompletionGate(ctx: Context, emit: (update: TurnEndShowUpdate) => void): CompletionGate {
+export function createCompletionGate(ctx: Context, emit: (update: TurnEndShowUpdate) => void,
+  isUserReply?: (session: Session, seq: number) => boolean): CompletionGate {
   const candidates = new Map<string, Candidate>()
   const seen = new WeakMap<Agent, number>()
   const idleWaits = new WeakMap<Agent, PendingWork<void>>()
@@ -106,7 +107,10 @@ export function createCompletionGate(ctx: Context, emit: (update: TurnEndShowUpd
     const { agent, goals } = candidate
     if (agent.status !== 'idle' || agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.length > 0) return false
     const goal = goals?.get(agent)
-    return goal === undefined || goal.phase === 'complete'
+    if (goal === undefined || goal.phase === 'complete') return true
+    // A dormant goal can outlive its original work, including across a fork.
+    // Only a separate human reply may notify; never announce the goal itself.
+    return goal.activation === 'disarmed' && isUserReply?.(agent.session, candidate.update.seq) === true
   }
 
   const check = async (candidate: Candidate): Promise<void> => {

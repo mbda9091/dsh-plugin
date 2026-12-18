@@ -41,8 +41,9 @@ async function executeQuestion(agent, action, signal) {
 
 // Test-only authenticated endpoint: proves a UI interaction reaches the Host.
 export function apply(ctx) {
-  registerCompletionFixture(ctx)
   const seeded = new Set()
+  const seedMessages = new Set()
+  registerCompletionFixture(ctx, seedMessages)
   const questions = new Map()
   /** Real `ctx.approval.request` invocations, one state per fixture Session. */
   const liveApprovals = new Map()
@@ -92,12 +93,14 @@ export function apply(ctx) {
       if (seeded.has(sessionId)) return Response.json({ ok: true })
       // A durable supported event makes the conversation nonblank without a model call.
       session.append('turn/start', { turn: 0 })
+      const messageId = randomUUID()
       session.append('user/message', {
-        id: randomUUID(), role: 'user', source: { kind: 'user' },
+        id: messageId, role: 'user', source: { kind: 'user' },
         content: [{ type: 'text', text: 'L5 fixture session' }],
       }, { surfaceOp: 'append' })
       session.append('turn/end', { turn: 0, reason: { kind: 'blocked' } })
       seeded.add(sessionId)
+      seedMessages.add(messageId)
       return Response.json({ ok: true })
     },
   }))

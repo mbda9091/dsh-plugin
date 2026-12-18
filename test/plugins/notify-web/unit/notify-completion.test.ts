@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import type { GoalPhase } from '@deepseek-ai/dsh-goal'
+import type {} from '@deepseek-ai/dsh-subagent'
+import { GoalId, type GoalPhase } from '@deepseek-ai/dsh-goal'
+import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
+import { replyProjection } from '@mbda9091/notify-web'
 import { detachedSession } from '../../../fixtures/session-data.js'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { createNotificationSource } from '@mbda9091/notify-host'
 import type { NotificationUpdate } from '@mbda9091/notify-host'
 import { createFakeContext } from "../../../fixtures/fake-context.js"
@@ -16,7 +19,7 @@ function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(e
   return { promise, resolve, reject }
 }
 
-function setup() {
+function setup(userReply?: () => boolean) {
   const root = {
     session: detachedSession(SessionId('completion-root')),
     status: 'idle' as 'idle' | 'running',
@@ -34,7 +37,7 @@ function setup() {
   const ctx = createFakeContext({ agents: registry, goals, subagents })
   const source = createNotificationSource(ctx as unknown as Context, {
     notifyOnApproval: true, approvalDelayMs: 0, notifyOnTurnEnd: true, notifyOnTurnError: true,
-  }, 'settled')
+  }, 'settled', userReply)
   const updates: NotificationUpdate[] = []
   source.subscribe(update => updates.push(update))
   let seq = 0
@@ -50,6 +53,46 @@ function setup() {
 }
 
 describe('L3 notify-host: settled Web completion', () => {
+  it('attributes replies to a new human input and its child summary, not inherited or automatic rounds', async () => {
+    const session = detachedSession(SessionId('reply'))
+    const human = { kind: 'user' } as const
+    const automatic = { kind: 'goal', goalId: GoalId('test'), revision: 1, round: 1 } as const
+    const child = { kind: 'subagent-settled', form: 'notice', summary: 'done', senderSessionId: SessionId('child') } as const
+    let state = replyProjection.init(session.header, SessionLogOffset(0))
+    let turn = 0
+    const run = (...sources: UserMessage['source'][]) => {
+      state = replyProjection.apply(state, session.append('turn/start', { turn: ++turn }))
+      for (const source of sources) {
+        const message = createUserMessage({ source, content: [{ type: 'text', text: 'fixture' }] })
+        state = replyProjection.apply(state, session.append('user/message', message, { surfaceOp: 'append' }))
+      }
+      const end = session.append('turn/end', { turn, reason: { kind: 'completed' } })
+      state = replyProjection.apply(state, end)
+      return state.replyEnd === end.seq
+    }
+    assert.equal(run(human), true)
+    assert.equal(run(child), true)
+    const inherited = await session.readEvents()
+    state = inherited.reduce(replyProjection.apply, replyProjection.init(session.header, SessionLogOffset(inherited.length)))
+    assert.equal(run(child), false)
+    assert.equal(run(human, automatic), false)
+    assert.equal(run(automatic, human), false)
+    assert.equal(run(child), false)
+    assert.equal(run(human), true)
+  })
+
+  it('requires both a separate user reply and disarmed activation; still waits for child results', async t => {
+    const h = setup(() => true); t.after(() => h.source.dispose())
+    h.setPhase('active'); h.end(); await setImmediate()
+    h.setPhase('active', 'disarmed')
+    h.setJoin(async () => true); h.end(); await setImmediate()
+    h.setJoin(async () => false)
+    for (const phase of ['active', 'paused', 'blocked'] as const) {
+      h.setPhase(phase, 'disarmed'); h.end(); await setImmediate()
+    }
+    assert.deepEqual(h.updates.map(update => update.seq), [3, 4, 5])
+  })
+
   it('waits for root activity to retire, then emits once with the source event identity', async t => {
     const h = setup(); t.after(() => h.source.dispose())
     const idle = deferred<void>()
@@ -113,6 +156,8 @@ describe('L3 notify-host: settled Web completion', () => {
       const idle = deferred<void>(); h.root.whenIdle = () => idle.promise
       h.end(); h.event(type); idle.resolve(); await setImmediate()
       assert.equal(h.updates.length, 0)
+      h.end(); await setImmediate()
+      assert.deepEqual(h.updates.map(update => update.seq), [3])
     })
   }
 
@@ -123,6 +168,8 @@ describe('L3 notify-host: settled Web completion', () => {
     h.ctx.emit('agent/inbox/inserted', { agent: h.root })
     children.resolve(false); await setImmediate()
     assert.equal(h.updates.length, 0)
+    h.end(); await setImmediate()
+    assert.deepEqual(h.updates.map(update => update.seq), [2])
   })
 
   it('shares a runtime child wait across invalidated root turns without duplicating joins', async t => {
@@ -177,6 +224,20 @@ describe('L3 notify-host: settled Web completion', () => {
     h.ctx.emit('session/event', { id: h.root.session.id }, { type: 'turn/end', seq: 2, data: { reason: { kind: 'completed' } } })
     await setImmediate()
     assert.equal(h.updates.length, 0)
+    h.event('turn/start'); h.end(); await setImmediate()
+    assert.deepEqual(h.updates.map(update => update.seq), [3])
+  })
+
+  it('suppresses unknown ownership and non-success turns without muting the next live root completion', async t => {
+    const h = setup(); t.after(() => h.source.dispose())
+    const service = h.ctx.services.get('subagents')
+    h.ctx.services.set('subagents', { rootOf() { throw new Error('owner unavailable') } })
+    h.end(); await setImmediate()
+    assert.equal(h.updates.length, 0)
+    h.ctx.services.set('subagents', service)
+    for (const kind of ['aborted', 'blocked', 'interrupted', 'forked']) h.end(kind)
+    h.end(); await setImmediate()
+    assert.deepEqual(h.updates.map(update => update.seq), [6])
   })
 
   for (const service of ['goals', 'subagents']) {

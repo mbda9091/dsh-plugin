@@ -130,9 +130,11 @@ function boundMessage(value: string): string {
  * @param ctx - Host context with `agents` available.
  * @param options - shared trigger options.
  * @param completion - `settled` enables the Web goal/child-work gate; `turn` preserves the original contract.
+ * @param isUserReply - positive evidence that this completion is independent of a dormant goal.
  * @returns the source; callers own its lifetime.
  */
-export function createNotificationSource(ctx: Context, options: TriggerOptions, completion: 'turn' | 'settled' = 'turn'): NotificationSource {
+export function createNotificationSource(ctx: Context, options: TriggerOptions, completion: 'turn' | 'settled' = 'turn',
+  isUserReply?: (session: Session, seq: number) => boolean): NotificationSource {
   const listeners = new Set<(update: NotificationUpdate) => void>()
   /** Approval timers waiting for {@link TriggerOptions.approvalDelayMs}. */
   const pending = new Map<string, PendingApproval>()
@@ -152,7 +154,7 @@ export function createNotificationSource(ctx: Context, options: TriggerOptions, 
 
   // The Web adapter opts into goal-aware completion; other consumers keep
   // their existing turn-based contract without depending on these services.
-  const gate = completion === 'settled' ? createCompletionGate(ctx, emit) : undefined
+  const gate = completion === 'settled' ? createCompletionGate(ctx, emit, isUserReply) : undefined
 
   const cancelPending = (id: string): void => {
     const record = pending.get(id)
