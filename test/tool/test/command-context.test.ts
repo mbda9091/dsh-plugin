@@ -1,12 +1,44 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { commandEnv, configuredDsh, configuredPnpm, checkTestBrowser, loadCommandContext } from "../../../tool/.build/command-context.js"
 import { childEnv } from "../../../tool/.build/test/harness/web.js"
+import { fixedBundleHarness } from '../../../tool/.build/test/harness/fixed-bundles.js'
 import { profileDir } from "../../../tool/.build/shared/dsh.js"
 import { runtimeFixture } from '../dev/runtime-fixture.js'
-import { removeDir } from '../../../tool/.build/test/harness/tmp.js'
+import { removeDir, repoRoot } from '../../../tool/.build/test/harness/tmp.js'
+
+it('fixed bundles: DSH reads the profile manifest rather than a same-name workspace package', () => {
+  const f = runtimeFixture()
+  try {
+    const settings = loadCommandContext({}, f.root, f.env, 'test')
+    const home = join(f.root, 'home'), profile = join(home, 'profiles/web')
+    const name = '@fixture/patch-only', installed = join(profile, 'node_modules', name)
+    const workspace = join(f.root, 'node_modules', name)
+    for (const dir of [workspace, installed]) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: dir === installed ? '1.0.0' : '2.0.0' }))
+    }
+    const source = join(f.root, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
+    mkdirSync(dirname(source))
+    writeFileSync(source, '// synthetic launcher')
+    const runner = { ...configuredDsh(settings, true), source }
+    const dsh = createRequire(realpathSync(join(repoRoot, 'node_modules/@deepseek-ai/dsh/package.json')))
+    const { resolveBundleDir } = dsh('@deepseek-ai/dsh-app-boot')
+    const resolved = (bin: string) => realpathSync(resolveBundleDir('dsh', name, join(dirname(bin), '../package.json'), profile))
+    assert.equal(resolved(source), realpathSync(workspace))
+    const fixed = fixedBundleHarness({ runner, settings, home, runDir: f.root, logDir: f.root, options: { timeoutMs: 1000 } }, [name])
+    for (const args of [['--profile', 'web', '--dump-config'], ['web', '--no-open']]) {
+      const [entry, ...rest] = fixed.runner.build(args)
+      assert.deepEqual(rest, args)
+      assert.equal(resolved(entry!), realpathSync(installed))
+    }
+    unlinkSync(join(installed, 'package.json'))
+    assert.throws(() => fixed.runner.build(['web']), /missing or shadowed/)
+  } finally { removeDir(f.root) }
+})
 
 it('L1 command context: flags override environment and ignore legacy files, including test settings', () => {
   const f = runtimeFixture()

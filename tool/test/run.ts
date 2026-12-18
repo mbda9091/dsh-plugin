@@ -15,6 +15,7 @@ import { assertChecks, browserPlan, integrationChecks, plannedChecks, publicReal
 import { registerVerification, writeReport } from './verification-store.js'
 import { artifactPrerequisites, checkArtifactInstallations, installArtifacts } from './harness/artifact-install.js'
 import { UnconfirmedTestExit } from './harness/failure.js'
+import { fixedBundleHarness } from './harness/fixed-bundles.js'
 import { childEnv, initProfile, runDsh, serveAndCheck } from './harness/web.js'
 import { prepareHost, readyHost, checkLoad, checkHost } from './host.js'
 import { runNodeTests } from './node-tests.js'
@@ -112,14 +113,14 @@ async function install(context: WebHarness, set: ArtifactSet, scope: Scope, emit
   const profile = JSON.parse(readFileSync(join(context.home, 'profiles/web/package.json'), 'utf8'))
   const actual = profile.dsh.profile.bundles.filter((name: string) => !name.startsWith('@deepseek-ai/')).sort()
   if (JSON.stringify(actual) !== JSON.stringify([...names, ...fixtures.keys()].sort())) throw new Error('unexpected installed bundles')
-  return { probes: host.probes, suites }
+  return { probes: host.probes, suites, fixed: fixedBundleHarness(context, names) }
 }
 
 async function real(context: WebHarness, set: ArtifactSet, report: Report, emitted: (file: string) => string) {
   const { scope, checks } = report, { runDir, logDir, signal, options: { timeoutMs } } = context
-  const { probes, suites } = await step(checks, 'repo', 'real-install', () => install(context, set, scope, emitted))
-  await serveAndCheck(context, 'verification', async (url, stderr) => {
-    const host = await step(checks, 'repo', 'real-start', () => readyHost(context, url, stderr))
+  const { probes, suites, fixed } = await step(checks, 'repo', 'real-install', () => install(context, set, scope, emitted))
+  await serveAndCheck(fixed, 'verification', async (url, stderr) => {
+    const host = await step(checks, 'repo', 'real-start', () => readyHost(fixed, url, stderr))
     for (const id of scope.real) await step(checks, id, 'load', () => checkLoad(host, set, id))
     for (const [id, probe] of probes) await step(checks, id, 'host', () => checkHost(host, probe))
     async function browser(owner: string, entry: string, ids: readonly string[]) {

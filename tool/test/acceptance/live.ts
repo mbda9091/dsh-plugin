@@ -18,6 +18,7 @@ import { configuredDsh, loadCommandContext } from '../../command-context.js'
 import { declaredDshVersion } from '../../repo/toolchain.js'
 import { repoRoot } from '../../shared/root.js'
 import type { WebHarness } from '../test-contract.js'
+import { fixedBundleHarness } from '../harness/fixed-bundles.js'
 import { ensurePnpmShim, initProfile, runDsh, serveAndCheck } from '../harness/web.js'
 import { requirePlugin } from '../../repo/plugins.js'
 
@@ -181,7 +182,7 @@ export async function runLive(argv: readonly string[], prepareSessions: SessionS
     await initProfile(context, 'profile-init', home)
     await runDsh(context, 'install-owner', ['plugin', '--profile', 'web', 'add', tarball], home)
     await runDsh(context, 'install-fixture', ['plugin', '--profile', 'web', 'add', fixture], home)
-    const detail = await serveAndCheck(context, 'native-a11', async url => {
+    const detail = await serveAndCheck(fixedBundleHarness(context, [item.name]), 'native-a11', async url => {
       const sessions = await openSessions(url, workspaces, prepareSessions)
       const readyPath = join(runDir, 'ready.json')
       const finishFile = join(runDir, 'finish.json')
