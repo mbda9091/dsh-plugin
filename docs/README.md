@@ -12,9 +12,7 @@
 
 ## 进行中的方案
 
-- [预设生成器下沉](plans/preset-generator.md) · 待验收 · GPT 插件自行派生 Standard 并校验策略；单独修改生成器或策略仅选本插件。macOS 回归通过，Linux 待验证。
-- [GPT 压缩预算调整](plans/gpt-preset-budgets.md) · 待验收 · Astra 安全预留降到 4096，摘要上限提高到 32768，近期历史保留比例可独立配置。macOS 隔离验证和基线 CI 通过，Linux 待验证。
-- [gpt-标准模式](plans/gpt-preset.md) · 待验收 · 从官方 Standard 生成独立预设，仅调整 Astra 压缩比例和预留。macOS 已验证跨插件版本恢复和分叉；热升级后已运行的会话保留旧策略，重启恢复后用新版。Linux 待验证。
+暂无
 
 ## 长期专题
 
