@@ -39,6 +39,9 @@ export function resolveEsbuild(): string {
 /** One package only. Wireit owns ordering and cleaning lib/. */
 export function buildPackage(dir: string, check: boolean, env: NodeJS.ProcessEnv): number {
   if (isPresetPackage(readJson(join(dir, 'package.json')))) {
+    const result = spawnSync(process.execPath, [tsc, '-p', join(dir, 'build/tsconfig.json'), '--noEmit'], { stdio: 'inherit', env })
+    if (result.error) throw result.error
+    if (result.status !== 0) return result.status ?? 1
     const patch = generatePreset(dir)
     if (!check) {
       mkdirSync(join(dir, 'lib'), { recursive: true })

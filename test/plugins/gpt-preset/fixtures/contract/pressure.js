@@ -6,7 +6,7 @@ export const target = { provider: 'openai-codex', model: 'gpt-6.3-astra' }
 // receiver. Never override a shared provider, meter or engine in the Web host.
 export async function checkPressure(standard, gpt, signal) {
   for (const [engine, maxTokens, baseline, customizedThreshold] of [
-    [standard, 32000, 174464], [gpt, 32000, 174464, 223616],
+    [standard, 32000, 174464], [gpt, 32000, 174464, 235904],
     // With a smaller output reserve, 90% of the window binds instead of the budget.
     [gpt, 8000, 198464, 244800],
   ]) {
@@ -46,7 +46,7 @@ export async function checkPressure(standard, gpt, signal) {
     for (route of [target, { ...target, provider: 'other' }, { ...target, model: 'other' }, target]) {
       const customized = engine === gpt && route === target
       const threshold = customized ? customizedThreshold : baseline
-      for (const count of [190000, 217600, threshold - 1, threshold]) {
+      for (const count of [190000, 217600, 223616, threshold - 1, threshold]) {
         tokens = count
         afterPrune = threshold - 1
         prunes = 0
@@ -62,7 +62,7 @@ export async function checkPressure(standard, gpt, signal) {
       assert.equal(request.purpose, 'compaction')
       assert.equal(request.provider, route.provider)
       assert.equal(request.model, route.model)
-      assert.equal(request.maxTokens, customized ? 16384 : 65536)
+      assert.equal(request.maxTokens, customized ? 32768 : 65536)
     }
   }
 }

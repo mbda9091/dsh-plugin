@@ -44,6 +44,24 @@ function fixture(t: TestContext) {
   return { root, put, commit, base, scope: (ci = false) => selectScope(root, base, ci) }
 }
 
+it('keeps preset generator and policy changes local but checks all consumers for framework changes', t => {
+  const { root, put, commit } = fixture(t)
+  const preset = { ...plugin('sample'), dshPlugin: { preset: { id: 'sample', name: 'Sample' } } }
+  delete preset.dsh.client
+  put('plugins/sample/package.json', preset)
+  const base = commit()
+  const one = { ...empty, unit: ['sample'], real: ['sample'] }
+  for (const file of ['policy.yml', 'build/preset.ts']) {
+    put(`plugins/sample/${file}`)
+    assert.deepEqual(selectScope(root, base, false), one)
+  }
+  put('plugins/sample/package.json', { ...preset, version: '1.0.1' })
+  commit()
+  assert.deepEqual(selectScope(root, base, true), one)
+  put('tool/build/preset.ts')
+  assert.deepEqual(selectScope(root, base, false).real, [...ids, 'sample'])
+})
+
 it('V4: local untracked, rename and mixed paths form a union; CI only compares commits', t => {
   const { root, put, commit, scope, base } = fixture(t)
   put('docs/guide.md'); put('plugins/common/README.md'); put('tool.log'); put('pnpm-lock.yaml', JSON.stringify(lock(), null, 2))

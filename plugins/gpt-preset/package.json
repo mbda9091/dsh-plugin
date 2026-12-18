@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/gpt-preset",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Standard-based GPT preset with model-specific compaction headroom",
@@ -19,7 +19,7 @@
   "wireit": {
     "build": {
       "command": "node ../../tool/.build/package-work.js build",
-      "files": ["package.json", "policy.yml", "../../package.json", "../../tool/*.ts", "../../tool/{build,repo,shared}/**/*.ts", "../../tool/tsconfig.json"],
+      "files": ["package.json", "policy.yml", "build/**/*.ts", "build/tsconfig.json", "../../tsconfig.base.json", "../../package.json", "../../tool/*.ts", "../../tool/{build,repo,shared}/**/*.ts", "../../tool/tsconfig.json"],
       "env": { "PRESET_INPUT_SHA256": { "external": true } },
       "output": ["lib/**"],
       "packageLocks": ["pnpm-lock.yaml"]

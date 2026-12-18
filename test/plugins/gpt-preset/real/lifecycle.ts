@@ -19,9 +19,9 @@ function legacy(current: PackageContent) {
   manifest.version = '0.1.0'
   files['package.json'] = Buffer.from(JSON.stringify(manifest))
   const patch = 'lib/cordis.patch.yml', yaml = files[patch]!.toString()
-  const ratio = /^ +thresholdRatio: 0\.9\r?\n/gm
-  assert.equal(yaml.match(ratio)?.length, 1, 'review historical Astra fixture after policy change')
-  files[patch] = Buffer.from(yaml.replace(ratio, ''))
+  const currentPolicy = /^( +)thresholdRatio: 0\.9\r?\n\1headroomTokens: 4096\r?\n\1maxTokens: 32768$/gm
+  assert.equal(yaml.match(currentPolicy)?.length, 1, 'review historical Astra fixture after policy change')
+  files[patch] = Buffer.from(yaml.replace(currentPolicy, '$1headroomTokens: 16384'))
   return tarball(files)
 }
 

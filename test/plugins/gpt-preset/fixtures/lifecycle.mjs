@@ -46,7 +46,10 @@ async function verify(ctx, { phase, archive }, local) {
     const config = presets.serviceFor(agent, 'compaction').config
     const rule = config.modelPolicies.find(p => p.provider === 'openai-codex' && p.model === 'gpt-6.3-astra')
     assert.equal(rule?.thresholdRatio ?? config.thresholdRatio, ratio)
-    assert.equal(rule?.headroomTokens ?? config.headroomTokens, id === 'gpt' ? 16384 : 65536)
+    const legacy = id === 'gpt' && ratio === 0.8
+    assert.equal(rule?.headroomTokens ?? config.headroomTokens, id === 'standard' ? 65536 : legacy ? 16384 : 4096)
+    assert.equal(rule?.maxTokens ?? config.maxTokens, id === 'standard' ? 65536 : legacy ? 16384 : 32768)
+    assert.equal(rule?.retainRatio ?? config.retainRatio, 0.16)
   }
   const turn = async agent => {
     agent.model.select(route)

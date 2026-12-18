@@ -63,7 +63,23 @@ it('rejects malformed or mixed packages; missing Host exports never imply a pres
   assert.throws(() => readPackage(tarball(files)), /missing lib\/cordis.patch.yml/)
 })
 
-it('rejects both direct and staged tarballs when lib and tarball agree but the preset policy changed', t => {
+it('requires a local generator with a synchronous text result', t => {
+  const dir = makeTempDir('invalid-generator')
+  t.after(() => removeDir(dir))
+  assert.throws(() => generatePreset(dir), /missing preset generator/)
+  for (const [name, code, expected] of [
+    ['missing', 'export const other = 1', /expected generate/],
+    ['async', 'export async function generate() { return "[]" }', /non-empty patch text/],
+    ['empty', 'export function generate() { return " " }', /non-empty patch text/],
+  ] as const) {
+    const source = join(dir, name)
+    mkdirSync(join(source, 'build'), { recursive: true })
+    writeFileSync(join(source, 'build/preset.ts'), code)
+    assert.throws(() => generatePreset(source), expected)
+  }
+})
+
+it('rejects direct and staged tarballs when generator inputs change but lib does not', t => {
   const root = makeTempDir('stale-preset')
   t.after(() => removeDir(root))
   const source = join(root, 'plugins/alpha'), stage = join(source, '.pack-stage')
@@ -73,14 +89,13 @@ it('rejects both direct and staged tarballs when lib and tarball agree but the p
     mkdirSync(dirname(join(source, name)), { recursive: true })
     writeFileSync(join(source, name), value)
   }
-  const policy = (tokens: number) => writeFileSync(join(source, 'policy.yml'), JSON.stringify({
-    modelPolicies: [
-      { provider: 'local', model: 'sample/v1', thresholdRatio: 0.85, headroomTokens: tokens },
-      { provider: 'other', model: 'sample/v1', headroomTokens: 4096 },
-      { provider: 'local', model: 'sample/v2', thresholdRatio: 0.75 },
-    ],
-  }))
-  policy(16384)
+  mkdirSync(join(source, 'build'))
+  writeFileSync(join(source, 'build/preset.ts'), [
+    "import { readFileSync } from 'node:fs'",
+    "import { join } from 'node:path'",
+    "export function generate({ dir }) { return readFileSync(join(dir, 'input.yml'), 'utf8') }",
+  ].join('\n'))
+  writeFileSync(join(source, 'input.yml'), files[patch]!)
   files[patch] = generatePreset(source)
   writeFileSync(join(source, patch), files[patch])
   const plugin = requirePlugin(root, 'alpha')
@@ -89,7 +104,7 @@ it('rejects both direct and staged tarballs when lib and tarball agree but the p
     writeFileSync(join(path, 'mbda9091-alpha-1.0.0.tgz'), tarball(files))
     candidate(plugin, path)
   }
-  policy(8192)
+  writeFileSync(join(source, 'input.yml'), `# changed\n${files[patch]}`)
   assert.throws(() => candidate(plugin), /packed preset differs/)
   assert.throws(() => candidate(plugin, root), /packed preset differs/)
 })

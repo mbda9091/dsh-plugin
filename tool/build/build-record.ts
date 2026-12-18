@@ -6,7 +6,7 @@ import type { SourceState } from '../pack/artifacts.js'
 import { digest, safeConfigPath } from '../shared/fs-safety.js'
 import { expectedPnpm } from '../repo/toolchain.js'
 import { discoverPlugins, isPresetPackage } from '../repo/plugins.js'
-import { standardSource } from './preset.js'
+import { generatePreset } from './preset.js'
 
 export function toolFingerprint(root: string) {
   const version = (name: string) => JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version as string
@@ -15,9 +15,9 @@ export function toolFingerprint(root: string) {
 
 function buildFingerprint(root: string) {
   const tools = toolFingerprint(root)
-  if (!discoverPlugins(root).some(p => isPresetPackage(p.manifest))) return tools
-  const standard = standardSource(root)
-  return { ...tools, standard: { version: standard.version, sha256: standard.sha256 } }
+  const presets = discoverPlugins(root).filter(p => isPresetPackage(p.manifest))
+  if (!presets.length) return tools
+  return { ...tools, presets: Object.fromEntries(presets.map(p => [p.dirName, digest(generatePreset(p.dir, root))])) }
 }
 
 function outputs(root: string): Record<string, string> {

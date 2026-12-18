@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { it, type TestContext } from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { parse } from 'yaml'
 import { generatePreset } from '../../../../tool/.build/build/preset.js'
 import { makeTempDir, removeDir, repoRoot } from '../../../../tool/.build/test/harness/tmp.js'
@@ -11,7 +12,7 @@ import { workspaceDshVersion } from '../../../../tool/.build/test/harness/dsh-ve
 
 const dir = join(repoRoot, 'plugins/gpt-preset')
 const read = (path: string) => readFileSync(path, 'utf8')
-const expected = { modelPolicies: [{ provider: 'openai-codex', model: 'gpt-6.3-astra', thresholdRatio: 0.9, headroomTokens: 16384 }] }
+const expected = { modelPolicies: [{ provider: 'openai-codex', model: 'gpt-6.3-astra', thresholdRatio: 0.9, headroomTokens: 4096, maxTokens: 32768 }] }
 
 interface Row {
   id: string
@@ -88,7 +89,9 @@ function fixture(t: TestContext) {
   const pkg = JSON.parse(read(join(dir, 'package.json')))
   const version = '0.4.0-rc.1'
   const save = (directory: string, value: object) => writeFileSync(join(directory, 'package.json'), JSON.stringify(value))
-  mkdirSync(plugin, { recursive: true })
+  mkdirSync(join(plugin, 'build'), { recursive: true })
+  const entry = pathToFileURL(join(dir, 'build/preset.ts')).href
+  writeFileSync(join(plugin, 'build/preset.ts'), `export { generate } from ${JSON.stringify(entry)}`)
   mkdirSync(dirname(source), { recursive: true })
   save(root, { devDependencies: { '@deepseek-ai/dsh': version } })
   save(runtime, { name: '@deepseek-ai/dsh', version, bin: 'cli.js' })
@@ -155,6 +158,9 @@ it('keeps distinct exact routes in declaration order without filling omitted pol
   const config = { modelPolicies: [
     { provider: 'local', model: 'sample/v1', thresholdRatio: 0.75 },
     { provider: 'other', model: 'sample/v1', headroomTokens: 4096 },
+    { provider: 'local', model: 'sample/v2', maxTokens: 2048 },
+    { provider: 'local', model: 'sample/v3', retainRatio: 0.25 },
+    { provider: 'local', model: 'sample/v4', thresholdRatio: 0.85, retainRatio: 0.81, headroomTokens: 0, maxTokens: 512 },
   ] }
   writeFileSync(f.policy, JSON.stringify(config))
   const children = decode(f.generate()).config.plugins.find(p => p.id === 'compaction')?.config
@@ -166,7 +172,11 @@ it('rejects empty, duplicate, ambiguous or malformed routes and unreviewed optio
   const f = fixture(t)
   const rule = expected.modelPolicies[0]!
   for (const bad of [[], [rule, { ...rule, headroomTokens: 42 }], [{ provider: 'test', model: 'sample' }],
-    [{ ...rule, maxTokens: 4 }], [rule, { ...rule, model: 'other', thresholdRatio: 1 }],
+    [{ ...rule, retainTokens: 4 }], [rule, { ...rule, model: 'other', thresholdRatio: 1 }],
+    [{ ...rule, headroomTokens: 0, maxTokens: undefined }],
+    [{ ...rule, thresholdRatio: undefined, retainRatio: 0.8 }], [{ ...rule, thresholdRatio: 0.16 }],
+    ...[0, -1, 1.5, '32768', null, 2 ** 53].map(maxTokens => [{ ...rule, maxTokens }]),
+    ...[0, -1, 0.9, 1, '0.2', null].map(retainRatio => [{ ...rule, retainRatio }]),
     ...[undefined, null, 1, '', ' ', '*', 'gpt-*', 'model?', ' name', 'foo\0bar'].flatMap(value =>
       [[{ ...rule, provider: value }], [{ ...rule, model: value }]]),
     ...[0, -1, 1, 1.1, '0.9'].map(thresholdRatio => [{ ...rule, thresholdRatio }]),

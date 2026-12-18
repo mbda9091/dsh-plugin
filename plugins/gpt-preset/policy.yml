@@ -2,4 +2,5 @@ modelPolicies:
   - provider: openai-codex
     model: gpt-6.3-astra
     thresholdRatio: 0.9
-    headroomTokens: 16384
+    headroomTokens: 4096
+    maxTokens: 32768
