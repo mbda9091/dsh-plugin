@@ -12,7 +12,6 @@
 
 ## 进行中的方案
 
-- [分叉会话完成通知漏发](plans/notify-web-fork-completion.md) · 待验收 · 3.0.9 修复原对话及分叉中未自动继续的 Goal 拦截普通回复的问题。单插件 27/27，真实隐藏与系统横幅未实测。
 - [CI 增加 Linux Firefox 兼容性回归](plans/linux-firefox-ci.md) · 待实施 · 保留 Ubuntu、macOS Chromium 检查，仅在 Ubuntu 增加 Firefox 回归，手动全仓运行三个组合。
 
 ## 长期专题
