@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { chromium } from 'playwright-core'
 import { markBrowser } from '../../../../tool/.build/test/harness/browser-timing.js'
 import { browserCase, browserFailure, setupFailure, type BrowserFailure } from '../../../../tool/.build/test/harness/browser-failure.js'
 import { runBrowser, url, directory as artifacts, workspace as workspaceRoot } from '../../../../tool/.build/test/harness/browser-results.js'
@@ -24,6 +23,7 @@ declare global {
       ids(): string[]
       fork(sessionId: string, atSeq?: number): Promise<string>
     }
+    __L5_READABILITY__: { visible: boolean; focused: boolean }
     __L5_NOTIFICATIONS__: {
       click?(id: string): void
       requests: number
@@ -34,10 +34,7 @@ declare global {
   }
 }
 
-const explicit = process.env['CHROME_PATH']
 const useFirefox = process.env['DSH_E2E_BROWSER'] === 'firefox'
-const downloaded = useFirefox || process.env['DSH_E2E_BROWSER'] === 'chromium'
-const executablePath = downloaded ? undefined : explicit
 let results: string[]
 let browser: Browser
 
@@ -305,128 +302,104 @@ async function openFollower(context: BrowserContext, sessionId?: string): Promis
   return follower
 }
 
-/**
- * Full Chromium new-headless focus/visibility assertions. Headless-shell keeps
- * all pages focused, so this subcase launches the full Chromium channel when
- * Playwright's bundled Chromium is selected; an explicit system Chrome path is
- * used as configured. Firefox never enters this helper.
- */
-async function runActiveViewFocus(): Promise<Record<string, unknown>> {
-  const focusBrowser = await chromium.launch({
-    headless: true,
-    env: { ...process.env, TMPDIR: '.' },
-    ...(downloaded ? { channel: 'chromium' } : { executablePath }),
-  }).catch(error => { throw browserFailure('launch', error) })
+/** Drive only Web API inputs on this page; the plugin owns all ACKs and calls. */
+async function runActiveViewFocus(directory: string): Promise<void> {
+  const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } }).catch(setupFailure)
+  const diagnostics = new ConsoleDiagnosticQueue()
+  const scenarios = ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate', 'F01b', 'F01c']
+  const evidence: object[] = []
   let failure: BrowserFailure | undefined
   try {
-    const context = await focusBrowser.newContext({ locale: 'en-US', colorScheme: 'light', viewport: { width: 1440, height: 1000 } })
     await stubNotifications(context)
     const page = await context.newPage()
+    monitorPages(context, page, diagnostics)
     page.setDefaultTimeout(15_000)
-    page.setDefaultNavigationTimeout(30_000)
-    const diagnostics = new ConsoleDiagnosticQueue()
-    page.on('pageerror', error => diagnostics.errors.push(`pageerror: ${error.message}`))
-    page.on('console', message => {
-      if (message.type() !== 'error') return
-      diagnostics.collect(classifySidebarConsole({
-        location: message.location().url,
-        text: message.text(),
-        firefox: false,
-      }))
+    await page.addInitScript(() => {
+      const state = window.__L5_READABILITY__ = { visible: true, focused: true }
+      Object.defineProperties(document, {
+        hasFocus: { value: () => state.focused },
+        hidden: { get: () => !state.visible },
+        visibilityState: { get: () => state.visible ? 'visible' : 'hidden' },
+      })
     })
-    let evidence: Record<string, unknown> | undefined
-    try {
-      await prepareFixture(page, 'mainview-focus-A')
-      const a = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
-      await prepareFixture(page, 'mainview-focus-B', true)
-      markBrowser('focus')
-      const b = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
-      assert.notEqual(a, b)
-      await openSession(page, a)
-      await page.waitForFunction(() => window.__NOTIFY_WEB__?.leader === true)
-      const focusedBefore = await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState }))
-      assert.deepEqual(focusedBefore, { focus: true, visibility: 'visible' })
-      const callsBeforeFocused = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length)
-      await notify(page, 'complete', a)
-      const keyA = `notify-web:v4:/:completion:${a}`
-      await page.waitForFunction(k => localStorage.getItem(k) !== null, keyA)
-      await page.waitForTimeout(100)
-      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), callsBeforeFocused,
-        'focused mainView must read the completion without a notification')
-      const focusedAck = await page.evaluate(k => localStorage.getItem(k), keyA)
+    const setInput = async (visible: boolean, focused: boolean) => {
+      const input = await page.evaluate(({ visible, focused }) => {
+        const state = window.__L5_READABILITY__
+        const visibilityChanged = state.visible !== visible
+        const focusChanged = state.focused !== focused
+        Object.assign(state, { visible, focused })
+        if (focusChanged) window.dispatchEvent(new Event(focused ? 'focus' : 'blur'))
+        if (visibilityChanged) document.dispatchEvent(new Event('visibilitychange'))
+        return { focus: document.hasFocus(), hidden: document.hidden, visibility: document.visibilityState }
+      }, { visible, focused })
+      assert.deepEqual(input, { focus: focused, hidden: !visible, visibility: visible ? 'visible' : 'hidden' }, 'controlled readability')
+      return input
+    }
+    await prepareFixture(page, 'mainview-focus-A')
+    const a = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+    await prepareFixture(page, 'mainview-focus-B', true)
+    const b = await page.evaluate(() => window.__DSH_WEB_HELLO__!.sessionId!)
+    assert.notEqual(a, b)
+    await openSession(page, a)
+    await page.waitForFunction(() => window.__NOTIFY_WEB__?.leader === true)
+    const focused = await setInput(true, true)
+    const keyA = `notify-web:v4:/:completion:${a}`
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), keyA), null)
+    const baseline = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length)
+    await notify(page, 'complete', a)
+    await page.waitForFunction(k => localStorage.getItem(k) !== null, keyA)
+    const ack = await page.evaluate(k => localStorage.getItem(k), keyA)
+    assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), baseline)
+    evidence.push({ input: focused, session: a, ack, added: 0 })
 
-      await openSession(page, b)
-      const blank = await context.newPage()
-      await blank.goto('about:blank')
-      const cdpPage = await context.newCDPSession(page)
-      const cdpBlank = await context.newCDPSession(blank)
-      await cdpPage.send('Emulation.setFocusEmulationEnabled', { enabled: false })
-      await cdpBlank.send('Emulation.setFocusEmulationEnabled', { enabled: false })
-      await page.bringToFront()
-      await page.waitForFunction(() => document.hasFocus())
-      await blank.bringToFront()
-      await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus() === false)
-      const before = await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState }))
-      await notify(page, 'complete', b)
-      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.some(call => call.title === 'Turn completed'))
-      const keyB = `notify-web:v4:/:completion:${b}`
-      const beforeAck = await page.evaluate(k => localStorage.getItem(k), keyB)
-      const call = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Turn completed')!)
-      assert.equal(beforeAck, null, 'blurred mainView must not be auto-read')
-      assert.equal(call.closed, false)
-      await page.bringToFront()
-      await page.waitForFunction(() => document.hasFocus())
-      await page.waitForFunction(k => localStorage.getItem(k) !== null, keyB)
-      await page.waitForFunction(() => window.__L5_NOTIFICATIONS__.calls.find(call => call.title === 'Turn completed')?.closed === true)
-      await blank.bringToFront()
-      await page.waitForFunction(() => document.hasFocus() === false)
-      await page.bringToFront()
-      await page.waitForFunction(() => document.hasFocus())
-      await page.waitForTimeout(100)
-      assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.filter(call => call.title === 'Turn completed').length), 1,
-        'repeated focus must not duplicate the completion')
-      evidence = {
-        status: 'passed',
-        mode: 'full-chromium-new-headless',
-        fork: await checkForkFocus(page, blank, a, openSession),
-        browser: 'chromium',
-        version: focusBrowser.version(),
-        a,
-        b,
-        focusedBefore,
-        focusedAck,
-        before,
-        beforeAck,
-        call,
-        afterAck: await page.evaluate(k => localStorage.getItem(k), keyB),
-        focusAfter: await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState })),
-        calls: await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls),
-        scenarios: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
-      }
-    } catch (error) {
-      failure = browserFailure('body', error)
-    } finally {
-      // Drain live handles before close; then drain diagnostics emitted by
-      // teardown. The final gate below sees both late known evidence and any
-      // late unknown error, so a close-time failure cannot return passed.
-      await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
-      await context.close().catch(error => { failure = browserFailure('close', error, failure) })
-      await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
-    }
-    if (failure) throw failure
-    if (evidence === undefined) throw new Error('active-view focus produced no evidence')
-    try { assert.deepEqual(diagnostics.errors, []) } catch (error) { throw browserFailure('console', error) }
-    return {
-      ...evidence,
-      errors: diagnostics.errors,
-      knownHostErrors: diagnostics.known,
-    }
+    await openSession(page, b)
+    const blurred = await setInput(true, false)
+    const keyB = `notify-web:v4:/:completion:${b}`
+    await notify(page, 'complete', b)
+    await page.waitForFunction(id => window.__L5_NOTIFICATIONS__.calls.some(c => c.data?.sessionId === id), b)
+    const calls = () => page.evaluate(id => window.__L5_NOTIFICATIONS__.calls.filter(c => c.data?.sessionId === id), b)
+    const pending = await calls()
+    assert.equal(pending.length, 1)
+    assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), baseline + 1)
+    const call = pending[0]!
+    assert.equal(call.title, 'Turn completed')
+    assert.equal(call.closed, false)
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), keyB), null)
+    const target = call.data!.id
+    const seq = Number(target.slice(target.lastIndexOf(':') + 1))
+    assert.ok(Number.isSafeInteger(seq) && seq >= 0)
+    assert.equal(target, `${b}:turn-end:${seq}`)
+    evidence.push({ input: blurred, target, ack: null, closed: false })
+    const restored = await setInput(true, true)
+    await page.waitForFunction(({ k, seq, target }) => localStorage.getItem(k) === String(seq) &&
+      window.__L5_NOTIFICATIONS__.calls.some(c => c.data?.id === target && c.closed), { k: keyB, seq, target })
+    evidence.push({ input: restored, target, ack: seq, closed: true })
+    const repeatBlur = await setInput(true, false)
+    const repeatFocus = await setInput(true, true)
+    const assertSingle = async () => assert.deepEqual(await calls(), [{ ...call, closed: true }])
+    await assertSingle()
+    evidence.push({ repeatBlur, repeatFocus, target, added: 0 })
+    await checkForkFocus(page, a, openSession, setInput, evidence)
+    await assertSingle()
+    assert.equal(evidence.length, scenarios.length)
   } catch (error) {
-    failure = browserFailure('setup', error)
-    throw failure
+    failure = browserFailure('body', error)
   } finally {
-    try { await focusBrowser.close() } catch (error) { throw browserFailure('close', error, failure) }
+    await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
+    await context.close().catch(error => { failure = browserFailure('close', error, failure) })
+    await diagnostics.drain().catch(error => { failure = browserFailure('evidence', error, failure) })
+    if (diagnostics.errors.length) failure = browserFailure('console', new Error(diagnostics.errors.join('\n')), failure)
+    try {
+      const checks = scenarios.map((name, i) => ({ name, evidence: evidence[i],
+        status: i < evidence.length ? 'passed' : i === evidence.length ? 'failed' : 'not-run' }))
+      writeFileSync(join(directory, 'active-view-focus.json'), JSON.stringify({
+        browser: browser.browserType().name(), version: browser.version(), mode: 'controlled-web-inputs', checks,
+        failure: failure?.message, errors: diagnostics.errors, knownHostErrors: diagnostics.known,
+      }, null, 2))
+      if (!failure) console.log('Controlled focus:', checks.map(c => c.name).join(', '))
+    } catch (error) { throw browserFailure('evidence', error, failure) }
   }
+  if (failure) throw failure
 }
 
 await runBrowser('notify-web', async (instance, checks) => {
@@ -785,17 +758,7 @@ await runBrowser('notify-web', async (instance, checks) => {
       followerLeader: await follower.evaluate(() => window.__NOTIFY_WEB__?.leader),
     }, null, 2))
     markBrowser('focus')
-    const focusEvidence = useFirefox
-      ? {
-        status: 'not-executed',
-        reason: 'Playwright Firefox headless cannot produce native visible-but-blurred; Chromium full new headless owns this focus subcase',
-        browser: 'firefox',
-        version: browser?.version(),
-        scenarios: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
-        notExecuted: ['focused-mainView-no-show', 'visible-blur-no-ACK-show', 'restore-ACK-close', 'repeat-focus-no-duplicate'],
-      }
-      : await runActiveViewFocus()
-    writeFileSync(join(directory, 'active-view-focus.json'), JSON.stringify(focusEvidence, null, 2))
+    await runActiveViewFocus(directory)
   })
 
   await check('approval-live-service', async (page, context, directory) => {

@@ -257,9 +257,9 @@ export async function checkForkCompletion(page: Page, context: BrowserContext, d
   }
 }
 
-/** F01b uses real window blur. Headless Chromium keeps the background tab
- * visible on macOS, so label the F01c visibility input separately. */
-export async function checkForkFocus(page: Page, blank: Page, source: string, open: Helpers['openSession']) {
+/** F01b restores focus alone; F01c restores visibility after focus. */
+export async function checkForkFocus(page: Page, source: string, open: Helpers['openSession'],
+  setInput: (visible: boolean, focused: boolean) => Promise<object>, evidence: object[]) {
   await open(page, source)
   await main(page, source)
   await drive(page, source, 'start')
@@ -267,47 +267,36 @@ export async function checkForkFocus(page: Page, blank: Page, source: string, op
   assert.equal(parent.reason, 'completed')
   const id = await page.evaluate(id => window.__DSH_WEB_HELLO__!.fork(id), source)
   await open(page, id)
-  const evidence = []
   for (const hidden of [false, true]) {
     await main(page, id)
     const started = await drive(page, id, 'start')
-    let simulated = false
     let released = false
     try {
       assert.equal(started.inherited, parent.seq + 1)
-      await blank.bringToFront()
-      await page.waitForFunction(() => !document.hasFocus(), undefined, { polling: 50 })
-      if (hidden && !await page.evaluate(() => document.hidden)) {
-        await page.evaluate(() => {
-          Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
-          Object.defineProperty(document, 'hidden', { configurable: true, value: true })
-          document.dispatchEvent(new Event('visibilitychange'))
-        })
-        simulated = true
-      }
-      const before = await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState }))
-      assert.deepEqual(before, { focus: false, visibility: hidden ? 'hidden' : 'visible' })
+      const before = await setInput(!hidden, false)
       released = true
       const turn = await drive(page, id, 'finish')
       assert.equal(turn.reason, 'completed')
       assert.ok(turn.own)
-      await page.waitForFunction(target => window.__L5_NOTIFICATIONS__.calls.some(c => c.data?.id === target && !c.closed), notification(turn), { polling: 50 })
-      assert.ok(await page.evaluate(k => Number(localStorage.getItem(k)), key(id)) < turn.seq)
-      evidence.push({ before, simulated, turn })
+      const target = notification(turn)
+      await page.waitForFunction(target => window.__L5_NOTIFICATIONS__.calls.some(c => c.data?.id === target && !c.closed), target)
+      const snapshot = () => page.evaluate(({ k, target }) => ({ ack: Number(localStorage.getItem(k)),
+        closed: window.__L5_NOTIFICATIONS__.calls.filter(c => c.data?.id === target).map(c => c.closed) }), { k: key(id), target })
+      const pending = await snapshot()
+      assert.ok(pending.ack < turn.seq)
+      assert.deepEqual(pending.closed, [false])
+      const intermediate = hidden ? await setInput(false, true) : undefined
+      if (hidden) assert.deepEqual(await snapshot(), pending, 'hidden main view must stay unread on focus')
+      const restored = await setInput(true, true)
+      await main(page, id)
+      await page.waitForFunction(({ k, seq, target }) => Number(localStorage.getItem(k)) >= seq &&
+        window.__L5_NOTIFICATIONS__.calls.find(c => c.data?.id === target)?.closed, { k: key(id), seq: turn.seq, target })
+      const after = await snapshot()
+      assert.deepEqual(after.closed, [true])
+      evidence.push({ before, target, pending, intermediate, restored, after })
     } finally {
       if (!released) await drive(page, id, 'finish')
-      if (simulated) await page.evaluate(() => {
-        Reflect.deleteProperty(document, 'visibilityState')
-        Reflect.deleteProperty(document, 'hidden')
-        document.dispatchEvent(new Event('visibilitychange'))
-      })
-      await page.bringToFront()
     }
-    const turn = evidence.at(-1)!.turn
-    await main(page, id)
-    await page.waitForFunction(({ k, seq, target }) => Number(localStorage.getItem(k)) >= seq &&
-      window.__L5_NOTIFICATIONS__.calls.find(c => c.data?.id === target)?.closed, { k: key(id), seq: turn.seq, target: notification(turn) })
   }
   assert.equal(await page.evaluate(id => window.__L5_NOTIFICATIONS__.calls.filter(c => c.data?.sessionId === id).length, id), 2)
-  return evidence
 }
