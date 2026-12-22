@@ -12,7 +12,7 @@
 
 ## 进行中的方案
 
-- [测试体系：验收边界与用例复用](plans/test-boundaries.md) · 实施中 · 保持单插件测试，Host 按系统、Client 按浏览器验证至 Web API。整改通知焦点、登录鉴权和压缩计数用例。
+- [测试体系：验收边界与用例复用](plans/test-boundaries.md) · 待验收 · 保持单插件测试，明确 Host 系统与 Client Web API 边界，校正通知、登录和计数用例。Linux Chromium 隔离检出全仓通过，macOS 待验。
 - [CI 增加 Linux Firefox 兼容性回归](plans/linux-firefox-ci.md) · 待实施 · 先完成测试体系边界梳理，再复核 Ubuntu Firefox 接入方案，保留两项 Chromium 检查。
 
 ## 长期专题
