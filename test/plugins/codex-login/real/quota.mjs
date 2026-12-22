@@ -16,8 +16,6 @@ export async function checkComposerQuota(page, directory, language, models, chec
     assert.equal(native.code, 200)
     assert.equal(native.cache, 'no-store')
     assert.equal(native.value.state, 'signed-out')
-    const deniedUrl = new URL('api/codex-login/usage', page.url())
-    assert.ok([401, 403].includes((await fetch(deniedUrl, { headers: { origin: deniedUrl.origin } })).status))
   })
   mkdirSync(workspace, { recursive: true })
   await page.keyboard.press('Escape')

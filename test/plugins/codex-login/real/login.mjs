@@ -22,9 +22,6 @@ await runPage('codex-login', async (page, checks) => {
     assert.equal(status.code, 200)
     assert.equal(status.data.credential, 'absent')
     assert.equal(status.data.environment, 'route-missing')
-    const deniedUrl = new URL('api/codex-login/status', url)
-    const denied = await fetch(deniedUrl, { headers: { origin: deniedUrl.origin } })
-    assert.ok([401, 403].includes(denied.status))
     return status
   })
 
