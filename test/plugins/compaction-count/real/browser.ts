@@ -212,12 +212,16 @@ async function runFixture(page: Page, checks: string[]): Promise<void> {
   // A2: no compactable history is a successful command with no transaction.
   const insufficient = await createSession('manual').catch(setupFailure)
   const noHistory = await browserCheck(checks, 'insufficient-history-keeps-zero', async () => {
+    assert.ok(!insufficient.events.some(e => e.type === 'user/message' || e.type === 'turn/start'),
+      'empty-history fixture already has a conversation')
     const noHistory = await compact(insufficient.sessionId)
     assert.equal(noHistory.command?.kind, 'success')
-    assert.match(noHistory.command?.text ?? '', /No compactable history yet|没有可压缩/)
+    assert.equal(noHistory.sessionId, insufficient.sessionId)
+    assert.ok(!noHistory.events.some(e => e.type === 'compaction/start'),
+      'empty history must not start even an unfinished transaction')
     assertCompactionEvidence(noHistory, 0, 0)
-    await turn(insufficient.sessionId, 'The first real turn after an empty compaction attempt.')
-    await assertCountMatches(page, noHistory, 0)
+    const firstTurn = await turn(insufficient.sessionId, 'The first real turn after an empty compaction attempt.')
+    await assertCountMatches(page, firstTurn, 0)
     await savePageEvidence(page, artifacts!, '03-insufficient')
     return noHistory
   })
