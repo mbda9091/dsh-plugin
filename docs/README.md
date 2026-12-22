@@ -12,7 +12,8 @@
 
 ## 进行中的方案
 
-- [CI 增加 Linux Firefox 兼容性回归](plans/linux-firefox-ci.md) · 待实施 · 保留 Ubuntu、macOS Chromium 检查，仅在 Ubuntu 增加 Firefox 回归，手动全仓运行三个组合。
+- [测试体系：验收边界与用例复用](plans/test-boundaries.md) · 实施中 · 保持单插件测试，Host 按系统、Client 按浏览器验证至 Web API。整改通知焦点、登录鉴权和压缩计数用例。
+- [CI 增加 Linux Firefox 兼容性回归](plans/linux-firefox-ci.md) · 待实施 · 先完成测试体系边界梳理，再复核 Ubuntu Firefox 接入方案，保留两项 Chromium 检查。
 
 ## 长期专题
 

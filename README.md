@@ -183,4 +183,4 @@ DSH 首次启动会通过 `xdg-user-dir DOCUMENTS` 查找文档目录。WSL 未�
 ```sh
 DSH_E2E_BROWSER=chromium node tool/dev.mjs test all
 ```
-Windows 浏览器中的实际系统通知、点击聚焦仍需桌面人工验收；无头测试只替换系统 Notification API，不证明操作系统弹窗行为。
+插件验收到浏览器 Web API 调用和回调处理为止。Windows 等系统的实际横幅、点击回传和窗口前置仅作[可选人工排障](test/plugins/notify-web/acceptance/README.md)，不是发版条件。
