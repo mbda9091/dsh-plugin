@@ -12,7 +12,7 @@
 
 ## 进行中的方案
 
-- [CI 增加 Linux Firefox 兼容性回归](plans/linux-firefox-ci.md) · 待实施 · 测试边界方案已归档，下一步复核 Ubuntu Firefox 接入方案，保留两项 Chromium 检查。
+暂无
 
 ## 长期专题
 
