@@ -43,7 +43,7 @@ async function executeQuestion(agent, action, signal) {
 export function apply(ctx) {
   const seeded = new Set()
   const seedMessages = new Set()
-  registerCompletionFixture(ctx, seedMessages)
+  const seed = registerCompletionFixture(ctx, seedMessages)
   const questions = new Map()
   /** Real `ctx.approval.request` invocations, one state per fixture Session. */
   const liveApprovals = new Map()
@@ -91,16 +91,8 @@ export function apply(ctx) {
       const session = ctx.sessions.get(sessionId)
       if (!session) return new Response('session missing', { status: 404 })
       if (seeded.has(sessionId)) return Response.json({ ok: true })
-      // A durable supported event makes the conversation nonblank without a model call.
-      session.append('turn/start', { turn: 0 })
-      const messageId = randomUUID()
-      session.append('user/message', {
-        id: messageId, role: 'user', source: { kind: 'user' },
-        content: [{ type: 'text', text: 'L5 fixture session' }],
-      }, { surfaceOp: 'append' })
-      session.append('turn/end', { turn: 0, reason: { kind: 'blocked' } })
+      await seed(ctx.agents.get(sessionId))
       seeded.add(sessionId)
-      seedMessages.add(messageId)
       return Response.json({ ok: true })
     },
   }))
@@ -119,9 +111,10 @@ export function apply(ctx) {
         const count = body.count === 2 ? 2 : 1
         // approval.request requires an open turn: the service appends the
         // asked/decided audit pair inside the requesting session's turn.
-        session.append('turn/start', { turn: 1 })
+        const turn = ctx.agents.turnBoundaryOf(session).lastTurn + 1
+        session.append('turn/start', { turn })
         const controller = new AbortController()
-        const live = { controller, pending: [], done: false }
+        const live = { controller, pending: [], done: false, turn }
         liveApprovals.set(sessionId, live)
         for (let index = 0; index < count; index += 1) {
           // The real service generates the UUID and emits the actual asked
@@ -144,7 +137,7 @@ export function apply(ctx) {
         const outcomes = await Promise.all(live.pending)
         if (!live.done) {
           live.done = true
-          session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+          session.append('turn/end', { turn: live.turn, reason: { kind: 'completed' } })
           liveApprovals.delete(sessionId)
         }
         payload = { ok: true, outcomes, events: approvalEvents.get(sessionId) ?? [] }
@@ -160,7 +153,7 @@ export function apply(ctx) {
         if (live !== undefined) {
           live.controller.abort()
           await Promise.allSettled(live.pending)
-          if (!live.done) session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+          if (!live.done) session.append('turn/end', { turn: live.turn, reason: { kind: 'completed' } })
           liveApprovals.delete(sessionId)
         }
         payload = { ok: true }
@@ -204,8 +197,9 @@ export function apply(ctx) {
       } else if (action === 'approval') {
         session.append('approval/asked', { id: 'l5-approval', toolName: 'shell-test', reason: 'L5 test' })
       } else if (action === 'complete' || action === 'max-tokens') {
-        session.append('turn/start', { turn: 1 })
-        session.append('turn/end', { turn: 1, reason: { kind: action === 'complete' ? 'completed' : 'max-tokens' } })
+        const turn = ctx.agents.turnBoundaryOf(session).lastTurn + 1
+        session.append('turn/start', { turn })
+        session.append('turn/end', { turn, reason: { kind: action === 'complete' ? 'completed' : 'max-tokens' } })
       } else if (action === 'withdraw') {
         session.append('approval/decided', { id: 'l5-approval', outcome: 'rejected' })
       } else return new Response('invalid action', { status: 400 })

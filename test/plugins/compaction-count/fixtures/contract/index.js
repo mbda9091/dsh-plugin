@@ -27,6 +27,7 @@ export const inject = [
 
 const PROVIDER = 'compaction-count-fixture'
 const MODEL = 'fixture-chat'
+const SUMMARY_MODEL = 'fixture-summary'
 const KEY = 'mbda9091.conversationCompactionCount'
 const MANUAL_PRESET = 'compaction-count-manual'
 const AUTO_PRESET = 'compaction-count-auto'
@@ -71,7 +72,7 @@ function completeCompactionIds(events) {
 
 class FixtureAdapter extends LlmAdapter {
   async listModels(provider) {
-    return [{ provider, id: MODEL, name: 'Compaction fixture model', inputModalities: ['text'] }]
+    return [MODEL, SUMMARY_MODEL].map(id => ({ provider, id, name: id, inputModalities: ['text'] }))
   }
 
   async resolveModel(provider, model) {
@@ -80,7 +81,8 @@ class FixtureAdapter extends LlmAdapter {
       id: model,
       name: 'Compaction fixture model',
       inputModalities: ['text'],
-      context: { contextWindow: 800 },
+      // Keep chat pressure reproducible while fitting the native summary instructions.
+      context: { contextWindow: model === SUMMARY_MODEL ? 16384 : 800 },
       defaultMaxTokens: 512,
     }
   }
@@ -143,10 +145,11 @@ function presetPlugins(auto) {
             auto,
             thresholdRatio: 0.35,
             headroomTokens: 0,
+            retainTail: true,
             retainTokens: 120,
             maxTokens: 64,
             summarizationProvider: PROVIDER,
-            summarizationModel: MODEL,
+            summarizationModel: SUMMARY_MODEL,
           },
         },
         { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' },

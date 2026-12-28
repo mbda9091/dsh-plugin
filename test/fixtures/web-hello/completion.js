@@ -67,7 +67,7 @@ export function registerCompletionFixture(ctx, seedMessages) {
   ctx.effect(() => ctx.llm.registerAdapter([provider], new Adapter()))
   ctx.effect(() => ctx.subagents.registerProvider({
     name: childProvider, inheritsParentContext: false,
-    capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+    capabilities: { agentOptions: false, agentPreset: false, depthLimit: false },
     async start(request) {
       const state = scenarios.get(request.parent.session.id)
       if (!state) throw new Error('completion fixture parent missing')
@@ -179,4 +179,27 @@ export function registerCompletionFixture(ctx, seedMessages) {
       })
     },
   }))
+
+  // Let the loop own turn numbering and the persisted step boundaries. Cancel
+  // the synthetic first request so seeding cannot emit a completion notice.
+  return async function seed(agent) {
+    const message = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'L5 fixture session' }] })
+    const turn = { started: Promise.withResolvers(), finish: Promise.withResolvers() }
+    agent.model.select({ provider, model: 'synthetic' })
+    turns.set(agent.session.id, turn)
+    try {
+      agent.followup(message)
+      await Promise.race([turn.started.promise, agent.whenIdle()])
+      if (agent.status === 'idle') throw new Error('seed request did not start')
+      agent.cancel({ kind: 'user' })
+      turn.finish.resolve()
+      await agent.whenIdle()
+      const seed = (await agent.session.readEvents()).findLast(event => event.type === 'user/message')
+      if (!seed) throw new Error('seed message not committed')
+      seedMessages.add(seed.data.id)
+    } finally {
+      turn.finish.resolve()
+      turns.delete(agent.session.id)
+    }
+  }
 }

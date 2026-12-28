@@ -159,8 +159,9 @@ it('keeps distinct exact routes in declaration order without filling omitted pol
     { provider: 'local', model: 'sample/v1', thresholdRatio: 0.75 },
     { provider: 'other', model: 'sample/v1', headroomTokens: 4096 },
     { provider: 'local', model: 'sample/v2', maxTokens: 2048 },
-    { provider: 'local', model: 'sample/v3', retainRatio: 0.25 },
-    { provider: 'local', model: 'sample/v4', thresholdRatio: 0.85, retainRatio: 0.81, headroomTokens: 0, maxTokens: 512 },
+    { provider: 'local', model: 'sample/v3', retainTail: true, retainRatio: 0.85 },
+    { provider: 'local', model: 'sample/v4', thresholdRatio: 0.85, retainTail: true, retainRatio: 0.81, headroomTokens: 0, maxTokens: 512 },
+    { provider: 'local', model: 'sample/v5', thresholdRatio: 0.16 },
   ] }
   writeFileSync(f.policy, JSON.stringify(config))
   const children = decode(f.generate()).config.plugins.find(p => p.id === 'compaction')?.config
@@ -174,9 +175,10 @@ it('rejects empty, duplicate, ambiguous or malformed routes and unreviewed optio
   for (const bad of [[], [rule, { ...rule, headroomTokens: 42 }], [{ provider: 'test', model: 'sample' }],
     [{ ...rule, retainTokens: 4 }], [rule, { ...rule, model: 'other', thresholdRatio: 1 }],
     [{ ...rule, headroomTokens: 0, maxTokens: undefined }],
-    [{ ...rule, thresholdRatio: undefined, retainRatio: 0.8 }], [{ ...rule, thresholdRatio: 0.16 }],
+    [{ ...rule, retainRatio: 0.25 }], [{ ...rule, retainTail: 'true' }], [{ ...rule, retainTail: false, retainRatio: 0.25 }],
+    [{ ...rule, thresholdRatio: undefined, retainTail: true, retainRatio: 0.9 }], [{ ...rule, retainTail: true, thresholdRatio: 0.16 }],
     ...[0, -1, 1.5, '32768', null, 2 ** 53].map(maxTokens => [{ ...rule, maxTokens }]),
-    ...[0, -1, 0.9, 1, '0.2', null].map(retainRatio => [{ ...rule, retainRatio }]),
+    ...[0, -1, 0.9, 1, '0.2', null].map(retainRatio => [{ ...rule, retainTail: true, retainRatio }]),
     ...[undefined, null, 1, '', ' ', '*', 'gpt-*', 'model?', ' name', 'foo\0bar'].flatMap(value =>
       [[{ ...rule, provider: value }], [{ ...rule, model: value }]]),
     ...[0, -1, 1, 1.1, '0.9'].map(thresholdRatio => [{ ...rule, thresholdRatio }]),

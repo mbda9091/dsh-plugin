@@ -84,11 +84,18 @@ async function verify(ctx, checks, signal) {
 
     const base = presets.serviceFor(standard, 'compaction')
     const engine = presets.serviceFor(gpt, 'compaction')
-    assert.equal(base.config.headroomTokens, 65536)
+    assert.equal(base.config.headroomTokens, 32768)
     assert.deepEqual(base.config.modelPolicies, [])
-    assert.equal(base.config.thresholdRatio, 0.8)
-    assert.equal(base.config.retainRatio, 0.16)
-    assert.deepEqual(engine.config, { ...base.config, modelPolicies: [{ ...target, thresholdRatio: 0.9, headroomTokens: 4096, maxTokens: 32768 }] })
+    assert.equal(base.config.thresholdRatio, 0.9)
+    assert.equal(base.config.retainTail, false)
+    assert.equal(base.config.quoteRatio, 0.16)
+    assert.equal(base.config.quoteTokens, 32768)
+    const { modelPolicies, ...defaults } = engine.config
+    assert.deepEqual({ ...defaults, modelPolicies: [] }, base.config, 'GPT changed Standard defaults')
+    assert.deepEqual(modelPolicies, [{
+      ...target, thresholdRatio: 0.9, headroomTokens: 4096, maxTokens: 32768,
+      minSummaryTokens: 16384, summaryToolResultLimits: {},
+    }], 'Astra policy drift')
     checks.push('engine-config')
     await checkPressure(base, engine, signal)
     checks.push('pressure')

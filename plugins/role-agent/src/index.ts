@@ -30,7 +30,7 @@ export function applyPreset(ctx: Context): void {
 }
 export const inject = ['agentPresets', 'agents', 'sessions', 'sessionData', 'sessionPersistence', 'systemPrompt', 'tools', 'llm', 'storageDomain']
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface LlmRequestPurposeMap { 'role-reflection': true }
   interface MessageSourceMap { 'plugin:role-agent': { kind: 'plugin:role-agent'; form: 'instructions' | 'recall' } }
 }

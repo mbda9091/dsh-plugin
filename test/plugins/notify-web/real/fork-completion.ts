@@ -257,6 +257,12 @@ export async function checkForkCompletion(page: Page, context: BrowserContext, d
   }
 }
 
+// A later fork replays this session. Keep every turn on the Agent loop's counter.
+export async function completeTurn(page: Page, id: string) {
+  await drive(page, id, 'start')
+  assert.equal((await drive(page, id, 'finish')).reason, 'completed')
+}
+
 /** F01b restores focus alone; F01c restores visibility after focus. */
 export async function checkForkFocus(page: Page, source: string, open: Helpers['openSession'],
   setInput: (visible: boolean, focused: boolean) => Promise<object>, evidence: object[]) {

@@ -48,10 +48,10 @@ function policy(dir: string) {
     if (seen.has(key)) throw new Error(`${path}: duplicate provider/model`)
     seen.add(key)
     // Validate against the pinned engine's defaults without writing them into the patch.
-    const { thresholdRatio = 0.8, headroomTokens, maxTokens, retainRatio = 0.16 } = rule
+    const { thresholdRatio = 0.9, headroomTokens, maxTokens, retainTail = false, retainRatio = 0.16 } = rule
     const fields = Object.keys(rule).filter(k => k !== 'provider' && k !== 'model')
-    if (!fields.length || fields.some(k => !['thresholdRatio', 'headroomTokens', 'maxTokens', 'retainRatio'].includes(k))) {
-      throw new Error(`${path}: expected one or more of thresholdRatio, headroomTokens, maxTokens, retainRatio`)
+    if (!fields.length || fields.some(k => !['thresholdRatio', 'headroomTokens', 'maxTokens', 'retainTail', 'retainRatio'].includes(k))) {
+      throw new Error(`${path}: expected one or more of thresholdRatio, headroomTokens, maxTokens, retainTail, retainRatio`)
     }
     if (!(typeof thresholdRatio === 'number' && thresholdRatio > 0 && thresholdRatio < 1)) {
       throw new Error(`${path}.thresholdRatio: expected a number strictly between 0 and 1`)
@@ -63,7 +63,10 @@ function policy(dir: string) {
       throw new Error(`${path}.maxTokens: expected a positive safe integer`)
     }
     if (headroomTokens === 0 && maxTokens === undefined) throw new Error(`${path}: zero headroomTokens requires explicit maxTokens`)
-    if (!(typeof retainRatio === 'number' && retainRatio > 0 && retainRatio < thresholdRatio)) {
+    if (typeof retainTail !== 'boolean' || (!retainTail && rule.retainRatio !== undefined)) {
+      throw new Error(`${path}: retainTail must be boolean; retainRatio requires retainTail: true`)
+    }
+    if (retainTail && !(typeof retainRatio === 'number' && retainRatio > 0 && retainRatio < thresholdRatio)) {
       throw new Error(`${path}.retainRatio: expected a positive number below the effective thresholdRatio`)
     }
   }

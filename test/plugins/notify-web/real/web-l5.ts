@@ -7,7 +7,7 @@ import { runBrowser, url, directory as artifacts, workspace as workspaceRoot } f
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 import { ConsoleDiagnosticQueue, classifySidebarConsole } from './console-diagnostics.js'
 import { checkLegacyQuestionIdentity } from './legacy-question-identity.js'
-import { checkForkCompletion, checkForkFocus } from './fork-completion.js'
+import { checkForkCompletion, checkForkFocus, completeTurn } from './fork-completion.js'
 import type { LegacyIdentityRecord } from './legacy-question-identity.js'
 
 declare global {
@@ -346,7 +346,7 @@ async function runActiveViewFocus(directory: string): Promise<void> {
     const keyA = `notify-web:v4:/:completion:${a}`
     assert.equal(await page.evaluate(k => localStorage.getItem(k), keyA), null)
     const baseline = await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length)
-    await notify(page, 'complete', a)
+    await completeTurn(page, a)
     await page.waitForFunction(k => localStorage.getItem(k) !== null, keyA)
     const ack = await page.evaluate(k => localStorage.getItem(k), keyA)
     assert.equal(await page.evaluate(() => window.__L5_NOTIFICATIONS__.calls.length), baseline)
@@ -355,7 +355,7 @@ async function runActiveViewFocus(directory: string): Promise<void> {
     await openSession(page, b)
     const blurred = await setInput(true, false)
     const keyB = `notify-web:v4:/:completion:${b}`
-    await notify(page, 'complete', b)
+    await completeTurn(page, b)
     await page.waitForFunction(id => window.__L5_NOTIFICATIONS__.calls.some(c => c.data?.sessionId === id), b)
     const calls = () => page.evaluate(id => window.__L5_NOTIFICATIONS__.calls.filter(c => c.data?.sessionId === id), b)
     const pending = await calls()

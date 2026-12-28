@@ -19,9 +19,9 @@ export function apply(ctx) {
       const { sessionId } = await request.json()
       const session = ctx.sessions.get(sessionId)
       if (!session) return new Response('session missing', { status: 404 })
-      session.append('turn/start', { turn: 0 })
+      session.append('turn/start', { turn: 1 })
       session.append('user/message', { id: randomUUID(), role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'UI fixture session' }] }, { surfaceOp: 'append' })
-      session.append('turn/end', { turn: 0, reason: { kind: 'blocked' } })
+      session.append('turn/end', { turn: 1, reason: { kind: 'blocked' } })
       return Response.json({ ok: true })
     },
   }))

@@ -47,9 +47,10 @@ async function verify(ctx, { phase, archive }, local) {
     const rule = config.modelPolicies.find(p => p.provider === 'openai-codex' && p.model === 'gpt-6.3-astra')
     assert.equal(rule?.thresholdRatio ?? config.thresholdRatio, ratio)
     const legacy = id === 'gpt' && ratio === 0.8
-    assert.equal(rule?.headroomTokens ?? config.headroomTokens, id === 'standard' ? 65536 : legacy ? 16384 : 4096)
+    assert.equal(rule?.headroomTokens ?? config.headroomTokens, id === 'standard' ? 32768 : legacy ? 16384 : 4096)
     assert.equal(rule?.maxTokens ?? config.maxTokens, id === 'standard' ? 65536 : legacy ? 16384 : 32768)
-    assert.equal(rule?.retainRatio ?? config.retainRatio, 0.16)
+    assert.equal(rule?.retainTail ?? config.retainTail, false)
+    assert.equal(rule?.quoteRatio ?? config.quoteRatio, 0.16)
   }
   const turn = async agent => {
     agent.model.select(route)
@@ -102,7 +103,7 @@ async function verify(ctx, { phase, archive }, local) {
     policy(a, 0.9)
     await turn(a)
     await fork(saved)
-    policy(await create('standard'), 0.8, 'standard')
+    policy(await create('standard'), 0.9, 'standard')
     // GPT-LC-04: removing the preset does not tear down the live Agent.
     assert.equal((await manager.removeBundle('@mbda9091/gpt-preset')).application, 'applied')
     assert.ok(!(await presets.list()).some(p => p.id === 'gpt'))

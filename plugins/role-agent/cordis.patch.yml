@@ -1,4 +1,4 @@
-# DSH 0.3.0-rc.3 standard composition, minus persona/delegation.
+# DSH 0.4.0-rc.1 standard tools, minus delegation; role-specific persona.
 # Tool/schema parity is verified against the actual standard preset.
 
 - insert:

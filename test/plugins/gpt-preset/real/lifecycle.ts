@@ -21,7 +21,7 @@ function legacy(current: PackageContent) {
   const patch = 'lib/cordis.patch.yml', yaml = files[patch]!.toString()
   const currentPolicy = /^( +)thresholdRatio: 0\.9\r?\n\1headroomTokens: 4096\r?\n\1maxTokens: 32768$/gm
   assert.equal(yaml.match(currentPolicy)?.length, 1, 'review historical Astra fixture after policy change')
-  files[patch] = Buffer.from(yaml.replace(currentPolicy, '$1headroomTokens: 16384'))
+  files[patch] = Buffer.from(yaml.replace(currentPolicy, '$1thresholdRatio: 0.8\n$1headroomTokens: 16384'))
   return tarball(files)
 }
 
