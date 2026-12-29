@@ -22,6 +22,7 @@ await runPage('codex-login', async (page, checks) => {
     assert.equal(status.code, 200)
     assert.equal(status.data.credential, 'absent')
     assert.equal(status.data.environment, 'route-missing')
+    assert.notEqual(status.data.plusOwned, true)
     return status
   })
 
@@ -31,7 +32,9 @@ await runPage('codex-login', async (page, checks) => {
   await page.getByRole('tabpanel').getByRole('button', { name: /^(Apply|保存)$/ , exact: true }).click()
   await panel.getByTestId('codex-login-environment').filter({ hasText: /Native subscription route enabled|原生订阅路由已启用/ }).waitFor()
   await browserCheck(checks, 'native-keyless-route-saved-through-model-settings', async () => {
-    assert.equal((await nativeStatus()).data.environment, 'ready')
+    const { data } = await nativeStatus()
+    assert.equal(data.environment, 'ready')
+    assert.equal(data.plusOwned, true)
   })
 
   await browserCheck(checks, 'native-slot-light-dark-en-zh', async () => {

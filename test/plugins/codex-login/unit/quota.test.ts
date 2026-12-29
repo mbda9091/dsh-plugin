@@ -5,14 +5,8 @@ import { Context } from '@deepseek-ai/cordis'
 import type { CredentialProvider, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-authorization'
-import { QuotaController } from '../../../../plugins/codex-login/lib/quota.js'
-import { parseQuota } from '../../../../plugins/codex-login/lib/quota-protocol.js'
 import type { QuotaView } from '../../../../plugins/codex-login/lib/quota-protocol.js'
-import { QuotaStore, decodeQuota } from '../../../../plugins/codex-login/lib/client/quota-store.js'
-import { registerRoutes } from '../../../../plugins/codex-login/lib/http.js'
-import { LoginController } from '../../../../plugins/codex-login/lib/controller.js'
-import { KEY } from '../../../../plugins/codex-login/lib/environment.js'
-import { modelBadgeStyle } from '../../../../plugins/codex-login/lib/client/model-badge.js'
+import { KEY, LoginController, QuotaController, QuotaStore, decodeQuota, modelBadgeStyle, parseQuota, registerRoutes } from './modules.js'
 
 const window = (used = 28, seconds = 604_800) => ({ used_percent: used, limit_window_seconds: seconds,
   reset_at: Math.floor(Date.now() / 1000) + seconds, reset_after_seconds: seconds })

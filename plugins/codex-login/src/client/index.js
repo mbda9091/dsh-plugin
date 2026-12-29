@@ -1,6 +1,33 @@
 import { registerLogin } from './login-panel.js'
 import { QuotaStore, decodeQuota } from './quota-store.js'
 import { createQuotaLabel, createModelLabel } from './quota-label.js'
+import { PlusStore } from './fast-store.js'
+import { registerFast } from './fast-control.js'
+
+// Quota and Plus share the existing unscoped invalidation stream (including its baseline).
+function events(api) {
+  const streams = new Map()
+  return (epoch, notify) => {
+    let entry = streams.get(epoch)
+    if (!entry) {
+      const stream = new EventSource(api(`events?${new URLSearchParams({ epoch })}`))
+      const listeners = new Set()
+      entry = { stream, listeners }
+      streams.set(epoch, entry)
+      stream.addEventListener('state', () => { for (const fn of listeners) fn(true) })
+      stream.onerror = () => { for (const fn of listeners) fn(false) }
+    } else if (entry.stream.readyState === EventSource.OPEN) {
+      queueMicrotask(() => { if (entry.listeners.has(notify)) notify(true) })
+    }
+    entry.listeners.add(notify)
+    return () => {
+      entry.listeners.delete(notify)
+      if (entry.listeners.size) return
+      entry.stream.close()
+      streams.delete(epoch)
+    }
+  }
+}
 
 /* Browser modules remain host-owned. No runtime import of DSH Client internals. */
 window.__ModuleLoader__.load({
@@ -13,26 +40,36 @@ window.__ModuleLoader__.load({
         registerLogin(ctx, React)
         const locale = ctx.get('locale')
         const api = op => new URL(`api/codex-login/${op}`, document.baseURI)
+        const shared = {
+          watch: events(api),
+          listen(notify) {
+            window.addEventListener('focus', notify)
+            window.addEventListener('online', notify)
+            document.addEventListener('visibilitychange', notify)
+            return () => {
+              window.removeEventListener('focus', notify)
+              window.removeEventListener('online', notify)
+              document.removeEventListener('visibilitychange', notify)
+            }
+          },
+        }
+        const plus = new PlusStore({
+          ...shared,
+          async request(operation, data) {
+            const options = data ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) } : {}
+            const response = await fetch(api(operation), { ...options, cache: 'no-store', signal: AbortSignal.timeout(15_000) })
+            if (!response.ok) throw response.status
+            return response.json()
+          },
+        })
+        registerFast(ctx, React, plus)
         const store = new QuotaStore({
+          ...shared,
+          visible: () => document.visibilityState !== 'hidden',
           async read(signal) {
             const response = await fetch(api('usage'), { cache: 'no-store', signal })
             if (!response.ok) throw new Error('quota-unavailable')
             return decodeQuota(await response.json())
-          },
-          visible: () => document.visibilityState !== 'hidden',
-          listen(notify) {
-            window.addEventListener('focus', notify)
-            document.addEventListener('visibilitychange', notify)
-            return () => {
-              window.removeEventListener('focus', notify)
-              document.removeEventListener('visibilitychange', notify)
-            }
-          },
-          watch(epoch, notify) {
-            const stream = new EventSource(api(`events?${new URLSearchParams({ epoch })}`))
-            stream.addEventListener('state', notify)
-            stream.onerror = notify
-            return () => stream.close()
           },
         })
         const { QuotaLabel, dispose } = createQuotaLabel(React, locale, store)
@@ -42,13 +79,13 @@ window.__ModuleLoader__.load({
           // through those wrappers and leave all other provider/placement seats alone.
           const style = document.createElement('style')
           style.textContent = `
-            span:has(> span[data-provider-id="openai-codex"] [data-codex-label="trigger"]) { display: block; }
+            span:has(> span[data-provider-id] [data-codex-label="trigger"]) { display: block; }
             [data-codex-label="trigger"] > .codex-catalog-label { display: var(--dsh-composer-model-text-display, inline); }
           `
           document.head.append(style)
           return () => style.remove()
         })
-        const ModelLabel = createModelLabel(React, locale, QuotaLabel)
+        const ModelLabel = createModelLabel(React, locale, QuotaLabel, plus)
         ctx.slots.inject('conversation.input.model.label', () => ctx.slots.register({
           name: 'conversation.input.model.label', id: 'codex-quota',
         }, ModelLabel))

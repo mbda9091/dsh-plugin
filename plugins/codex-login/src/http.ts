@@ -1,14 +1,20 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { LoginController, LoginError } from './controller.js'
+import type { FastController } from './fast.js'
 import type { QuotaController } from './quota.js'
 
-/** Strict request shape: the caller can never choose a credential key. */
-async function body(request: Request, required: string[]): Promise<Record<string, string>> {
+async function fields(request: Request, required: string[]): Promise<Record<string, unknown>> {
   let value: unknown
   try { value = await request.json() } catch { throw new LoginError('invalid-request', 400) }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new LoginError('invalid-request', 400)
   if (Object.keys(value).some(key => !required.includes(key))) throw new LoginError('invalid-request', 400)
+  return value as Record<string, unknown>
+}
+
+/** Strict request shape: the caller can never choose a credential key. */
+async function body(request: Request, required: string[]): Promise<Record<string, string>> {
+  const value = await fields(request, required)
   const result: Record<string, string> = {}
   for (const key of required) {
     const entry: unknown = Reflect.get(value, key)
@@ -19,7 +25,7 @@ async function body(request: Request, required: string[]): Promise<Record<string
 }
 
 /** Register exact routes behind the existing Connection trust/owner gate. */
-export function registerRoutes(ctx: Context, controller: LoginController, quota?: QuotaController): () => Promise<void> {
+export function registerRoutes(ctx: Context, controller: LoginController, quota?: QuotaController, fast?: FastController): () => Promise<void> {
   const streams = new Set<() => void>()
   const disposers: Array<() => Promise<void>> = []
   const connection = ctx.get('connection')!
@@ -34,7 +40,21 @@ export function registerRoutes(ctx: Context, controller: LoginController, quota?
       },
     }))
   }
-  route('status', 'GET', async () => json(await controller.status()))
+  route('status', 'GET', async () => json({ ...await controller.status(), plusOwned: fast?.owned() ?? false }))
+  if (fast) {
+    route('fast-state', 'POST', async request => {
+      const data = await body(request, ['epoch', 'sessionId'])
+      return json(await fast.state(data.epoch!, data.sessionId!))
+    })
+    route('fast-set', 'POST', async request => {
+      const { epoch, sessionId, revision, enabled } = await fields(request, ['epoch', 'sessionId', 'revision', 'enabled'])
+      if (typeof epoch !== 'string' || !epoch || typeof sessionId !== 'string' || !sessionId
+        || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || typeof enabled !== 'boolean') {
+        throw new LoginError('invalid-request', 400)
+      }
+      return json(await fast.state(epoch, sessionId, { revision, enabled }))
+    })
+  }
   if (quota) route('usage', 'GET', async () => json(await quota.get()))
   for (const operation of ['begin', 'sign-out'] as const) route(operation, 'POST', async request => {
     const data = await body(request, ['epoch', 'requestId'])

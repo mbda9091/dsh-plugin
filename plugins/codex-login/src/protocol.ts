@@ -21,8 +21,18 @@ export interface AttemptView {
 export interface StatusView {
   epoch: string
   revision: number
+  plusOwned?: boolean
   environment: EnvironmentState
   credential: 'absent' | 'grant' | 'unexpected'
   writable: boolean
   busy: boolean
+}
+
+export interface FastView {
+  epoch: string
+  sessionId: string
+  revision: number
+  enabled: boolean
+  available: boolean
+  reason?: 'unsupported' | 'auth-required' | 'unavailable'
 }

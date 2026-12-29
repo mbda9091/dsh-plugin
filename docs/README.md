@@ -12,7 +12,7 @@
 
 ## 进行中的方案
 
-暂无
+- [Codex Plus 与会话级 Fast 开关](plans/codex-fast-provider-plan.md) · 待验收 · 0.3.1 已对齐路由提示和握手复用，macOS 隔离回归通过。真实订阅实际路由未知，Linux、冷恢复待验。
 
 ## 长期专题
 

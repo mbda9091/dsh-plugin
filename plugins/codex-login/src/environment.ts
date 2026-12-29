@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-authorization'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-llm'
+import type { PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { CredentialKey } from '@deepseek-ai/dsh-credentials'
 import type { EnvironmentState } from './protocol.js'
@@ -21,6 +22,12 @@ function at(value: unknown, path: readonly string[]): unknown {
 
 /** Diagnose the resolved route; never return the underlying settings to the browser. */
 export function environment(ctx: Context): EnvironmentState {
+  const result = nativeProfile(ctx)
+  return typeof result === 'string' ? result : 'ready'
+}
+
+/** Return the same redacted settings used for the subscription check, for Host use only. */
+export function nativeProfile(ctx: Context): PiAiProviderProfile | Exclude<EnvironmentState, 'ready'> {
   const auth = ctx.get('authorization')
   const llm = ctx.get('llm')
   const settings = ctx.get('settings')
@@ -41,5 +48,5 @@ export function environment(ctx: Context): EnvironmentState {
       return 'configuration-unsupported'
     }
   }
-  return 'ready'
+  return profile
 }

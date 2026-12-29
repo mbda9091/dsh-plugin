@@ -23,5 +23,16 @@
       "composer-quota-stale-signout-and-other-provider-cleanup",
       "composer-model-badge-tones-light-dark"
     ]
+  },
+  {
+    "entry": "fast.mjs",
+    "fixtures": ["test/fixtures/web-ui-support", "test/plugins/codex-login/fixtures/fast"],
+    "checks": [
+      "plus-native-selector-and-signed-out-fast",
+      "fast-synthetic-grant-light-dark-locales",
+      "fast-two-tabs-conflict-and-refresh",
+      "fast-running-agent-switch",
+      "fast-model-switch-and-signout-reset"
+    ]
   }
 ]

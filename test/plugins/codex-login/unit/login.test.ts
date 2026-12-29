@@ -8,9 +8,7 @@ import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import type { CredentialProvider, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-settings'
-import { LoginController, safeUrl } from '../../../../plugins/codex-login/lib/controller.js'
-import { KEY } from '../../../../plugins/codex-login/lib/environment.js'
-import { registerRoutes } from '../../../../plugins/codex-login/lib/http.js'
+import { KEY, LoginController, registerRoutes, safeUrl } from './modules.js'
 
 /** Real AuthorizationService with memory-only credentials; never runs provider OAuth. */
 function fixture(run?: (session: AuthorizationSession) => Promise<void>, timeout = 600_000) {

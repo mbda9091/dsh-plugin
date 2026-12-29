@@ -48,8 +48,16 @@ export function createQuotaLabel(React, locale, store) {
 }
 
 /** Keep catalog names and badges in all placements when occupying the single label slot. */
-export function createModelLabel(React, locale, QuotaLabel) {
+export function createModelLabel(React, locale, QuotaLabel, plus) {
   const h = React.createElement
+  function PlusLabel({ name }) {
+    const host = React.useSyncExternalStore(plus.subscribe, plus.snapshot)
+    return host?.ready ? trigger(name) : name
+  }
+  function trigger(name) {
+    return h('span', { 'data-codex-label': 'trigger', style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
+      h(QuotaLabel), name)
+  }
   return function ModelLabel({ provider, model, placement }) {
     React.useSyncExternalStore(fn => locale.subscribe(fn), () => locale.getSnapshot())
     const badge = model.badge && h('span', { 'data-model-badge': model.badge.tone,
@@ -57,8 +65,8 @@ export function createModelLabel(React, locale, QuotaLabel) {
     const name = h('span', { className: 'codex-catalog-label' },
       placement === 'trigger' && badge, placement === 'trigger' && badge ? ' ' : '',
       model.name, placement !== 'trigger' && badge ? ' ' : '', placement !== 'trigger' && badge)
-    if (provider.id !== 'openai-codex' || placement !== 'trigger') return name
-    return h('span', { 'data-codex-label': 'trigger', style: { display: 'inline-flex', alignItems: 'center', gap: '4px' } },
-      h(QuotaLabel), name)
+    if (placement !== 'trigger') return name
+    if (provider.id === 'codex-plus') return h(PlusLabel, { name })
+    return provider.id === 'openai-codex' ? trigger(name) : name
   }
 }

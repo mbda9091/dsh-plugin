@@ -47,6 +47,11 @@ export class LoginController {
   /** Call on public credential/configuration/authorization changes. */
   changed(): void {
     this.revision++
+    this.notify()
+  }
+
+  /** Fast shares the invalidation channel, not the login transaction revision. */
+  notify(): void {
     for (const listener of this.listeners) listener()
   }
 

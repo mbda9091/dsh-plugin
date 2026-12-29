@@ -123,11 +123,17 @@ export async function checkComposerQuota(page, directory, language, models, chec
     await quota.filter({ hasText: 'Weekly 72% left' }).waitFor()
   })
   await browserCheck(checks, 'composer-quota-native-selection-and-trigger-only', async () => {
-    await trigger().click()
-    await page.getByRole('menuitem', { name: /^Model/ }).click()
-    assert.equal(await quota.count(), 1, 'per-model menu rows must not repeat the quota')
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
+    for (const provider of ['openai-codex', 'codex-plus']) {
+      if (provider === 'codex-plus') await choose(provider, 'gpt-6.3-astra')
+      await trigger().getByTestId('codex-quota').filter({ hasText: 'Weekly 72% left' }).waitFor()
+      await trigger().click()
+      await page.getByRole('menuitem', { name: /^Model/ }).click()
+      assert.equal(await quota.count(), 1, 'per-model menu rows must not repeat the quota')
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Escape')
+    }
+    await choose('openai-codex')
+    await trigger().getByTestId('codex-quota').filter({ hasText: 'Weekly 72% left' }).waitFor()
   })
 
   await browserCheck(checks, 'composer-quota-light-dark-locales', async () => {

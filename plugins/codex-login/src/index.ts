@@ -5,7 +5,9 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
 import { LoginController } from './controller.js'
 import { KEY } from './environment.js'
+import { FastController } from './fast.js'
 import { registerRoutes } from './http.js'
+import { installPlus } from './plus.js'
 import { assertTarget } from './targets.js'
 import { QuotaController } from './quota.js'
 
@@ -28,12 +30,26 @@ export function apply(ctx: Context, config: Config = {}): void {
     cacheMs: config.quotaCacheMs ?? 60_000, timeoutMs: config.quotaRequestTimeoutMs ?? 10_000,
   })
   const changed = (): void => { quota.invalidate(); controller.changed() }
-  ctx.on('credentials/record-updated', key => { if (key === KEY) changed() })
-  ctx.on('authorization/settled', key => { if (key === KEY) changed() })
-  ctx.on('settings/document-updated', changed)
+  let owned: (model?: string) => boolean = () => false
+  const fast = new FastController(ctx, controller, model => owned(model))
+  owned = installPlus(ctx, id => fast.useFast(id), () => fast.ownershipChanged(), () => {
+    quota.invalidate()
+    fast.invalidGrant()
+  })
+  ctx.on('credentials/record-updated', key => {
+    if (key !== KEY) return
+    fast.credentialChanged()
+    changed()
+  })
+  ctx.on('authorization/settled', (key, settlement) => {
+    if (key !== KEY) return
+    if (settlement === 'authorized') fast.clear()
+    changed()
+  })
+  ctx.on('settings/document-updated', () => { fast.refreshModels(); changed() })
   ctx.on('llm/adapters-updated', changed)
   ctx.effect(() => {
-    const unregister = registerRoutes(ctx, controller, quota)
-    return async () => { quota.dispose(); controller.dispose(); await unregister() }
+    const unregister = registerRoutes(ctx, controller, quota, fast)
+    return async () => { fast.clear(); quota.dispose(); controller.dispose(); await unregister() }
   })
 }

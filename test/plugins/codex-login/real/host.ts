@@ -19,4 +19,20 @@ export async function check(pageUrl: string, cookie: string, signal: AbortSignal
   if (response.status !== 200 || !isRecord(status) || status.credential !== 'absent'
     || !['route-missing', 'ready'].includes(String(status.environment))) throw new Error('Codex native status probe failed')
   if (response.headers.get('cache-control') !== 'no-store') throw new Error('Codex status must disable caching')
+  if (typeof status.epoch !== 'string' || (status.plusOwned === true) !== (status.environment === 'ready')) {
+    throw new Error('Codex Plus ownership disagrees with the native route')
+  }
+  for (const operation of ['fast-state', 'fast-set']) {
+    const endpoint = new URL(`api/codex-login/${operation}`, pageUrl)
+    const headers = { origin: endpoint.origin, 'content-type': 'application/json' }
+    const body = JSON.stringify({ epoch: status.epoch, sessionId: 'missing-session',
+      ...operation === 'fast-set' ? { revision: 0, enabled: true } : {} })
+    const options = { method: 'POST', headers, body, signal }
+    const anonymous = await fetch(endpoint, options)
+    if (![401, 403].includes(anonymous.status)) throw new Error(`${operation} accepted an anonymous request`)
+    const missing = await fetch(endpoint, { ...options, headers: { ...headers, cookie } })
+    if (missing.status !== 404 || missing.headers.get('cache-control') !== 'no-store') {
+      throw new Error(`${operation} did not reject a missing root with a non-cacheable 404`)
+    }
+  }
 }
