@@ -76,36 +76,54 @@ async function checkCurrent(page) {
 }
 
 // Catch even a transient removal, unknown state or collapse of the composer model text.
-async function stableSelection(page, change) {
+async function stableSelection(page, change, { refreshOnly = false } = {}) {
   const trace = await button(page).evaluateHandle(fast => {
     const width = fast.getBoundingClientRect().width
     const failures = new Set()
+    const disabled = { refreshOnly: false, overlap: false }
     const sample = () => {
       const quota = document.querySelector('[data-testid="codex-quota"]')
-      if (!fast.isConnected || fast.textContent !== 'Fast' || fast.dataset.state !== 'on'
-        || fast.querySelector('svg')?.getAttribute('fill') !== 'currentColor'
-        || fast.getBoundingClientRect().width !== width) failures.add('Fast changed')
+      const { status, routable, pending } = window.__CODEX_FAST_FIXTURE__.selection(fast.dataset.sessionId)
+      if (routable === null && fast.disabled && fast.getAttribute('aria-busy') === 'true') {
+        if (status === 'loading' && !pending) disabled.refreshOnly = true
+        if (status === 'selecting' && pending) disabled.overlap = true
+      }
+      if (!fast.isConnected) failures.add('Fast removed')
+      if (!fast.checkVisibility({ visibilityProperty: true, opacityProperty: true })) failures.add('Fast hidden')
+      if (fast.textContent !== 'Fast' || fast.dataset.state !== 'on'
+        || fast.querySelector('svg')?.getAttribute('fill') !== 'currentColor') failures.add('Fast changed')
+      if (fast.getBoundingClientRect().width !== width) failures.add('Fast resized')
       if (!quota?.getClientRects().length) failures.add('quota hidden')
       if (!document.querySelector('[data-codex-label="trigger"] .codex-catalog-label')?.getClientRects().length) failures.add('model hidden')
     }
     sample()
     const observer = new MutationObserver(sample)
-    observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributeFilter: ['data-state', 'fill'] })
-    return () => { observer.disconnect(); sample(); return [...failures] }
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true,
+      attributeFilter: ['data-state', 'fill', 'disabled', 'aria-busy', 'style', 'class', 'hidden'] })
+    return () => { observer.disconnect(); sample(); return { failures: [...failures], disabled } }
   })
   const trigger = page.getByRole('button', { name: /^Select model/ })
   const before = await trigger.getAttribute('aria-label')
-  let failures
+  let result
   try {
     await change()
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await ready(page, true)
-    assert.notEqual(await trigger.getAttribute('aria-label'), before)
+    const after = await trigger.getAttribute('aria-label')
+    if (refreshOnly) assert.equal(after, before)
+    else assert.notEqual(after, before)
   } finally {
-    failures = await trace.evaluate(stop => stop())
+    result = await trace.evaluate(stop => stop())
     await trace.dispose()
   }
-  assert.deepEqual(failures, [])
+  // CI retains the assertion location, not the browser's assertion message.
+  assert.ok(!result.failures.includes('Fast removed'))
+  assert.ok(!result.failures.includes('Fast hidden'))
+  assert.ok(!result.failures.includes('Fast changed'))
+  assert.ok(!result.failures.includes('Fast resized'))
+  assert.ok(!result.failures.includes('quota hidden'))
+  assert.ok(!result.failures.includes('model hidden'))
+  return result.disabled
 }
 
 /** Deliver the first tab's actual success only after the second tab has switched off. */
@@ -239,12 +257,22 @@ await runPage('codex-login', async (page, checks) => {
     await browserCheck(checks, 'fast-stable-across-effort-and-model-changes', async () => {
       await button(page).click()
       await ready(page, true)
-      await stableSelection(page, async () => {
+      // No pending selection can mask a missing lock during a catalog-only refresh.
+      const refreshLock = await stableSelection(page,
+        () => page.evaluate(() => window.__CODEX_FAST_FIXTURE__.refresh()), { refreshOnly: true })
+      assert.equal(refreshLock.refreshOnly, true)
+      const selectionLock = await stableSelection(page, async () => {
         await page.getByRole('button', { name: /^Select model/ }).click()
         await page.getByRole('menuitem', { name: /^Effort/ }).click()
-        await page.getByRole('menuitemradio', { checked: false }).first().click()
+        // Start both real operations in one task, before the catalog RPC can settle.
+        await page.getByRole('menuitemradio', { checked: false }).first().evaluate(async option => {
+          const refresh = window.__CODEX_FAST_FIXTURE__.refresh()
+          option.click()
+          await refresh
+        })
         await page.getByRole('group', { name: /Model and reasoning effort/ }).waitFor({ state: 'hidden' })
       })
+      assert.equal(selectionLock.overlap, true)
       await stableSelection(page, () => chooseModel(page, 'codex-plus', 'gpt-6.2-astra'))
       await stableSelection(page, () => chooseModel(page, 'codex-plus', model))
       assert.equal((await state()).enabled, true)

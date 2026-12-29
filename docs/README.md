@@ -12,7 +12,7 @@
 
 ## 进行中的方案
 
-- [Codex Plus 与会话级 Fast 开关](plans/codex-fast-provider-plan.md) · 待验收 · 0.3.8 开启时显示无描边金色闪电与电流动效，额度标签不变，macOS 隔离回归通过。真实订阅实际路由未知，Linux、冷恢复待验。
+- [Codex Plus 与会话级 Fast 开关](plans/codex-fast-provider-plan.md) · 待验收 · 0.3.9 修复目录刷新与选模重叠时的 Fast 按钮闪动，macOS 本地回归通过。真实订阅实际路由未知，新版 Linux、冷恢复待验。
 
 ## 长期专题
 

@@ -62,10 +62,11 @@ export function registerFast(ctx, React, plus) {
 
   function FastSeat({ sessionId, directory, root }) {
     const { current, routable, status, pending } = React.useSyncExternalStore(fn => directory.subscribe(fn), () => directory.getSnapshot())
-    // During catalog refresh DSH retains the selection but routable temporarily becomes null.
-    const loading = routable === null && status === 'loading'
-    if (!root || current?.provider !== 'codex-plus' || (!routable && !loading)) return null
-    return h(FastButton, { key: sessionId, sessionId, model: current.model, selecting: loading || !!pending })
+    // Selection can replace 'loading' with 'selecting' before the catalog resolves.
+    // A null route is still undecided, not a reason to unmount the session's switch.
+    const resolving = routable === null && status !== 'error'
+    if (!root || current?.provider !== 'codex-plus' || (!routable && !resolving)) return null
+    return h(FastButton, { key: sessionId, sessionId, model: current.model, selecting: resolving || !!pending })
   }
 
   ctx.inject(['modelDirectories', 'sessions'], scope => {

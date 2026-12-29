@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "dependencies": { "@deepseek-ai/dsh-llm": "0.4.0-rc.1" },
-  "exports": { ".": "./index.js" },
-  "files": ["index.js", "cordis.patch.yml"],
+  "exports": { ".": "./index.js", "./client": "./client.js" },
+  "files": ["index.js", "client.js", "cordis.patch.yml"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
-    "targets": { "surfaces": ["web"], "platforms": ["linux", "mac"] }
+    "targets": { "surfaces": ["web"], "platforms": ["linux", "mac"] },
+    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-model-selection"] }
   }
 }
