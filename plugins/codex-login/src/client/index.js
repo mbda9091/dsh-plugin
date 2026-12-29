@@ -95,7 +95,18 @@ window.__ModuleLoader__.load({
             .codex-fast-toggle[data-state="on"] svg {
               color: var(--dsw-alias-state-warn-primary);
               color: hsl(from var(--dsw-alias-state-warn-primary) calc(h + 8) s calc(l + 3));
-              stroke: color-mix(in srgb, currentColor 60%, var(--dsw-alias-label-primary));
+              stroke: none;
+            }
+            @media (prefers-reduced-motion: no-preference) {
+              .codex-fast-toggle:enabled .codex-fast-current {
+                filter: drop-shadow(0 0 1px currentColor);
+                animation: codex-fast-current 2.8s linear infinite;
+              }
+              @keyframes codex-fast-current {
+                0% { stroke-dashoffset: 48; opacity: 0; }
+                4%, 14% { opacity: 1; }
+                21%, 100% { stroke-dashoffset: -100; opacity: 0; }
+              }
             }
             .codex-fast-toggle[data-state="on"]:enabled:hover {
               background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);

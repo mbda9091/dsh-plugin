@@ -13,7 +13,9 @@ async function appearance(page, on) {
   const sample = await button(page).evaluate(el => {
     const { x, y, width, height } = el.getBoundingClientRect()
     const { backgroundColor, color, borderWidth } = getComputedStyle(el)
-    const { fill, stroke } = getComputedStyle(el.querySelector('svg[aria-hidden="true"] path'))
+    const svg = el.querySelector('svg[aria-hidden="true"]')
+    const { fill, stroke } = getComputedStyle(svg.querySelector(':scope > path'))
+    const motion = svg.getAnimations({ subtree: true })[0]?.playState
     // Resolve relative CSS colors to sRGB without depending on the engine's serialization.
     let rgb
     if (fill !== 'none') {
@@ -23,13 +25,15 @@ async function appearance(page, on) {
       rgb = [...ctx.getImageData(0, 0, 1, 1).data]
     }
     return { text: el.innerText, state: el.dataset.state, title: el.title, x, y, width, height,
-      backgroundColor, color, borderWidth, fill, stroke, rgb }
+      backgroundColor, color, borderWidth, fill, stroke, rgb, motion, disabled: el.disabled }
   })
   assert.equal(sample.text, 'Fast')
   assert.equal(sample.state, on ? 'on' : 'off')
   assert.equal(sample.borderWidth, '0px')
+  if (!on || sample.disabled) assert.equal(sample.motion, undefined)
   if (on) {
     assert.notEqual(sample.fill, 'none')
+    assert.equal(sample.stroke, 'none')
     const [r, g, b, a] = sample.rgb
     assert.ok(r > g && g >= 140 && b < 100 && a === 255, `expected gold Fast bolt, got ${sample.fill}`)
   } else {
@@ -37,6 +41,38 @@ async function appearance(page, on) {
     assert.equal(sample.stroke, sample.color)
   }
   return sample
+}
+
+// Seek the actual CSS animation instead of waiting for a brief pulse in real time.
+async function checkCurrent(page) {
+  const pulse = await button(page).locator('.codex-fast-current').evaluate(group => {
+    const [animation] = group.getAnimations()
+    const { duration, iterations } = animation.effect.getTiming()
+    animation.pause()
+    const paths = [...group.querySelectorAll('path')]
+    // An offset can animate even on a solid line. Check where the stroke actually lands.
+    const at = ms => {
+      animation.currentTime = ms
+      return paths.map(path => [0.2, 0.7].map(fraction =>
+        path.isPointInStroke(path.getPointAtLength(path.getTotalLength() * fraction))))
+    }
+    const start = at(140), end = at(350)
+    animation.currentTime = 560
+    const fading = Number(getComputedStyle(group).opacity)
+    animation.currentTime = 600
+    const rest = getComputedStyle(group).opacity
+    animation.currentTime = 260
+    return { start, end, fading, rest, duration, iterations, opacity: getComputedStyle(group).opacity,
+      gold: getComputedStyle(group).color, strokes: paths.map(path => getComputedStyle(path).stroke) }
+  })
+  assert.equal(pulse.duration, 2800)
+  assert.equal(pulse.iterations, Infinity)
+  assert.deepEqual(pulse.strokes, ['rgb(255, 255, 255)', pulse.gold, pulse.gold])
+  for (const points of pulse.start) assert.deepEqual(points, [true, false])
+  for (const points of pulse.end) assert.deepEqual(points, [false, true])
+  assert.equal(pulse.opacity, '1')
+  assert.ok(pulse.fading > 0 && pulse.fading < 1)
+  assert.equal(pulse.rest, '0')
 }
 
 // Catch even a transient removal, unknown state or collapse of the composer model text.
@@ -161,7 +197,7 @@ await runPage('codex-login', async (page, checks) => {
       assert.equal(quota.status(), 200)
       assert.equal((await quota.json()).state, 'auth-required')
       for (const theme of ['light', 'dark']) {
-        await page.emulateMedia({ colorScheme: theme })
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'no-preference' })
         for (const lang of ['zh', 'en']) {
           await openModels(page)
           await setLanguage(page, lang)
@@ -177,9 +213,12 @@ await runPage('codex-login', async (page, checks) => {
           await ready(page, true)
           await button(page).hover()
           const hovered = await appearance(page, true)
+          assert.equal(hovered.motion, 'running')
           await page.screenshot({ clip, path: join(directory, `fast-hover-${theme}-${lang}.png`) })
           await page.mouse.move(0, 0)
           const on = await appearance(page, true)
+          assert.equal(on.motion, 'running')
+          await checkCurrent(page)
           for (const active of [on, hovered]) {
             assert.equal(active.width, off.width)
             assert.equal(active.height, off.height)
@@ -189,6 +228,9 @@ await runPage('codex-login', async (page, checks) => {
           assert.notEqual(on.backgroundColor, off.backgroundColor)
           assert.match(on.title, lang === 'en' ? /^Fast on/ : /^Fast 开/)
           await page.screenshot({ clip, path: join(directory, `fast-on-${theme}-${lang}.png`) })
+          await page.emulateMedia({ reducedMotion: 'reduce' })
+          assert.equal((await appearance(page, true)).motion, undefined)
+          await page.emulateMedia({ reducedMotion: 'no-preference' })
           await button(page).click()
           await ready(page, false)
         }

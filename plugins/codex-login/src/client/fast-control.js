@@ -22,6 +22,15 @@ export function registerFast(ctx, React, plus) {
   ctx.effect(() => locale.register('codex-fast', messages))
   const t = locale.bind('codex-fast')
   const h = React.createElement
+  // Normalize the center trace and both sparks to the same animation distance.
+  const current = h('g', {
+    className: 'codex-fast-current', opacity: 0, fill: 'none', stroke: 'currentColor',
+    strokeLinecap: 'round', strokeDasharray: '48 110',
+  },
+    h('path', { pathLength: 100, stroke: 'white', d: 'M8.5 3.3 4.8 8.1 11.1 7.9 7.4 12.7' }),
+    h('path', { pathLength: 100, strokeWidth: 1.1, d: 'M10.7 5.5 13 3.1l.5 1.7L16 2' }),
+    h('path', { pathLength: 100, strokeWidth: 1.1, d: 'M5.3 10.5 3 12.9l-.5-1.7L0 14' }),
+  )
 
   function FastButton({ sessionId, model, selecting }) {
     React.useSyncExternalStore(fn => locale.subscribe(fn), () => locale.getSnapshot())
@@ -48,7 +57,7 @@ export function registerFast(ctx, React, plus) {
     }, h('svg', {
       width: 15, height: 15, viewBox: '0 0 16 16', 'aria-hidden': true,
       fill: enabled ? 'currentColor' : 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round',
-    }, h('path', { d: 'M9.3 1.2 2.6 9h4.7l-.7 5.8L13.4 7H8.7Z' })), t('name'))
+    }, h('path', { d: 'M9.3 1.2 2.6 9h4.7l-.7 5.8L13.4 7H8.7Z' }), enabled && current), t('name'))
   }
 
   function FastSeat({ sessionId, directory, root }) {
