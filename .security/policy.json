@@ -7,6 +7,14 @@
       "regex": "(?i)[^@]+@(?:[a-z0-9-]+\\.)*(?:example\\.(?:com|org|net)|example|invalid|test)"
     },
     {
+      "entity": "EMAIL_ADDRESS",
+      "regex": "(?:einaros[@]gmail[.]com|nathan[@]tootallnate[.]net|tj[@]vision-media[.]ca|sindresorhus[@]gmail[.]com|tim[@]debuggable[.]com|felix[@]debuggable[.]com)",
+      "paths": [
+        "plugins/codex-login/THIRD-PARTY-NOTICES.txt"
+      ],
+      "reason": "Preserve six public author addresses verified against the bundled dependencies' upstream MIT copyright notices."
+    },
+    {
       "entity": "LOCAL_USER_PATH",
       "regex": "/Users/(?:me)",
       "paths": [
