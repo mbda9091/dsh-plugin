@@ -2,14 +2,14 @@ import { FastStore } from './fast-store.js'
 
 const messages = {
   zh: {
-    on: 'Fast 开', off: 'Fast 关', pending: '正在切换…', unknown: 'Fast 状态尚未确认',
+    name: 'Fast', on: 'Fast 开', off: 'Fast 关', pending: '正在切换…', unknown: 'Fast 状态尚未确认',
     warning: '从下一次符合条件的请求起请求优先处理，不保证提速。本会话的子 Agent、压缩和定时任务也会跟随。并发或无人值守时可能消耗更多额度。',
     unsupported: '此模型不支持 Fast。', 'auth-required': '请先登录 Codex。', unavailable: 'Fast 暂不可用。',
     reconnect: '显示上次确认的状态，当前状态待核实。重新连接或返回本页面后会自动刷新。',
     initial: '暂时无法确认 Fast 状态。显示的是默认值，不代表实际档位。',
   },
   en: {
-    on: 'Fast on', off: 'Fast off', pending: 'Switching…', unknown: 'Fast status not confirmed',
+    name: 'Fast', on: 'Fast on', off: 'Fast off', pending: 'Switching…', unknown: 'Fast status not confirmed',
     warning: 'Requests priority from the next eligible call. Speed is not guaranteed. Subagents, compaction and scheduled tasks in this session follow this setting. Concurrent or unattended use may consume more quota.',
     unsupported: 'This model does not support Fast.', 'auth-required': 'Sign in to Codex first.', unavailable: 'Fast unavailable.',
     reconnect: 'Showing the last confirmed state. Reconnect or return to this page to check again.',
@@ -36,23 +36,19 @@ export function registerFast(ctx, React, plus) {
     const waiting = enabled === undefined && !failed && !host.failed
     const state = enabled ? 'on' : 'off'
     const busy = waiting || selecting || pending || !!refreshing
-    const label = t(state)
     const detail = view ? t(view.available ? 'warning' : view.reason ?? 'unavailable')
       : t(enabled === undefined ? 'initial' : 'reconnect')
+    const description = `${!view ? t('unknown') : pending ? t('pending') : t(state)}. ${detail}`
     return h('button', {
-      type: 'button', disabled: busy || !view?.available, onClick: store.toggle,
+      type: 'button', className: 'codex-fast-toggle', disabled: busy || !view?.available, onClick: store.toggle,
       role: view ? 'switch' : undefined, 'aria-checked': view?.enabled, 'aria-busy': busy,
-      'aria-label': `${!view ? t('unknown') : pending ? t('pending') : label}. ${detail}`, title: detail,
+      'aria-label': description, title: description,
       'data-testid': 'codex-fast', 'data-session-id': sessionId, 'data-state': state,
-      style: {
-        font: 'inherit', fontSize: '13px', whiteSpace: 'nowrap', borderRadius: 'var(--dsw-radius-sm)',
-        border: '1px solid var(--dsw-alias-settings-card-stroke)', padding: '3px 6px',
-        visibility: waiting ? 'hidden' : 'visible',
-        background: enabled ? 'var(--dsw-alias-interactive-bg-hover)' : 'var(--dsw-alias-bg-base)',
-        color: view?.available ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-label-secondary)',
-        minWidth: '5em', opacity: 1, cursor: view?.available ? 'pointer' : 'default',
-      },
-    }, label)
+      style: { visibility: waiting ? 'hidden' : 'visible' },
+    }, h('svg', {
+      width: 15, height: 15, viewBox: '0 0 16 16', 'aria-hidden': true,
+      fill: enabled ? 'currentColor' : 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round',
+    }, h('path', { d: 'M9.3 1.2 2.6 9h4.7l-.7 5.8L13.4 7H8.7Z' })), t('name'))
   }
 
   function FastSeat({ sessionId, directory, root }) {

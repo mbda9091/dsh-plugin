@@ -12,7 +12,7 @@
 
 ## 进行中的方案
 
-- [Codex Plus 与会话级 Fast 开关](plans/codex-fast-provider-plan.md) · 待验收 · 0.3.4 仅显示开和关，保留断线保护，macOS 隔离回归通过。真实订阅实际路由未知，Linux、冷恢复待验。
+- [Codex Plus 与会话级 Fast 开关](plans/codex-fast-provider-plan.md) · 待验收 · 0.3.7 开启时显示金色实心闪电，额度标签不变，macOS 隔离回归通过。真实订阅实际路由未知，Linux、冷恢复待验。
 
 ## 长期专题
 

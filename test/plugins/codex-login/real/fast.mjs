@@ -9,6 +9,36 @@ const model = 'gpt-6.3-astra'
 const button = page => page.getByTestId('codex-fast')
 const ready = (page, on) => page.locator(`[data-testid="codex-fast"][aria-checked="${on}"]:enabled`).waitFor()
 
+async function appearance(page, on) {
+  const sample = await button(page).evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    const { backgroundColor, color, borderWidth } = getComputedStyle(el)
+    const { fill, stroke } = getComputedStyle(el.querySelector('svg[aria-hidden="true"] path'))
+    // Resolve relative CSS colors to sRGB without depending on the engine's serialization.
+    let rgb
+    if (fill !== 'none') {
+      const ctx = new OffscreenCanvas(1, 1).getContext('2d')
+      ctx.fillStyle = fill
+      ctx.fillRect(0, 0, 1, 1)
+      rgb = [...ctx.getImageData(0, 0, 1, 1).data]
+    }
+    return { text: el.innerText, state: el.dataset.state, title: el.title, x, y, width, height,
+      backgroundColor, color, borderWidth, fill, stroke, rgb }
+  })
+  assert.equal(sample.text, 'Fast')
+  assert.equal(sample.state, on ? 'on' : 'off')
+  assert.equal(sample.borderWidth, '0px')
+  if (on) {
+    assert.notEqual(sample.fill, 'none')
+    const [r, g, b, a] = sample.rgb
+    assert.ok(r > g && g >= 140 && b < 100 && a === 255, `expected gold Fast bolt, got ${sample.fill}`)
+  } else {
+    assert.equal(sample.fill, 'none')
+    assert.equal(sample.stroke, sample.color)
+  }
+  return sample
+}
+
 // Catch even a transient removal, unknown state or collapse of the composer model text.
 async function stableSelection(page, change) {
   const trace = await button(page).evaluateHandle(fast => {
@@ -16,13 +46,15 @@ async function stableSelection(page, change) {
     const failures = new Set()
     const sample = () => {
       const quota = document.querySelector('[data-testid="codex-quota"]')
-      if (!fast.isConnected || fast.textContent !== 'Fast on' || fast.getBoundingClientRect().width !== width) failures.add('Fast changed')
+      if (!fast.isConnected || fast.textContent !== 'Fast' || fast.dataset.state !== 'on'
+        || fast.querySelector('svg')?.getAttribute('fill') !== 'currentColor'
+        || fast.getBoundingClientRect().width !== width) failures.add('Fast changed')
       if (!quota?.getClientRects().length) failures.add('quota hidden')
       if (!document.querySelector('[data-codex-label="trigger"] .codex-catalog-label')?.getClientRects().length) failures.add('model hidden')
     }
     sample()
     const observer = new MutationObserver(sample)
-    observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributeFilter: ['data-state', 'fill'] })
     return () => { observer.disconnect(); sample(); return [...failures] }
   })
   const trigger = page.getByRole('button', { name: /^Select model/ })
@@ -44,10 +76,9 @@ async function stableSelection(page, change) {
 async function delayedAck(page, peer) {
   const quota = await page.getByTestId('codex-quota').elementHandle()
   const width = await button(page).evaluate(el => el.getBoundingClientRect().width)
-  const stable = async label => {
+  const stable = async on => {
     assert.equal(await quota.evaluate(el => el.isConnected), true)
-    assert.equal(await button(page).innerText(), label)
-    assert.equal(await button(page).evaluate(el => el.getBoundingClientRect().width), width)
+    assert.equal((await appearance(page, on)).width, width)
   }
   const hold = Promise.withResolvers()
   await page.route('**/api/codex-login/fast-set', async route => {
@@ -60,16 +91,16 @@ async function delayedAck(page, peer) {
     await ready(peer, true)
     await page.locator('[data-testid="codex-fast"][aria-checked="true"]:disabled').waitFor()
     assert.equal(await button(page).getAttribute('aria-busy'), 'true')
-    await stable('Fast on')
+    await stable(true)
     await button(peer).click()
     await ready(peer, false)
     await page.locator('[data-testid="codex-fast"][aria-checked="false"]:disabled').waitFor()
-    await stable('Fast off')
+    await stable(false)
   } finally {
     hold.resolve()
   }
   await ready(page, false)
-  await stable('Fast off')
+  await stable(false)
   await quota.dispose()
 }
 
@@ -104,7 +135,7 @@ await runPage('codex-login', async (page, checks) => {
     assert.equal(await button(page).count(), 0)
     await chooseModel(page, 'codex-plus', model)
     await page.getByRole('switch', { name: /Sign in to Codex first/ }).waitFor()
-    assert.equal(await button(page).innerText(), 'Fast off')
+    await appearance(page, false)
     assert.ok(await button(page).isDisabled())
     const off = await state()
     assert.equal(off.reason, 'auth-required')
@@ -136,8 +167,30 @@ await runPage('codex-login', async (page, checks) => {
           await setLanguage(page, lang)
           await page.keyboard.press('Escape')
           await ready(page, false)
-          assert.match(await button(page).getAttribute('title'), lang === 'en' ? /scheduled tasks.*more quota/i : /定时任务.*更多额度/)
-          await button(page).screenshot({ path: join(directory, `fast-${theme}-${lang}.png`) })
+          await page.mouse.move(0, 0)
+          const off = await appearance(page, false)
+          assert.equal(off.backgroundColor, 'rgba(0, 0, 0, 0)')
+          assert.match(off.title, lang === 'en' ? /^Fast off.*scheduled tasks.*more quota/i : /^Fast 关.*定时任务.*更多额度/)
+          const clip = { x: off.x - 10, y: off.y - 10, width: page.viewportSize().width - off.x + 10, height: off.height + 20 }
+          await page.screenshot({ clip, path: join(directory, `fast-${theme}-${lang}.png`) })
+          await button(page).click()
+          await ready(page, true)
+          await button(page).hover()
+          const hovered = await appearance(page, true)
+          await page.screenshot({ clip, path: join(directory, `fast-hover-${theme}-${lang}.png`) })
+          await page.mouse.move(0, 0)
+          const on = await appearance(page, true)
+          for (const active of [on, hovered]) {
+            assert.equal(active.width, off.width)
+            assert.equal(active.height, off.height)
+          }
+          assert.notEqual(on.color, off.color)
+          assert.equal(hovered.fill, on.fill)
+          assert.notEqual(on.backgroundColor, off.backgroundColor)
+          assert.match(on.title, lang === 'en' ? /^Fast on/ : /^Fast 开/)
+          await page.screenshot({ clip, path: join(directory, `fast-on-${theme}-${lang}.png`) })
+          await button(page).click()
+          await ready(page, false)
         }
       }
     })
@@ -166,10 +219,9 @@ await runPage('codex-login', async (page, checks) => {
         await page.route(route, invalid)
         try {
           await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-          await page.locator('[data-testid="codex-fast"]:disabled[title^="Showing the last confirmed state"]').waitFor()
-          assert.equal(await button(page).innerText(), enabled ? 'Fast on' : 'Fast off')
+          await page.locator('[data-testid="codex-fast"]:disabled[title*="Showing the last confirmed state"]').waitFor()
+          assert.equal((await appearance(page, enabled)).width, width)
           assert.equal(await button(page).getAttribute('aria-checked'), null)
-          assert.equal(await button(page).evaluate(el => el.getBoundingClientRect().width), width)
           assert.equal((await state()).enabled, enabled)
         } finally { await page.unroute(route, invalid) }
         await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -204,6 +256,7 @@ await runPage('codex-login', async (page, checks) => {
       const route = '**/api/codex-login/fast-state'
       const delay = async request => { await hold.promise; await request.continue() }
       await peer.route(route, delay)
+      let reservedWidth
       try {
         await Promise.all([
           peer.waitForRequest(route),
@@ -212,14 +265,15 @@ await runPage('codex-login', async (page, checks) => {
         await button(peer).waitFor({ state: 'attached' })
         assert.ok(await button(peer).isHidden(), 'never show a provisional off on reload')
         assert.ok(await button(peer).isDisabled())
-        assert.ok(await button(peer).evaluate(el => el.getBoundingClientRect().width > 0))
+        reservedWidth = await button(peer).evaluate(el => el.getBoundingClientRect().width)
+        assert.ok(reservedWidth > 0)
       } finally {
         hold.resolve()
         // Removing a paused route can resume it a second time. Drain its handler first.
         await peer.unrouteAll({ behavior: 'wait' })
       }
       await ready(peer, true)
-      assert.equal(await button(peer).innerText(), 'Fast on')
+      assert.equal((await appearance(peer, true)).width, reservedWidth)
       assert.equal(await button(peer).getAttribute('data-session-id'), sessionId)
       await button(peer).press('Space')
       await Promise.all([ready(page, false), ready(peer, false)])
