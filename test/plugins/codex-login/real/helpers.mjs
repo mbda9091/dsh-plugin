@@ -17,6 +17,8 @@ export async function setLanguage(page, value) {
 
 export async function openPage(page, url) {
   const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
+  // Start the optional notice window after the shell mounts, not during a cold boot.
+  await page.getByRole('button', { name: /^(Account menu|账号菜单|账户菜单)$/ }).waitFor({ timeout: 30_000 })
   const notice = page.getByRole('dialog', { name: 'Preview Notice' })
   await notice.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
   if (await notice.isVisible()) await notice.getByRole('button', { name: 'Continue', exact: true }).click()
@@ -39,4 +41,7 @@ export async function chooseModel(page, provider, modelId) {
   await option.waitFor()
   await option.click()
   await page.getByRole('group', { name: /Model and reasoning effort|模型与推理等级/ }).waitFor({ state: 'hidden' })
+  // The menu can close before the saved selection reaches the composer. Both Codex
+  // providers share quota text, so that text alone cannot identify the new trigger.
+  await trigger.locator(selector).waitFor({ state: 'attached' })
 }

@@ -48,6 +48,76 @@ function fixture() {
 }
 
 describe('Codex Plus browser state', () => {
+  it('keeps only the display on failed reads and disconnects, never across roots or Hosts', async () => {
+    const f = fixture()
+    await setImmediate()
+    assert.equal(f.store.lastEnabled('one'), false)
+    await f.store.toggle()
+    const read = f.read
+    f.read = async () => { throw new Error('offline') }
+    await f.event()
+    assert.equal(f.store.snapshot().view, undefined)
+    assert.equal(f.store.lastEnabled('one'), true)
+    assert.equal(new FastStore(f.plus, 'B').lastEnabled('one'), undefined)
+    await f.event(false)
+    assert.equal(f.store.lastEnabled('one'), true)
+    assert.equal(f.store.lastEnabled('two'), undefined)
+    await f.store.toggle()
+    assert.equal(f.writes.length, 1)
+    f.status.epoch = f.view.epoch = 'two'
+    await f.plus.refresh()
+    await setImmediate()
+    assert.equal(f.store.lastEnabled('one'), undefined)
+    assert.equal(f.store.lastEnabled('two'), undefined)
+    f.read = read
+    await f.event()
+    assert.equal(f.store.lastEnabled('two'), false)
+    f.stop()
+  })
+
+  it('keeps the confirmed display but blocks stale writes throughout a connected refresh', async () => {
+    const f = fixture()
+    await setImmediate()
+    const next = deferred()
+    f.read = () => next.promise
+    const refresh = f.event()
+    assert.equal(f.plus.snapshot()?.ready, true)
+    assert.deepEqual(f.store.snapshot().view, f.view)
+    await refresh
+    await f.store.toggle()
+    assert.equal(f.writes.length, 0)
+    assert.deepEqual(f.store.snapshot().view, f.view)
+    next.resolve({ ...f.view, enabled: true, revision: 2 })
+    await setImmediate()
+    assert.equal(f.store.snapshot().view?.enabled, true)
+    await f.event(false)
+    assert.equal(f.store.snapshot().view, undefined)
+    f.stop()
+  })
+
+  it('keeps the root switch during model changes and rejects obsolete responses', async () => {
+    const f = fixture()
+    await setImmediate()
+    await f.store.toggle()
+    const old = deferred()
+    const next = deferred()
+    f.read = () => old.promise
+    f.store.recheck()
+    f.read = () => next.promise
+    f.store.recheck()
+    old.resolve({ ...f.view, revision: 3, enabled: false })
+    await setImmediate()
+    assert.equal(f.store.snapshot().view?.enabled, true)
+    assert.equal(f.store.snapshot().refreshing, true)
+    await f.store.toggle()
+    assert.equal(f.writes.length, 1)
+    next.resolve({ ...f.view, revision: 4, enabled: true })
+    await setImmediate()
+    assert.equal(f.store.snapshot().view?.revision, 4)
+    assert.ok(!f.store.snapshot().refreshing)
+    f.stop()
+  })
+
   it('requires explicit ownership and shares a stream across the quota label and control', async () => {
     const f = fixture()
     const stopLabel = f.plus.subscribe(() => {})
@@ -103,6 +173,7 @@ describe('Codex Plus browser state', () => {
     f.write = async () => { throw new Error('lost acknowledgement') }
     await f.store.toggle()
     assert.equal(f.store.snapshot().view, undefined)
+    assert.equal(f.store.lastEnabled('one'), true)
     await f.event(false)
     await f.store.toggle()
     assert.equal(f.writes.length, 2)

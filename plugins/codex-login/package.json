@@ -1,6 +1,6 @@
 {
   "name": "@mbda9091/codex-login",
-  "version": "0.3.1",
+  "version": "0.3.4",
   "private": true,
   "type": "module",
   "description": "Use Codex subscriptions, weekly quota and optional per-session Fast mode in DSH Web",

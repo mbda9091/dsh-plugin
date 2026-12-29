@@ -13,9 +13,9 @@ export class PlusStore {
   private stopListening?: () => void
   private stopWatching?: () => void
   private sequence = 0
-  private connected = false
+  private connected?: boolean // undefined while waiting for the first stream baseline
   private epoch?: string
-  private value?: { epoch: string; ready: boolean }
+  private value?: { epoch: string; ready: boolean; refreshing: boolean; failed: boolean }
 
   constructor(readonly transport: FastTransport) {}
 
@@ -37,14 +37,17 @@ export class PlusStore {
     }
   }
 
-  private publish(owned: boolean, ready: boolean): void {
-    this.value = owned && this.epoch ? { epoch: this.epoch, ready } : undefined
+  private publish(owned: boolean, ready: boolean, phase?: 'refreshing' | 'failed'): void {
+    this.value = owned && this.epoch ? {
+      epoch: this.epoch, ready, refreshing: phase === 'refreshing', failed: phase === 'failed' || this.connected === false,
+    } : undefined
     for (const listener of this.listeners) listener()
   }
 
   refresh = async (): Promise<void> => {
     const sequence = ++this.sequence
-    if (this.value) this.publish(true, false) // immediately fence old reads and write acknowledgements
+    // Fence old replies immediately without unmounting the quota label on a live stream.
+    if (this.value) this.publish(true, !!this.connected && this.value.ready, 'refreshing')
     try {
       const status = await this.transport.request('status')
       if (sequence !== this.sequence) return
@@ -52,16 +55,16 @@ export class PlusStore {
       if (this.epoch !== status.epoch) {
         this.stopWatching?.()
         this.epoch = status.epoch
-        this.connected = false
+        this.connected = undefined
         // The stream sends a baseline state on open, covering changes since GET status.
         this.stopWatching = this.transport.watch(status.epoch, connected => {
           this.connected = connected
           void this.refresh()
         })
       }
-      this.publish(status.plusOwned === true, this.connected)
+      this.publish(status.plusOwned === true, !!this.connected)
     } catch {
-      if (sequence === this.sequence) this.publish(!!this.value, false)
+      if (sequence === this.sequence) this.publish(!!this.value, false, 'failed')
     }
   }
 }
@@ -69,10 +72,12 @@ export class PlusStore {
 interface Snapshot {
   view?: FastView
   pending: boolean
+  refreshing?: boolean
   missing?: boolean
+  failed?: boolean
 }
 
-/** Scoped to one mounted root and selected model. Never replay an ambiguous write. */
+/** Scoped to one mounted root across Plus model changes. Never replay an ambiguous write. */
 export class FastStore {
   private value: Snapshot = { pending: false }
   private sequence = 0
@@ -82,6 +87,11 @@ export class FastStore {
   constructor(private readonly plus: PlusStore, private readonly sessionId: string) {}
 
   snapshot = () => this.value
+
+  /** Presentation only. Never expose the old revision to toggle or reuse it on another Host. */
+  lastEnabled(epoch: string): boolean | undefined {
+    return this.latest?.epoch === epoch ? this.latest.enabled : undefined
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listener = listener
@@ -107,29 +117,40 @@ export class FastStore {
       || (data.reason !== undefined && !['unsupported', 'auth-required', 'unavailable'].includes(String(data.reason)))) {
       throw new Error('invalid-fast-view')
     }
-    if (this.latest?.epoch === epoch && data.revision < this.latest.revision) return
+    if (this.latest?.epoch === epoch && data.revision < this.latest.revision) throw new Error('stale-fast-view')
     this.latest = data as unknown as FastView
     this.publish({ view: this.latest, pending: this.value.pending })
+  }
+
+  recheck(): void {
+    // subscribe already reads on mount. A model change fences earlier reads and writes.
+    if (this.listener) void this.read()
   }
 
   private read = async (): Promise<void> => {
     const sequence = ++this.sequence
     const host = this.plus.snapshot()
     if (!host?.ready) {
+      if (!host || this.latest?.epoch !== host.epoch) this.latest = undefined
       this.publish({ pending: this.value.pending })
       return
     }
+    // A displayed revision is not writable until both status and fast-state settle.
+    if (this.value.view && !this.value.refreshing) this.publish({ ...this.value, refreshing: true })
+    if (host.refreshing) return
     try {
       const data = await this.plus.transport.request('fast-state', { epoch: host.epoch, sessionId: this.sessionId })
       if (sequence === this.sequence) this.accept(data, host.epoch)
     } catch (error) {
-      if (sequence === this.sequence) this.publish({ pending: this.value.pending, missing: error === 404 })
+      if (sequence !== this.sequence) return
+      if (error === 404) this.latest = undefined
+      this.publish({ pending: this.value.pending, missing: error === 404, failed: true })
     }
   }
 
   toggle = async (): Promise<void> => {
     const { view, pending } = this.value
-    if (!view?.available || pending || !this.listener) return
+    if (!view?.available || pending || this.value.refreshing || !this.listener) return
     const sequence = ++this.sequence
     this.publish({ view, pending: true })
     try {

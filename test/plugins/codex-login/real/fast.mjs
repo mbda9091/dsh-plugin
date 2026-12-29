@@ -9,8 +9,46 @@ const model = 'gpt-6.3-astra'
 const button = page => page.getByTestId('codex-fast')
 const ready = (page, on) => page.locator(`[data-testid="codex-fast"][aria-checked="${on}"]:enabled`).waitFor()
 
+// Catch even a transient removal, unknown state or collapse of the composer model text.
+async function stableSelection(page, change) {
+  const trace = await button(page).evaluateHandle(fast => {
+    const width = fast.getBoundingClientRect().width
+    const failures = new Set()
+    const sample = () => {
+      const quota = document.querySelector('[data-testid="codex-quota"]')
+      if (!fast.isConnected || fast.textContent !== 'Fast on' || fast.getBoundingClientRect().width !== width) failures.add('Fast changed')
+      if (!quota?.getClientRects().length) failures.add('quota hidden')
+      if (!document.querySelector('[data-codex-label="trigger"] .codex-catalog-label')?.getClientRects().length) failures.add('model hidden')
+    }
+    sample()
+    const observer = new MutationObserver(sample)
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+    return () => { observer.disconnect(); sample(); return [...failures] }
+  })
+  const trigger = page.getByRole('button', { name: /^Select model/ })
+  const before = await trigger.getAttribute('aria-label')
+  let failures
+  try {
+    await change()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await ready(page, true)
+    assert.notEqual(await trigger.getAttribute('aria-label'), before)
+  } finally {
+    failures = await trace.evaluate(stop => stop())
+    await trace.dispose()
+  }
+  assert.deepEqual(failures, [])
+}
+
 /** Deliver the first tab's actual success only after the second tab has switched off. */
 async function delayedAck(page, peer) {
+  const quota = await page.getByTestId('codex-quota').elementHandle()
+  const width = await button(page).evaluate(el => el.getBoundingClientRect().width)
+  const stable = async label => {
+    assert.equal(await quota.evaluate(el => el.isConnected), true)
+    assert.equal(await button(page).innerText(), label)
+    assert.equal(await button(page).evaluate(el => el.getBoundingClientRect().width), width)
+  }
   const hold = Promise.withResolvers()
   await page.route('**/api/codex-login/fast-set', async route => {
     const response = await route.fetch()
@@ -21,13 +59,18 @@ async function delayedAck(page, peer) {
     await button(page).click()
     await ready(peer, true)
     await page.locator('[data-testid="codex-fast"][aria-checked="true"]:disabled').waitFor()
+    assert.equal(await button(page).getAttribute('aria-busy'), 'true')
+    await stable('Fast on')
     await button(peer).click()
     await ready(peer, false)
     await page.locator('[data-testid="codex-fast"][aria-checked="false"]:disabled').waitFor()
+    await stable('Fast off')
   } finally {
     hold.resolve()
   }
   await ready(page, false)
+  await stable('Fast off')
+  await quota.dispose()
 }
 
 // Both tabs use the installed Host's real selection, state and event routes. The fixture
@@ -61,6 +104,7 @@ await runPage('codex-login', async (page, checks) => {
     assert.equal(await button(page).count(), 0)
     await chooseModel(page, 'codex-plus', model)
     await page.getByRole('switch', { name: /Sign in to Codex first/ }).waitFor()
+    assert.equal(await button(page).innerText(), 'Fast off')
     assert.ok(await button(page).isDisabled())
     const off = await state()
     assert.equal(off.reason, 'auth-required')
@@ -97,6 +141,43 @@ await runPage('codex-login', async (page, checks) => {
         }
       }
     })
+    await browserCheck(checks, 'fast-stable-across-effort-and-model-changes', async () => {
+      await button(page).click()
+      await ready(page, true)
+      await stableSelection(page, async () => {
+        await page.getByRole('button', { name: /^Select model/ }).click()
+        await page.getByRole('menuitem', { name: /^Effort/ }).click()
+        await page.getByRole('menuitemradio', { checked: false }).first().click()
+        await page.getByRole('group', { name: /Model and reasoning effort/ }).waitFor({ state: 'hidden' })
+      })
+      await stableSelection(page, () => chooseModel(page, 'codex-plus', 'gpt-6.2-astra'))
+      await stableSelection(page, () => chooseModel(page, 'codex-plus', model))
+      assert.equal((await state()).enabled, true)
+      await button(page).click()
+      await ready(page, false)
+    })
+    await browserCheck(checks, 'fast-two-labels-on-read-failure-and-recovery', async () => {
+      const route = '**/api/codex-login/fast-state'
+      for (const enabled of [false, true]) {
+        await ready(page, enabled)
+        const width = await button(page).evaluate(el => el.getBoundingClientRect().width)
+        // A malformed reply invalidates write access without changing the Host switch.
+        const invalid = request => request.fulfill({ json: {} })
+        await page.route(route, invalid)
+        try {
+          await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+          await page.locator('[data-testid="codex-fast"]:disabled[title^="Showing the last confirmed state"]').waitFor()
+          assert.equal(await button(page).innerText(), enabled ? 'Fast on' : 'Fast off')
+          assert.equal(await button(page).getAttribute('aria-checked'), null)
+          assert.equal(await button(page).evaluate(el => el.getBoundingClientRect().width), width)
+          assert.equal((await state()).enabled, enabled)
+        } finally { await page.unroute(route, invalid) }
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        await ready(page, enabled)
+        await button(page).click()
+        await ready(page, !enabled)
+      }
+    })
     await browserCheck(checks, 'fast-two-tabs-conflict-and-refresh', async () => {
       const peer = await page.context().newPage()
       const errors = []
@@ -119,8 +200,26 @@ await runPage('codex-login', async (page, checks) => {
       await Promise.all([ready(page, true), ready(peer, true)])
       const on = await state()
       assert.ok(on.enabled && on.revision > off.revision)
-      await peer.reload({ waitUntil: 'domcontentloaded' })
+      const hold = Promise.withResolvers()
+      const route = '**/api/codex-login/fast-state'
+      const delay = async request => { await hold.promise; await request.continue() }
+      await peer.route(route, delay)
+      try {
+        await Promise.all([
+          peer.waitForRequest(route),
+          peer.reload({ waitUntil: 'domcontentloaded' }),
+        ])
+        await button(peer).waitFor({ state: 'attached' })
+        assert.ok(await button(peer).isHidden(), 'never show a provisional off on reload')
+        assert.ok(await button(peer).isDisabled())
+        assert.ok(await button(peer).evaluate(el => el.getBoundingClientRect().width > 0))
+      } finally {
+        hold.resolve()
+        // Removing a paused route can resume it a second time. Drain its handler first.
+        await peer.unrouteAll({ behavior: 'wait' })
+      }
       await ready(peer, true)
+      assert.equal(await button(peer).innerText(), 'Fast on')
       assert.equal(await button(peer).getAttribute('data-session-id'), sessionId)
       await button(peer).press('Space')
       await Promise.all([ready(page, false), ready(peer, false)])

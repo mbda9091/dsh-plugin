@@ -30,6 +30,8 @@
     "checks": [
       "plus-native-selector-and-signed-out-fast",
       "fast-synthetic-grant-light-dark-locales",
+      "fast-stable-across-effort-and-model-changes",
+      "fast-two-labels-on-read-failure-and-recovery",
       "fast-two-tabs-conflict-and-refresh",
       "fast-running-agent-switch",
       "fast-model-switch-and-signout-reset"
