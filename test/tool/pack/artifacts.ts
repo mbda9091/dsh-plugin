@@ -33,7 +33,7 @@ export function artifactFixture(root: string, bytes = tarball(packageFixture().f
   return loadArtifacts(root, path)
 }
 
-export const fixtureDsh = '0.4.0-rc.1'
+export const fixtureDsh = '0.4.0-rc.2'
 export function publish(root: string, scope: Scope, extra = ''): ArtifactSet {
   const { batch, directory } = newBatch(root)
   const packages = scope.real.map(plugin => {

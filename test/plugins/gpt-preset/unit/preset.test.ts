@@ -87,7 +87,7 @@ function fixture(t: TestContext) {
   const web = join(runtime, 'node_modules/@deepseek-ai/dsh-web-app')
   const source = join(web, 'presets/standard.patch.yml')
   const pkg = JSON.parse(read(join(dir, 'package.json')))
-  const version = '0.4.0-rc.1'
+  const version = '0.4.0-rc.2'
   const save = (directory: string, value: object) => writeFileSync(join(directory, 'package.json'), JSON.stringify(value))
   mkdirSync(join(plugin, 'build'), { recursive: true })
   const entry = pathToFileURL(join(dir, 'build/preset.ts')).href
@@ -115,7 +115,7 @@ it('inherits tool, order and prompt changes on upgrade without executing express
   writeFileSync(f.source, updated)
   const after = f.generate()
   assert.notEqual(after, before)
-  assert.ok(after.includes('0.4.0-rc.1'))
+  assert.ok(after.includes('0.4.0-rc.2'))
   assert.ok(!after.includes('old-tool'))
   const row = decode(after)
   assert.equal(row.config.name, 'gpt-标准模式')

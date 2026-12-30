@@ -196,7 +196,7 @@ it('keeps public environment checks distinct from the plugin verification sessio
 })
 
 it('V9: only the full run needs same-host integration; neither individual probes nor duplicate outcomes suffice', () => {
-  assert.deepEqual(browserSuites(owner).map(s => s.entry.split('/').at(-1)), ['login.mjs', 'quota-entry.mjs'])
+  assert.deepEqual(browserSuites(owner).map(s => s.entry.split('/').at(-1)), ['login.mjs', 'quota-entry.mjs', 'fast.mjs'])
   assert.deepEqual(browserSuites('role-agent'), [])
   const ids = [owner, 'compaction-count', 'notify-web', 'role-agent']
   const selected = { all: false, unit: ids, real: ids, repo: repoChecks }
